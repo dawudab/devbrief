@@ -312,7 +312,7 @@ describe('tickets and milestones', () => {
       }),
     );
 
-    // team_member and investor can only create suggestions, not change_request
+    // team_member can only create suggestions, not change_request; investor is strictly read-only
     const teamDb = as(TEAM_A);
     await assertFails(
       runTransaction(teamDb, async (tx) => {
@@ -330,6 +330,29 @@ describe('tickets and milestones', () => {
           createdBy: { uid: TEAM_A, name: 'T' },
           linkedCommit: null,
           activity: [{ type: 'created', by: 'T', at: Date.now() }],
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }),
+    );
+
+    const invDb = as(INVESTOR_A);
+    await assertFails(
+      runTransaction(invDb, async (tx) => {
+        const ws = await tx.get(doc(invDb, 'workspaces/A'));
+        const number = ws.data().ticketCounter + 1;
+        tx.update(doc(invDb, 'workspaces/A'), { ticketCounter: number });
+        tx.set(doc(invDb, 'workspaces/A/tickets/t4'), {
+          number,
+          title: 'Investor suggestion',
+          description: '',
+          priority: 'low',
+          kind: 'suggestion',
+          milestoneId: null,
+          status: 'todo',
+          createdBy: { uid: INVESTOR_A, name: 'I' },
+          linkedCommit: null,
+          activity: [{ type: 'created', by: 'I', at: Date.now() }],
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
@@ -360,6 +383,15 @@ describe('tickets and milestones', () => {
 });
 
 describe('server-only collections', () => {
+  test('dev-only private AI config cannot be read or written by non-dev members', async () => {
+    await assertSucceeds(setDoc(doc(as(DEV_A), 'workspaces/A/private/aiConfig'), { provider: 'openai', apiKey: 'sk-test' }));
+    await assertSucceeds(getDoc(doc(as(LEAD_A), 'workspaces/A/private/aiConfig')));
+    await assertFails(getDoc(doc(as(OWNER_A), 'workspaces/A/private/aiConfig')));
+    await assertFails(getDoc(doc(as(TEAM_A), 'workspaces/A/private/aiConfig')));
+    await assertFails(getDoc(doc(as(INVESTOR_A), 'workspaces/A/private/aiConfig')));
+    await assertFails(setDoc(doc(as(OWNER_A), 'workspaces/A/private/aiConfig'), { provider: 'openai', apiKey: 'sk-hijack' }));
+  });
+
   test('webhook logs and installations cannot be written by clients', async () => {
     await assertFails(setDoc(doc(as(OWNER_A), 'workspaces/A/webhookLogs/x'), { event: 'push' }));
     await assertFails(setDoc(doc(as(OWNER_A), 'installations/999'), { workspaceId: 'A' }));

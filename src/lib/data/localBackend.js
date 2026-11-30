@@ -200,6 +200,21 @@ export function createLocalBackend() {
       store.update(wsPath(wsId), patch);
     },
 
+    async getCustomAiConfig(wsId) {
+      assertMember(wsId, TECH_ROLES);
+      return store.get(`${wsPath(wsId)}/private/aiConfig`);
+    },
+
+    async setCustomAiConfig(wsId, config) {
+      assertMember(wsId, TECH_ROLES);
+      const path = `${wsPath(wsId)}/private/aiConfig`;
+      if (!config) {
+        store.remove(path);
+        return;
+      }
+      store.set(path, config);
+    },
+
     async deleteWorkspace(wsId) {
       const { ws, role } = assertMember(wsId, ['owner', 'lead_dev']);
       const hasOwner = Boolean(ws.ownerId) || Object.values(ws.members || {}).includes('owner');
@@ -391,6 +406,16 @@ export function createLocalBackend() {
       store.update(`${wsPath(wsId)}/updates/${updateId}`, (u) => ({ summary: heuristicTranslate(u) }));
     },
 
+    async retranslateAllUpdates(wsId) {
+      assertMember(wsId, ['lead_dev']);
+      await delay(900);
+      const list = store.list(`${wsPath(wsId)}/updates`);
+      for (const u of list) {
+        store.update(`${wsPath(wsId)}/updates/${u.id}`, { summary: heuristicTranslate(u) });
+      }
+      return { updated: list.length };
+    },
+
     subscribeComments(wsId, updateId, cb) {
       return store.watch(() => store.list(`${wsPath(wsId)}/updates/${updateId}/comments`).sort(byAsc('createdAt')), cb);
     },
@@ -415,7 +440,8 @@ export function createLocalBackend() {
 
     async createTicket(wsId, { title, description, priority, kind = 'change_request', milestoneId = null }, author) {
       const { ws, role } = assertMember(wsId);
-      const effectiveKind = role === 'team_member' || role === 'investor' ? 'suggestion' : kind;
+      if (role === 'investor') throw new Error('Investors have read-only access and cannot create requests');
+      const effectiveKind = role === 'team_member' ? 'suggestion' : kind;
       const number = (ws.ticketCounter || 0) + 1;
       store.update(wsPath(wsId), { ticketCounter: number });
       const id = generateId();

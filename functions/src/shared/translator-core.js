@@ -237,18 +237,13 @@ function sizeOf(stats = {}) {
   return 'small';
 }
 
-function statusSentence(change, size) {
-  const sizeText = {
-    small: 'a small, low-risk change',
-    medium: 'a medium-sized change',
-    large: 'a larger change, so a quick test on your side is a good idea',
-  }[size];
+function statusSentence(change) {
   const branch = change.branch || change.pr?.headBranch;
   const isDefault = branch && change.defaultBranch && branch === change.defaultBranch;
-  if (change.kind === 'pull_request_opened') return `It's ready for review and isn't live yet — ${sizeText}.`;
-  if (change.kind === 'pull_request_merged') return `It has been approved and added to the main version of the app — ${sizeText}.`;
-  if (isDefault) return `It's been added to the main version of the app — ${sizeText}.`;
-  return `This is still a work in progress on a separate copy of the app and isn't live yet — ${sizeText}.`;
+  if (change.kind === 'pull_request_opened') return 'This update is waiting for review and is not live yet.';
+  if (change.kind === 'pull_request_merged') return 'This update has been approved and is now live on the main app.';
+  if (isDefault) return 'This update is now live on the main app.';
+  return 'This update is still in progress on a test version and is not live yet.';
 }
 
 function whySentence(impact, area, symptom) {
@@ -306,18 +301,13 @@ function impactOf(parsed) {
   return TYPE_TO_IMPACT[parsed.type] || 'maintenance';
 }
 
-function statusSentenceAr(change, size) {
-  const sizeText = {
-    small: 'تغيير صغير ومنخفض المخاطر',
-    medium: 'تغيير متوسط الحجم',
-    large: 'تغيير كبير، لذا يُنصح بتجربة سريعة من طرفك',
-  }[size];
+function statusSentenceAr(change) {
   const branch = change.branch || change.pr?.headBranch;
   const isDefault = branch && change.defaultBranch && branch === change.defaultBranch;
-  if (change.kind === 'pull_request_opened') return `هذا التحديث جاهز للمراجعة ولم يُنشر بعد — ${sizeText}.`;
-  if (change.kind === 'pull_request_merged') return `تمت الموافقة عليه وإضافته إلى النسخة الرئيسية من التطبيق — ${sizeText}.`;
-  if (isDefault) return `تمت إضافته إلى النسخة الرئيسية من التطبيق — ${sizeText}.`;
-  return `لا يزال قيد العمل على نسخة منفصلة ولم يُنشر بعد — ${sizeText}.`;
+  if (change.kind === 'pull_request_opened') return 'هذا التحديث بانتظار المراجعة ولم يُنشر بعد.';
+  if (change.kind === 'pull_request_merged') return 'تمت الموافقة على هذا التحديث وهو متاح الآن على التطبيق الرئيسي.';
+  if (isDefault) return 'هذا التحديث متاح الآن على التطبيق الرئيسي.';
+  return 'هذا التحديث لا يزال قيد العمل على نسخة تجريبية ولم يُنشر بعد.';
 }
 
 function whySentenceAr(impact, areaAr, symptomEn) {
@@ -356,102 +346,177 @@ function headlineArFor(impact, parsed, areaAr, symptomEn, meaningfulCount) {
   }
 }
 
-function buildArabicSummary(change, { primary, impact, area, symptom, size, meaningfulCount }) {
+function buildArabicSummary(change, { primary, impact, area, symptom, meaningfulCount }) {
   const areaAr = AREA_AR[area] || 'التطبيق';
   const headline = headlineArFor(impact, primary, areaAr, symptom, meaningfulCount);
-  let what;
-  if (meaningfulCount > 1) {
-    what = `يجمع هذا التحديث ${meaningfulCount} تغييرات، تتركز أساساً في ${areaAr}.`;
-  } else if (impact === 'fix') {
-    what = symptom && SYMPTOMS_AR[symptom]
-      ? `كانت المشكلة في ${areaAr} (${SYMPTOMS_AR[symptom]})، وقد تم تطبيق الإصلاح.`
-      : `كانت هناك مشكلة في ${areaAr} وقد تم إصلاحها.`;
-  } else if (impact === 'maintenance') {
-    what = `قام المطور بترتيب وتنظيف ${areaAr} لتسهيل التطوير المستقبلي.`;
-  } else if (impact === 'feature') {
-    what = `تمت إضافة إمكانية جديدة في ${areaAr}.`;
-  } else if (impact === 'security') {
-    what = `تم تعزيز إجراءات الحماية في ${areaAr}.`;
-  } else {
-    what = `يركّز هذا التحديث على تحسين ${areaAr}.`;
+  const detailed = buildDetailedBreakdownAr(change, { area, areaAr });
+  // Use the real, concrete breakdown points for the 3 quick bullets instead of generic filler.
+  const concrete = detailed.filter((line) => !line.startsWith('السياق:') && !line.startsWith('هذا التحديث'));
+  const bullets = concrete.slice(0, 3);
+  while (bullets.length < 3) {
+    if (bullets.length === 0) {
+      bullets.push(
+        symptom && SYMPTOMS_AR[symptom]
+          ? `تم حل مشكلة في ${areaAr}: ${SYMPTOMS_AR[symptom]}.`
+          : `تم تحديث ${areaAr} (${AREA_CONTEXT_AR[area] || AREA_CONTEXT_AR['the app']}).`,
+      );
+    } else if (bullets.length === 1) {
+      bullets.push(whySentenceAr(impact, areaAr, symptom));
+    } else {
+      bullets.push(statusSentenceAr(change));
+    }
   }
   return {
     headline,
-    bullets: [what, whySentenceAr(impact, areaAr, symptom), statusSentenceAr(change, size)],
-    detailedBreakdown: buildDetailedBreakdownAr(change, { areaAr, impact, symptom, size }),
+    bullets,
+    detailedBreakdown: detailed,
   };
 }
 
-function buildDetailedBreakdown(change, { area, impact, symptom, size }) {
+function extractBodyPoints(body = '') {
+  return String(body || '')
+    .split('\n')
+    .map((l) => l.replace(/^[-*•\d.)\s]+/, '').trim())
+    .filter((l) => l.length > 8 && !/^(closes|fixes|resolves|co-authored-by|signed-off-by)\b/i.test(l))
+    .map((l) => upperFirst(cleanSubject(l)))
+    .filter(Boolean);
+}
+
+function touchedProductAreas(files = []) {
+  const seen = new Set();
+  for (const f of files) {
+    const a = detectArea(f);
+    if (a && a !== 'the app') seen.add(a);
+  }
+  return [...seen];
+}
+
+const AREA_CONTEXT = {
+  'sign-in': 'where customers and team members verify their identity and stay signed into their accounts',
+  'payments & checkout': 'where customers review their cart, enter payment details, and complete orders',
+  'sign-up': 'where new users create an account and set up their access for the first time',
+  notifications: 'how alerts, emails, and updates are delivered to customers and staff',
+  search: 'how users find products, records, or updates quickly',
+  'products & orders': 'how items, pricing, inventory, and customer orders are managed and displayed',
+  'customer accounts': 'where users view and update their personal profile, contact details, and preferences',
+  'the admin dashboard': 'where workspace admins manage team permissions, settings, and oversight',
+  'file & photo uploads': 'how images, documents, and attachments are uploaded and stored',
+  'reports & analytics': 'where activity metrics, summaries, and progress reports are calculated and shown',
+  'language support': 'how the app displays text and formatting across different languages such as English and Arabic',
+  speed: 'how fast pages load and respond when users click or scroll',
+  "the app's look and feel": 'the layout, buttons, menus, and visual presentation on desktop and mobile screens',
+  'how data is stored': 'the background data storage that keeps saved records accurate and up to date',
+  'the behind-the-scenes systems': 'the background rules and connections that keep the app running smoothly and securely',
+  'the release process': 'how new updates are packaged, checked, and published safely',
+  'automated quality checks': 'automated tests that verify changes work properly before reaching users',
+  'the software building blocks': 'the underlying third-party tools and libraries the app relies on',
+  'the app': 'the core application experience',
+};
+
+const AREA_CONTEXT_AR = {
+  'sign-in': 'وهو الجزء المسؤول عن التحقق من هوية العملاء وأعضاء الفريق وإبقائهم مسجلين الدخول بأمان',
+  'payments & checkout': 'وهو الجزء الذي يراجع فيه العملاء سلة المشتريات ويدخلون بيانات الدفع لإتمام الطلبات',
+  'sign-up': 'وهو الجزء الذي ينشئ فيه المستخدمون الجدد حساباتهم ويبدؤون استخدام التطبيق',
+  notifications: 'وهو الجزء المسؤول عن إرسال التنبيهات والرسائل والإشعارات للعملاء والفريق',
+  search: 'وهو الجزء الذي يساعد المستخدمين على العثور على المنتجات أو السجلات بسرعة',
+  'products & orders': 'وهو الجزء المسؤول عن إدارة وعرض المنتجات والأسعار والمخزون وطلبات العملاء',
+  'customer accounts': 'وهو الجزء الذي يحدّث فيه المستخدمون ملفاتهم الشخصية وبيانات التواصل والتفضيلات',
+  'the admin dashboard': 'وهو الجزء الذي يدير فيه المشرفون صلاحيات الفريق والإعدادات والرقابة',
+  'file & photo uploads': 'وهو الجزء المسؤول عن رفع الصور والملفات والمرفقات وحفظها',
+  'reports & analytics': 'وهو الجزء الذي تُحسب وتُعرض فيه الإحصائيات والملخصات وتقارير التقدم',
+  'language support': 'وهو الجزء المسؤول عن عرض النصوص وتنسيق الواجهة باللغتين العربية والإنجليزية',
+  speed: 'وهو ما يؤثر على سرعة فتح الصفحات واستجابة الأزرار',
+  "the app's look and feel": 'وهو التصميم والأزرار والقوائم وتناسق العرض على أجهزة الكمبيوتر والهواتف',
+  'how data is stored': 'وهي قاعدة البيانات الخلفية التي تحفظ السجلات وتضمن دقتها',
+  'the behind-the-scenes systems': 'وهي الأنظمة والقواعد الخلفية التي تربط أجزاء التطبيق وتحميه',
+  'the release process': 'وهي الآلية التي يتم بها تجهيز التحديثات وفحصها ونشرها بأمان',
+  'automated quality checks': 'وهي الفحوصات التلقائية التي تتأكد من عمل التغييرات بشكل سليم قبل وصولها للمستخدمين',
+  'the software building blocks': 'وهي الأدوات البرمجية الأساسية التي يعتمد عليها التطبيق في عمله',
+  'the app': 'وهي التجربة الأساسية للتطبيق',
+};
+
+function buildDetailedBreakdown(change, { area, symptom }) {
   const meaningful = (change.commits || []).filter((c) => !parseCommitMessage(c.message).isMerge);
   const items = [];
+  const contextLine = AREA_CONTEXT[area];
+  if (contextLine) {
+    items.push(`Context: This update focuses on ${area} (${contextLine}).`);
+  }
   for (const c of meaningful) {
     const p = parseCommitMessage(c.message);
     const cImpact = impactOf(p);
     const cArea = detectArea(p.scope || p.subject) || area;
+    const cContext = AREA_CONTEXT[cArea];
     const cleaned = cleanSubject(p.subject);
-    const prefix = { feature: 'Added', fix: 'Fixed', improvement: 'Improved', security: 'Secured', maintenance: 'Updated' }[cImpact] || 'Updated';
-    const bodyNote = firstSentence(p.body);
-    items.push(
-      bodyNote
-        ? `${prefix} (${cArea}): ${cleaned}. ${bodyNote}`
-        : `${prefix} (${cArea}): ${cleaned}.`,
-    );
+    const prefix = { feature: 'Added', fix: 'Fixed', improvement: 'Improved', security: 'Protected', maintenance: 'Organized' }[cImpact] || 'Updated';
+    const whySuffix =
+      cImpact === 'fix'
+        ? 'so users no longer hit this interruption during normal use'
+        : cImpact === 'security'
+          ? 'to keep accounts, permissions, and stored information protected'
+          : cContext
+            ? `affecting ${cArea} (${cContext})`
+            : '';
+    items.push(whySuffix ? `${prefix} in ${cArea}: ${cleaned} — ${whySuffix}.` : `${prefix} in ${cArea}: ${cleaned}.`);
+    for (const extra of extractBodyPoints(p.body)) {
+      items.push(extra.endsWith('.') ? extra : `${extra}.`);
+    }
   }
-  if (!items.length) {
-    items.push(symptom ? `Resolved an issue in ${area} where ${symptom}.` : `Updated ${area} to improve reliability and customer experience.`);
+  if (change.pr?.body) {
+    for (const extra of extractBodyPoints(change.pr.body)) {
+      const line = extra.endsWith('.') ? extra : `${extra}.`;
+      if (!items.includes(line)) items.push(line);
+    }
   }
-  items.push(whySentence(impact, area, symptom));
-  if (change.stats?.filesChanged) {
-    items.push(`Scope: ${change.stats.filesChanged} part${change.stats.filesChanged === 1 ? '' : 's'} of the product updated (${size} change).`);
+  const extraAreas = touchedProductAreas(change.stats?.files || []);
+  if (extraAreas.length > 1) {
+    items.push(`Related areas updated together: ${extraAreas.join(', ')}, ensuring everything stays consistent across those workflows.`);
   }
-  items.push(statusSentence(change, size));
+  if (items.length <= 1) {
+    items.push(symptom ? `Resolved an issue in ${area} where ${symptom}.` : `Updated ${area} to improve reliability and the day-to-day experience.`);
+  }
+  items.push(statusSentence(change));
   return items;
 }
 
-function buildDetailedBreakdownAr(change, { areaAr, impact, symptom, size }) {
+function buildDetailedBreakdownAr(change, { area, areaAr }) {
   const meaningful = (change.commits || []).filter((c) => !parseCommitMessage(c.message).isMerge);
   const items = [];
+  const contextAr = AREA_CONTEXT_AR[area] || AREA_CONTEXT_AR['the app'];
+  items.push(`السياق: يركّز هذا التحديث على ${areaAr} (${contextAr}).`);
   const prefixAr = {
     feature: 'إضافة جديدة',
     fix: 'إصلاح مشكلة',
     improvement: 'تحسين',
     security: 'تعزيز الأمان',
-    maintenance: 'تحديث داخلي',
+    maintenance: 'تنظيم داخلي',
   };
   for (const c of meaningful) {
     const p = parseCommitMessage(c.message);
     const cImpact = impactOf(p);
     const cAreaEn = detectArea(p.scope || p.subject);
     const cAreaAr = AREA_AR[cAreaEn] || areaAr;
+    const cContextAr = AREA_CONTEXT_AR[cAreaEn] || '';
     const cSymptom = cImpact === 'fix' ? findSymptom(cAreaEn, `${p.scope} ${p.subject} ${p.body}`) : null;
     if (cSymptom && SYMPTOMS_AR[cSymptom]) {
-      items.push(`${prefixAr[cImpact]} (${cAreaAr}): ${SYMPTOMS_AR[cSymptom]}.`);
+      items.push(`${prefixAr[cImpact]} في ${cAreaAr}: ${SYMPTOMS_AR[cSymptom]}، وتمت معالجة السبب ليواصل المستخدمون عملهم دون انقطاع.`);
     } else if (cImpact === 'feature') {
-      items.push(`${prefixAr[cImpact]} (${cAreaAr}): تمت إضافة وظيفة جديدة لتوسيع تجربة المستخدم في ${cAreaAr}.`);
+      items.push(`${prefixAr[cImpact]} في ${cAreaAr}: أُضيفت وظيفة جديدة في ${cAreaAr}${cContextAr ? ` (${cContextAr})` : ''} لتوسيع ما يمكن للفريق والعملاء إنجازه.`);
     } else if (cImpact === 'fix') {
-      items.push(`${prefixAr[cImpact]} (${cAreaAr}): تم حل مشكلة كانت تؤثر على عمل ${cAreaAr}.`);
+      items.push(`${prefixAr[cImpact]} في ${cAreaAr}: تم إصلاح خلل كان يؤثر على ${cAreaAr}${cContextAr ? ` (${cContextAr})` : ''} لضمان عمله بشكل موثوق.`);
     } else if (cImpact === 'improvement') {
-      items.push(`${prefixAr[cImpact]} (${cAreaAr}): تم تحسين الأداء وسهولة الاستخدام في ${cAreaAr}.`);
+      items.push(`${prefixAr[cImpact]} في ${cAreaAr}: تم تحسين الأداء وتجربة الاستخدام في ${cAreaAr}${cContextAr ? ` (${cContextAr})` : ''} ليصبح أسهل وأسرع.`);
     } else if (cImpact === 'security') {
-      items.push(`${prefixAr[cImpact]} (${cAreaAr}): تم تقوية إجراءات الحماية والأمان في ${cAreaAr}.`);
+      items.push(`${prefixAr[cImpact]} في ${cAreaAr}: تم تقوية قواعد الحماية والتحقق من الصلاحيات في ${cAreaAr} لحماية بيانات العمل والعملاء.`);
     } else {
-      items.push(`${prefixAr[cImpact]} (${cAreaAr}): تم تنظيم وتحديث البنية الداخلية لقسم ${cAreaAr}.`);
+      items.push(`${prefixAr[cImpact]} في ${cAreaAr}: تم تحديث وتنظيم آلية العمل الداخلية في ${cAreaAr}${cContextAr ? ` (${cContextAr})` : ''} للحفاظ على استقرار التطبيق.`);
     }
   }
-  if (!items.length) {
-    items.push(
-      symptom && SYMPTOMS_AR[symptom]
-        ? `تم حل مشكلة في ${areaAr}: ${SYMPTOMS_AR[symptom]}.`
-        : `تم تحديث ${areaAr} لتحسين الموثوقية وتجربة العملاء.`,
-    );
+  const extraAreasAr = touchedProductAreas(change.stats?.files || []).map((a) => AREA_AR[a] || a);
+  if (extraAreasAr.length > 1) {
+    items.push(`الأقسام المرتبطة التي شملها هذا التحديث معاً: ${[...new Set(extraAreasAr)].join('، ')}، لضمان تناسق التجربة عبر جميع هذه الشاشات.`);
   }
-  items.push(whySentenceAr(impact, areaAr, symptom));
-  if (change.stats?.filesChanged) {
-    const sizeAr = { small: 'حجم صغير', medium: 'حجم متوسط', large: 'حجم كبير' }[size] || 'حجم صغير';
-    items.push(`نطاق التغيير: شمل ${change.stats.filesChanged} جزءاً من المنتج (${sizeAr}).`);
-  }
-  items.push(statusSentenceAr(change, size));
+  items.push(statusSentenceAr(change));
   return items;
 }
 
@@ -471,31 +536,30 @@ export function heuristicTranslate(change) {
 
   const meaningful = (change.commits || []).filter((c) => !parseCommitMessage(c.message).isMerge);
   const detail = firstSentence(change.pr?.body) || firstSentence(primary.body);
-  let what;
-  if (meaningful.length > 1) {
-    const areas = [...new Set(meaningful.map((c) => {
-      const p = parseCommitMessage(c.message);
-      return detectArea(p.scope || p.subject);
-    }))].filter((a) => a !== 'the app');
-    what = `This update bundles ${meaningful.length} changes${areas.length ? `, mainly touching ${areas.slice(0, 3).join(', ')}` : ''}.`;
-  } else if (detail) {
-    what = detail;
-  } else if (impact === 'fix') {
-    what = symptom
-      ? `The problem was in ${area}, and the fix has been put in place.`
-      : `The problem: ${lowerFirst(cleanSubject(primary.subject).replace(FIX_VERBS, ''))}.`;
-  } else if (impact === 'maintenance') {
-    what = `Your developer tidied up ${area} so it's easier to work on.`;
-  } else {
-    what = `The change focuses on ${area}.`;
+  const detailedBreakdown = buildDetailedBreakdown(change, { area, symptom });
+  // Quick breakdown: pick the top 3 concrete change points (never obvious status boilerplate or generic filler).
+  const concrete = detailedBreakdown.filter((line) => !line.startsWith('Context:') && !line.startsWith('This update'));
+  const quickBullets = concrete.slice(0, 3);
+  while (quickBullets.length < 3) {
+    if (quickBullets.length === 0) {
+      quickBullets.push(detail || `${upperFirst(area)} updated: ${lowerFirst(cleanSubject(primary.subject))}.`);
+    } else if (quickBullets.length === 1) {
+      quickBullets.push(whySentence(impact, area, symptom));
+    } else {
+      quickBullets.push(
+        AREA_CONTEXT[area]
+          ? `Affects ${area} (${AREA_CONTEXT[area]}).`
+          : statusSentence(change),
+      );
+    }
   }
 
-  const ar = buildArabicSummary(change, { primary, impact, area, symptom, size, meaningfulCount: meaningful.length });
+  const ar = buildArabicSummary(change, { primary, impact, area, symptom, meaningfulCount: meaningful.length });
 
   return {
     headline,
-    bullets: [what, whySentence(impact, area, symptom), statusSentence(change, size)],
-    detailedBreakdown: buildDetailedBreakdown(change, { area, impact, symptom, size }),
+    bullets: quickBullets,
+    detailedBreakdown,
     ar,
     impact,
     area,
@@ -509,10 +573,10 @@ export const TRANSLATION_SCHEMA = {
   type: 'OBJECT',
   properties: {
     headline: { type: 'STRING', description: 'One friendly English sentence (max 20 words) describing the change for a non-technical business owner.' },
-    bullets: { type: 'ARRAY', items: { type: 'STRING' }, minItems: 3, maxItems: 3, description: 'Exactly three short plain-English bullets: what changed, why it matters to customers, and whether it is live / any action needed.' },
+    bullets: { type: 'ARRAY', items: { type: 'STRING' }, minItems: 3, maxItems: 3, description: 'Three crisp, specific plain-English takeaways giving real information about what actually changed in this commit (never obvious status filler like "It has been added to the main version of the app").' },
     detailedBreakdown: { type: 'ARRAY', items: { type: 'STRING' }, minItems: 4, maxItems: 20, description: 'Extended, thorough, jargon-free English breakdown covering every single change made in this update in full detail (do not limit to 3 points — include as many points as needed to explain every change clearly for a non-technical owner).' },
     headlineAr: { type: 'STRING', description: 'Natural, non-technical Arabic translation of the headline (max 20 words) for an Arabic-speaking business owner.' },
-    bulletsAr: { type: 'ARRAY', items: { type: 'STRING' }, minItems: 3, maxItems: 3, description: 'Exactly three short, natural, non-technical Arabic bullets matching the 3 points: what changed, why it matters to customers, and whether it is live / any action needed.' },
+    bulletsAr: { type: 'ARRAY', items: { type: 'STRING' }, minItems: 3, maxItems: 3, description: 'Three crisp, specific Modern Standard Arabic takeaways giving real information about what actually changed in this commit (never generic rollout filler).' },
     detailedBreakdownAr: { type: 'ARRAY', items: { type: 'STRING' }, minItems: 4, maxItems: 20, description: 'Extended, thorough, jargon-free Modern Standard Arabic breakdown covering every single change made in this update in full detail (do not limit to 3 points — include as many points as needed to explain every change clearly for an Arabic-speaking business owner).' },
     impact: { type: 'STRING', enum: ['feature', 'fix', 'improvement', 'security', 'maintenance'] },
     area: { type: 'STRING', description: 'Short product area in plain language, e.g. "sign-in", "checkout".' },
@@ -524,20 +588,20 @@ export const TRANSLATION_SCHEMA = {
 export function buildTranslationPrompt(change, { maxDiffChars = 12000 } = {}) {
   const commits = (change.commits || [])
     .slice(0, 30)
-    .map((c) => `- ${c.sha ? c.sha.slice(0, 7) : ''} ${String(c.message).split('\n')[0]}`)
+    .map((c) => `- ${c.sha ? c.sha.slice(0, 7) : ''} ${String(c.message).slice(0, 500)}`)
     .join('\n');
   const stats = change.stats || {};
   const diff = change.diffExcerpt ? String(change.diffExcerpt).slice(0, maxDiffChars) : '(not available)';
   return `You are DevSync, an assistant that explains software changes to non-technical small-business owners in both English and Arabic.
 
 Rules:
-- Write for someone with zero programming knowledge. Never use jargon such as API, JWT, middleware, refactor, endpoint, commit, branch, merge, diff, repo (in English or Arabic).
-- Focus on the effect on the business and its customers.
-- Be honest and specific; do not invent features that are not supported by the input.
-- Use "we" (and "نحن" / plural first person in Arabic) to refer to the development team. Keep it warm, clear, and concise.
+- Write in plain, everyday language for someone with zero programming knowledge.
+- Explain the EXACT changes that were made in high detail WITH CONTEXT: for each change, explain (a) what background problem or goal prompted it, (b) what specifically changed in the app (every new button, screen, rule, permission, fix, calculation, or behavior), and (c) how it works now for customers, staff, or the business.
+- Turn any technical language into simple, highly detailed contextual explanations. If any technical term is necessary, immediately define it in plain everyday words inside parentheses right after the term (e.g. "login session (the temporary pass that keeps a user signed in)" or "data storage rules (the security checks that control who is allowed to view or edit each record)").
+- Use "we" (and "نحن" / plural first person in Arabic) to refer to the development team. Keep it warm, clear, and easy to understand.
 - Provide BOTH English (headline, bullets, detailedBreakdown) AND natural Modern Standard Arabic (headlineAr, bulletsAr, detailedBreakdownAr) so Arabic-speaking business owners can read everything in Arabic.
-- Return exactly 3 short bullets in each language: (1) what changed, (2) why it matters to customers, (3) whether it is live yet and any action the owner should take.
-- Also return detailedBreakdown (extended English points, 4–20 items) and detailedBreakdownAr (extended Arabic points, 4–20 items): do NOT limit this to 3 points! Break down ALL of the changes in full, clear, informative detail so a non-technical business owner understands everything that was done, why it was done, and what changed for customers or staff — with ZERO programming jargon or file/code names.
+- Quick breakdown (bullets / bulletsAr): 3 crisp, specific points in each language that give REAL information about what actually changed in this commit (e.g. the specific feature added, the exact bug fixed, or the concrete behavior changed). NEVER waste a bullet on obvious status statements like "It has been added to the main version of the app" or vague filler like "This gives your customers more they can do". (The card already displays a status badge separately.)
+- Extended breakdown (detailedBreakdown / detailedBreakdownAr): do NOT limit this to 3 points! Return as many detailed points as needed (4 to 20 points) to thoroughly explain ALL of the exact changes shown in the commits, pull request, and diff in plain, easy-to-understand language.
 - Event status: ${describeKind(change)}.
 
 Example:
@@ -555,6 +619,34 @@ Files: ${(stats.files || []).slice(0, 40).join(', ')}
 
 Diff excerpt:
 ${diff}`;
+}
+
+/**
+ * Second-pass AI quality-review prompt: verifies that the draft breakdown makes sense,
+ * matches the actual changes, removes vague filler, and defines any technical terms in plain language.
+ */
+export function buildReviewPrompt(draft, change, { maxDiffChars = 6000 } = {}) {
+  const commits = (change.commits || [])
+    .slice(0, 20)
+    .map((c) => `- ${String(c.message).slice(0, 400)}`)
+    .join('\n');
+  const diff = change.diffExcerpt ? String(change.diffExcerpt).slice(0, maxDiffChars) : '(not available)';
+  return `You are a senior product editor reviewing a draft update summary before it is shown to a non-technical business owner.
+
+Review the draft JSON below against the actual code changes and rewrite anything that fails these checks:
+1. Clarity & Sense: Does every sentence make complete logical sense and accurately match what changed in the commits/diff? Fix anything confusing or inaccurate.
+2. Depth, Context & Specificity: Remove any vague or obvious filler (like "It's been added to the main version of the app", "This gives customers more they can do", "Scope: X parts updated", or "a quick test on your side is a good idea"). Every point in bullets, bulletsAr, detailedBreakdown, and detailedBreakdownAr must give real, concrete information about the actual changes with helpful context (why it was needed, what changed, and how it affects users).
+3. Plain Language + Contextual Definitions: Turn any technical language into simple, detailed contextual explanations. If any technical term appears anywhere in English or Arabic, define it immediately in simple words inside parentheses.
+4. Arabic Quality: Ensure headlineAr, bulletsAr, and detailedBreakdownAr are natural, clear Modern Standard Arabic matching the English meaning.
+
+Commits:
+${commits || '(none)'}
+
+Diff excerpt:
+${diff}
+
+Draft to review:
+${JSON.stringify(draft)}`;
 }
 
 function describeKind(change) {

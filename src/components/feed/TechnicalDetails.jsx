@@ -14,7 +14,7 @@ const KIND_META = {
 };
 
 export function TechnicalDetails({ update }) {
-  const [showSummary, setShowSummary] = useState(false);
+  const [showSummary, setShowSummary] = useState(true);
   const { regenerate, pending } = useAITranslator();
   const { t } = useLanguage();
   const toast = useToast();

@@ -15,7 +15,7 @@ import { CardSkeleton, EmptyState } from '@/components/ui/Feedback';
 const PRIORITY_ORDER = { high: 0, medium: 1, low: 2 };
 
 export function RequestsPage() {
-  const { isDeveloper, isTeamMember } = useWorkspace();
+  const { isDeveloper, isTeamMember, isInvestor } = useWorkspace();
   const { t } = useLanguage();
   const { tickets, loading } = useTickets();
   const [creating, setCreating] = useState(false);
@@ -52,14 +52,18 @@ export function RequestsPage() {
         subtitle={
           isDeveloper
             ? t('requests.devSub')
-            : isTeamMember
-              ? t('requests.teamSub')
-              : t('requests.ownerSub')
+            : isInvestor
+              ? t('requests.investorSub')
+              : isTeamMember
+                ? t('requests.teamSub')
+                : t('requests.ownerSub')
         }
         action={
-          <Button size="sm" icon={Plus} onClick={() => setCreating(true)} className="hidden sm:inline-flex">
-            {isTeamMember ? t('requests.newSuggestion') : t('requests.newRequest')}
-          </Button>
+          !isInvestor && (
+            <Button size="sm" icon={Plus} onClick={() => setCreating(true)} className="hidden sm:inline-flex">
+              {isTeamMember ? t('requests.newSuggestion') : t('requests.newRequest')}
+            </Button>
+          )
         }
       />
 
@@ -68,7 +72,17 @@ export function RequestsPage() {
           <CardSkeleton />
         </div>
       ) : tickets.length === 0 ? (
-        <EmptyState icon={ClipboardList} title={t('requests.emptyTitle')} action={<Button icon={Plus} onClick={() => setCreating(true)}>{isTeamMember ? t('requests.shareFirst') : t('requests.createFirst')}</Button>}>
+        <EmptyState
+          icon={ClipboardList}
+          title={t('requests.emptyTitle')}
+          action={
+            !isInvestor && (
+              <Button icon={Plus} onClick={() => setCreating(true)}>
+                {isTeamMember ? t('requests.shareFirst') : t('requests.createFirst')}
+              </Button>
+            )
+          }
+        >
           {t('requests.emptyDesc')}
         </EmptyState>
       ) : isDeveloper ? (
@@ -108,13 +122,15 @@ export function RequestsPage() {
         </>
       )}
 
-      <button
-        onClick={() => setCreating(true)}
-        className="fixed bottom-[calc(env(safe-area-inset-bottom)+5.25rem)] end-4 z-20 flex h-14 items-center gap-2 rounded-full bg-brand-600 pe-5 ps-4 font-semibold text-white shadow-lg shadow-brand-600/30 transition hover:bg-brand-700 active:scale-95 sm:hidden"
-        aria-label={t('requests.newRequest')}
-      >
-        <Plus className="h-5 w-5" /> {t('requests.new')}
-      </button>
+      {!isInvestor && (
+        <button
+          onClick={() => setCreating(true)}
+          className="fixed bottom-[calc(env(safe-area-inset-bottom)+5.25rem)] end-4 z-20 flex h-14 items-center gap-2 rounded-full bg-brand-600 pe-5 ps-4 font-semibold text-white shadow-lg shadow-brand-600/30 transition hover:bg-brand-700 active:scale-95 sm:hidden"
+          aria-label={t('requests.newRequest')}
+        >
+          <Plus className="h-5 w-5" /> {t('requests.new')}
+        </button>
+      )}
 
       <NewTicketSheet open={creating} onClose={() => setCreating(false)} />
       <TicketDetailSheet key={openId} ticket={openTicket} onClose={() => setOpenId(null)} />

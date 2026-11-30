@@ -49,8 +49,13 @@ export async function enrichChange(change, installationId) {
   return change;
 }
 
-export function translate(change) {
-  return translateChange(change, { apiKey: GEMINI_API_KEY.value(), model: GEMINI_MODEL.value() });
+export function translate(change, customAi = null) {
+  return translateChange(change, { apiKey: GEMINI_API_KEY.value(), model: GEMINI_MODEL.value(), customAi });
+}
+
+export async function getCustomAiConfig(workspaceId) {
+  const snap = await db.doc(`workspaces/${workspaceId}/private/aiConfig`).get();
+  return snap.exists ? snap.data() : null;
 }
 
 /**
@@ -174,7 +179,8 @@ export const processWebhookLog = onDocumentCreated(
       }
 
       const change = await enrichChange(log.change, log.installationId);
-      const summary = await translate(change);
+      const customAi = await getCustomAiConfig(workspaceId);
+      const summary = await translate(change, customAi);
       const updateRef = db.doc(`workspaces/${workspaceId}/updates/${log.deliveryId}`);
       const createdAt = log.createdAtMs ? Timestamp.fromMillis(log.createdAtMs) : FieldValue.serverTimestamp();
       await updateRef.set(

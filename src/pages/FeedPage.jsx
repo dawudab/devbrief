@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { Inbox, Rocket, Hammer, ClipboardList } from 'lucide-react';
+import { Inbox, Rocket, Hammer, ClipboardList, Eye, RefreshCw } from 'lucide-react';
 import { Github } from '@/components/ui/GithubIcon';
+import { backend } from '@/lib/data';
 import { useNow } from '@/hooks/useNow';
 import { isFromMasterRepo } from '@shared/master-repo.js';
 import { useAuth } from '@/context/AuthContext';
 import { useWorkspace } from '@/context/WorkspaceContext';
 import { useLanguage } from '@/context/LanguageContext';
+import { useToast } from '@/context/ToastContext';
 import { useFeed, useTickets, useMilestones, useWeeklyDigests } from '@/hooks/useWorkspaceData';
 import { FeedCard } from '@/components/feed/FeedCard';
 import { DevStats } from '@/components/feed/DevStats';
@@ -70,13 +72,16 @@ function OwnerOverview({ updates, tickets }) {
 
 export function FeedPage() {
   const { user } = useAuth();
-  const { workspace, isDeveloper, isLeadDev } = useWorkspace();
+  const { workspace, workspaceId, isDeveloper, isLeadDev } = useWorkspace();
   const { t, lang } = useLanguage();
+  const toast = useToast();
   const { updates: rawUpdates, loading } = useFeed();
   const { tickets } = useTickets();
   const { milestones } = useMilestones();
   const { digests } = useWeeklyDigests();
   const [filter, setFilter] = useState('all');
+  const [ownerPreview, setOwnerPreview] = useState(false);
+  const [retranslatingAll, setRetranslatingAll] = useState(false);
   const { hash } = useLocation();
   const highlightId = hash.startsWith('#update-') ? hash.slice(8) : null;
 
@@ -89,13 +94,51 @@ export function FeedPage() {
   const visible = useMemo(() => (filter === 'all' ? updates : updates.filter((u) => u.summary?.impact === filter)), [updates, filter]);
   const repo = workspace?.github?.selectedRepo;
 
+  const handleRegenerateAll = async () => {
+    if (!isLeadDev || retranslatingAll) return;
+    setRetranslatingAll(true);
+    try {
+      const res = await backend.retranslateAllUpdates(workspaceId);
+      toast.success(t('feed.regeneratedAll', { count: res?.updated ?? updates.length }));
+    } catch (e) {
+      toast.error(e);
+    } finally {
+      setRetranslatingAll(false);
+    }
+  };
+
   return (
     <div className="space-y-5">
       {isDeveloper ? (
         <PageHeader
           title={t('feed.devTitle')}
           subtitle={repo ? <span className="font-mono text-xs">{repo.fullName}</span> : t('feed.noRepo')}
-          action={repo && <SimulateEventButton />}
+          action={
+            <div className="flex flex-wrap items-center gap-2">
+              {updates.length > 0 && (
+                <Button
+                  size="sm"
+                  variant={ownerPreview ? 'primary' : 'secondary'}
+                  icon={Eye}
+                  onClick={() => setOwnerPreview((v) => !v)}
+                >
+                  {ownerPreview ? t('feed.techView') : t('feed.ownerViewPreview')}
+                </Button>
+              )}
+              {isLeadDev && updates.length > 0 && (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  icon={RefreshCw}
+                  loading={retranslatingAll}
+                  onClick={handleRegenerateAll}
+                >
+                  {t('feed.regenerateAll')}
+                </Button>
+              )}
+              {repo && <SimulateEventButton />}
+            </div>
+          }
         />
       ) : (
         <PageHeader title={greeting(user?.displayName, lang)} subtitle={workspace?.businessProfile?.tagline || t('feed.ownerSub')} />
@@ -165,7 +208,15 @@ export function FeedPage() {
                 {updates.length ? t('feed.tryFilter') : t('feed.waitingFirstDesc')}
               </EmptyState>
             ) : (
-              visible.map((u, i) => <FeedCard key={u.id} update={u} highlighted={u.id === highlightId} style={{ animationDelay: `${Math.min(i, 6) * 40}ms` }} />)
+              visible.map((u, i) => (
+                <FeedCard
+                  key={u.id}
+                  update={u}
+                  highlighted={u.id === highlightId}
+                  forceOwnerView={ownerPreview}
+                  style={{ animationDelay: `${Math.min(i, 6) * 40}ms` }}
+                />
+              ))
             )}
           </section>
         </div>

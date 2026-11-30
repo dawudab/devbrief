@@ -2,7 +2,7 @@ import { HttpsError, onCall } from 'firebase-functions/v2/https';
 import { FieldValue } from 'firebase-admin/firestore';
 import { db } from './admin.js';
 import { createGitHubApp, signState } from './github.js';
-import { backfillRepositoryActivity, translate } from './pipeline.js';
+import { backfillRepositoryActivity, getCustomAiConfig, translate } from './pipeline.js';
 import { filterAvailableRepos, lockRepoInTx, wipeWorkspaceFeed } from './repoLock.js';
 import { normalizeGithubEvent } from './shared/github-events.js';
 import { getMasterRepo, masterRepoFields } from './shared/master-repo.js';
@@ -278,9 +278,25 @@ export const retranslateUpdate = onCall({ ...opts, secrets: [GEMINI_API_KEY], ti
   const ref = db.doc(`workspaces/${workspaceId}/updates/${updateId}`);
   const snap = await ref.get();
   if (!snap.exists) throw new HttpsError('not-found', 'Update not found');
-  const summary = await translate(snap.data());
+  const customAi = await getCustomAiConfig(workspaceId);
+  const summary = await translate(snap.data(), customAi);
   await ref.update({ summary });
   return summary;
+});
+
+/** Lead Dev only: re-generates summaries for existing feed updates using the latest AI + contextual rules. */
+export const retranslateAllUpdates = onCall({ ...opts, secrets: [GEMINI_API_KEY], timeoutSeconds: 300 }, async (request) => {
+  const { workspaceId } = request.data || {};
+  await requireMember(request, workspaceId, ['lead_dev']);
+  const customAi = await getCustomAiConfig(workspaceId);
+  const snap = await db.collection(`workspaces/${workspaceId}/updates`).orderBy('createdAt', 'desc').limit(30).get();
+  let updated = 0;
+  for (const docSnap of snap.docs) {
+    const summary = await translate(docSnap.data(), customAi);
+    await docSnap.ref.update({ summary });
+    updated++;
+  }
+  return { updated };
 });
 
 function sanitizePreview(change) {
@@ -307,7 +323,8 @@ export const translatePreview = onCall({ ...opts, secrets: [GEMINI_API_KEY], tim
   await requireMember(request, workspaceId, TECH_ROLES);
   const clean = sanitizePreview(change);
   if (!clean.commits.length) throw new HttpsError('invalid-argument', 'Provide at least one commit message');
-  return translate(clean);
+  const customAi = await getCustomAiConfig(workspaceId);
+  return translate(clean, customAi);
 });
 
 /** Testing aid: queues a realistic fake GitHub delivery through the real translation pipeline. */

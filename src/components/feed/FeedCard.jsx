@@ -17,7 +17,7 @@ import { ReactionBar } from './ReactionBar';
 import { CommentThread } from './CommentThread';
 import { UpdateDetailSheet } from './UpdateDetailSheet';
 
-export const FeedCard = memo(function FeedCard({ update, highlighted = false, style }) {
+export const FeedCard = memo(function FeedCard({ update, highlighted = false, forceOwnerView = false, style }) {
   const { workspaceId, workspace, isDeveloper, isLeadDev, isOwner, author } = useWorkspace();
   const { t, lang } = useLanguage();
   const toast = useToast();
@@ -65,6 +65,7 @@ export const FeedCard = memo(function FeedCard({ update, highlighted = false, st
   const deliveryKey = status.label === 'In review' ? 'inReview' : status.label === 'Shipped' ? 'shipped' : 'inProgress';
   const approvalKey = approval.value;
 
+  const showTechnical = isDeveloper && !forceOwnerView;
   return (
     <article
       id={`update-${update.id}`}
@@ -100,7 +101,7 @@ export const FeedCard = memo(function FeedCard({ update, highlighted = false, st
         </div>
       </header>
 
-      {isDeveloper ? <TechnicalDetails update={update} /> : <AISummary summary={update.summary} update={update} />}
+      {showTechnical ? <TechnicalDetails update={update} /> : <AISummary summary={update.summary} update={update} />}
 
       <div className="mt-3">
         <button

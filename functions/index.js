@@ -10,6 +10,7 @@ export {
   updateMemberRole,
   removeMember,
   retranslateUpdate,
+  retranslateAllUpdates,
   translatePreview,
   simulateEvent,
 } from './src/callables.js';

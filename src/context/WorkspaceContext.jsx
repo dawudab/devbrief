@@ -132,8 +132,8 @@ export function WorkspaceProvider({ children }) {
       isAdmin: ADMIN_ROLES.includes(role),
       // "Developer" capabilities (technical feed, tickets, webhooks) are shared by developer + lead_dev.
       isDeveloper: TECH_ROLES.includes(role),
-      // Read + suggestion-only roles.
-      isTeamMember: role === 'team_member' || role === 'investor',
+      // Team members can create suggestions; investors are strictly read-only.
+      isTeamMember: role === 'team_member',
       switchWorkspace,
       activateCreatedWorkspace,
       author: user ? { uid: user.uid, displayName: user.displayName, photoURL: user.photoURL, role: role || 'team_member' } : null,

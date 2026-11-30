@@ -15,6 +15,7 @@ import {
   deleteDoc,
   doc,
   FieldPath,
+  getDoc,
   getDocs,
   increment,
   limit,
@@ -295,7 +296,22 @@ export function createFirestoreBackend() {
     },
 
     retranslateUpdate: (wsId, updateId) => call('retranslateUpdate', { workspaceId: wsId, updateId }),
+    retranslateAllUpdates: (wsId) => call('retranslateAllUpdates', { workspaceId: wsId }),
     translatePreview: (wsId, change) => call('translatePreview', { workspaceId: wsId, change }),
+
+    async getCustomAiConfig(wsId) {
+      const snap = await getDoc(doc(ws(wsId), 'private', 'aiConfig'));
+      return snap.exists() ? snap.data() : null;
+    },
+
+    async setCustomAiConfig(wsId, config) {
+      const ref = doc(ws(wsId), 'private', 'aiConfig');
+      if (!config) {
+        await deleteDoc(ref).catch(() => {});
+        return;
+      }
+      await setDoc(ref, config);
+    },
 
     subscribeComments(wsId, updateId, cb) {
       return listen(query(collection(ws(wsId), 'updates', updateId, 'comments'), orderBy('createdAt', 'asc')), cb);

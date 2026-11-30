@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Copy, Check, LogOut, RotateCcw, Users, Trash2, Link as LinkIcon, Building2, UserPlus, Share2, Languages, User, Phone, Mail, MessageCircle, ShieldCheck } from 'lucide-react';
+import { Copy, Check, LogOut, RotateCcw, Users, Trash2, Link as LinkIcon, Building2, UserPlus, Share2, Languages, User, Phone, Mail, MessageCircle, ShieldCheck, Sparkles, Eye, EyeOff } from 'lucide-react';
 import { backend } from '@/lib/data';
 import { ROLES, SELF_ASSIGNABLE_ROLES, MAX_LEAD_DEVS, countLeadDevs, roleMeta } from '@/lib/constants';
 import { invitableRoles } from '@shared/roles.js';
@@ -85,6 +85,35 @@ export function SettingsPage() {
     stagingUrl: workspace?.workspaceLinks?.stagingUrl || '',
     designUrl: workspace?.workspaceLinks?.designUrl || '',
   });
+  const [customAi, setCustomAi] = useState({
+    provider: 'default',
+    model: '',
+    endpointUrl: '',
+    apiKey: '',
+  });
+  const [hasCustomAi, setHasCustomAi] = useState(false);
+  const [showAiKey, setShowAiKey] = useState(false);
+
+  useEffect(() => {
+    if (!workspaceId || !isDeveloper) return;
+    let cancelled = false;
+    backend
+      .getCustomAiConfig?.(workspaceId)
+      .then((cfg) => {
+        if (cancelled) return;
+        setHasCustomAi(Boolean(cfg?.apiKey));
+        setCustomAi({
+          provider: cfg?.provider || 'default',
+          model: cfg?.model || '',
+          endpointUrl: cfg?.endpointUrl || '',
+          apiKey: cfg?.apiKey || '',
+        });
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [workspaceId, isDeveloper]);
 
   useEffect(() => {
     const status = params.get('github');
@@ -377,6 +406,142 @@ export function SettingsPage() {
               <Button type="submit" size="sm" loading={savingKey === 'links'}>
                 {t('settings.saveLinks')}
               </Button>
+            </form>
+          </Section>
+
+          <Section title={t('settings.customAi')} description={t('settings.customAiDesc')}>
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                const isDefault = customAi.provider === 'default' || !customAi.apiKey.trim();
+                setSavingKey('custom-ai');
+                try {
+                  await backend.setCustomAiConfig(
+                    workspaceId,
+                    isDefault
+                      ? null
+                      : {
+                          provider: customAi.provider,
+                          model: customAi.model.trim(),
+                          endpointUrl: customAi.endpointUrl.trim(),
+                          apiKey: customAi.apiKey.trim(),
+                        },
+                  );
+                  setHasCustomAi(!isDefault);
+                  toast.success(isDefault ? t('settings.aiResetDone') : t('settings.aiSaved'));
+                } catch (err) {
+                  toast.error(err);
+                } finally {
+                  setSavingKey(null);
+                }
+              }}
+              className="space-y-3"
+            >
+              <label className="block">
+                <span className="mb-1 flex items-center gap-1.5 text-xs font-medium text-ink-600">
+                  <Sparkles className="h-3.5 w-3.5" /> {t('settings.aiProvider')}
+                </span>
+                <select
+                  value={customAi.provider}
+                  onChange={(e) => {
+                    const next = e.target.value;
+                    const defaultModels = {
+                      default: '',
+                      openai: 'gpt-4o-mini',
+                      anthropic: 'claude-3-5-haiku-latest',
+                      gemini: 'gemini-2.5-flash',
+                      custom: '',
+                    };
+                    setCustomAi((c) => ({ ...c, provider: next, model: c.model || defaultModels[next] || '' }));
+                  }}
+                  className={inputCls}
+                >
+                  <option value="default">{t('settings.aiDefaultOption')}</option>
+                  <option value="openai">{t('settings.aiOpenAiOption')}</option>
+                  <option value="anthropic">{t('settings.aiAnthropicOption')}</option>
+                  <option value="gemini">{t('settings.aiGeminiOption')}</option>
+                  <option value="custom">{t('settings.aiCustomOption')}</option>
+                </select>
+              </label>
+
+              {customAi.provider !== 'default' && (
+                <>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <label className="block">
+                      <span className="mb-1 block text-xs font-medium text-ink-600">{t('settings.aiModel')}</span>
+                      <input
+                        value={customAi.model}
+                        onChange={(e) => setCustomAi((c) => ({ ...c, model: e.target.value }))}
+                        placeholder={customAi.provider === 'anthropic' ? 'claude-3-5-haiku-latest' : customAi.provider === 'gemini' ? 'gemini-2.5-flash' : 'gpt-4o-mini'}
+                        className={inputCls}
+                      />
+                    </label>
+                    <label className="block">
+                      <span className="mb-1 block text-xs font-medium text-ink-600">{t('settings.aiApiKey')}</span>
+                      <div className="relative">
+                        <input
+                          type={showAiKey ? 'text' : 'password'}
+                          value={customAi.apiKey}
+                          onChange={(e) => setCustomAi((c) => ({ ...c, apiKey: e.target.value }))}
+                          placeholder={t('settings.aiApiKeyPlaceholder')}
+                          className={cn(inputCls, 'pe-10 font-mono text-xs')}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowAiKey((s) => !s)}
+                          aria-label={showAiKey ? 'Hide API key' : 'Show API key'}
+                          className="absolute inset-y-0 end-0 flex items-center px-3 text-ink-400 hover:text-ink-700"
+                        >
+                          {showAiKey ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                        </button>
+                      </div>
+                    </label>
+                  </div>
+
+                  {customAi.provider === 'custom' && (
+                    <label className="block">
+                      <span className="mb-1 block text-xs font-medium text-ink-600">{t('settings.aiEndpoint')}</span>
+                      <input
+                        type="url"
+                        required
+                        value={customAi.endpointUrl}
+                        onChange={(e) => setCustomAi((c) => ({ ...c, endpointUrl: e.target.value }))}
+                        placeholder="https://api.groq.com/openai/v1/chat/completions"
+                        className={inputCls}
+                      />
+                    </label>
+                  )}
+                </>
+              )}
+
+              <div className="flex flex-wrap items-center gap-2">
+                <Button type="submit" size="sm" loading={savingKey === 'custom-ai'}>
+                  {t('settings.aiSave')}
+                </Button>
+                {hasCustomAi && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    loading={savingKey === 'custom-ai'}
+                    onClick={async () => {
+                      setSavingKey('custom-ai');
+                      try {
+                        await backend.setCustomAiConfig(workspaceId, null);
+                        setCustomAi({ provider: 'default', model: '', endpointUrl: '', apiKey: '' });
+                        setHasCustomAi(false);
+                        toast.success(t('settings.aiResetDone'));
+                      } catch (err) {
+                        toast.error(err);
+                      } finally {
+                        setSavingKey(null);
+                      }
+                    }}
+                  >
+                    {t('settings.aiReset')}
+                  </Button>
+                )}
+              </div>
             </form>
           </Section>
         </>

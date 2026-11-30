@@ -243,7 +243,7 @@ service cloud.firestore {
           && isStr(request.resource.data.description, 0, 4000)
           && request.resource.data.priority in ['low', 'medium', 'high']
           && (
-            (roleIn(wsId) in ['team_member', 'investor'] && request.resource.data.kind == 'suggestion')
+            (roleIn(wsId) == 'team_member' && request.resource.data.kind == 'suggestion')
             || (roleIn(wsId) in ['owner', 'lead_dev', 'developer'] && request.resource.data.kind in ['change_request', 'suggestion'])
           )
           && request.resource.data.status == 'todo'
@@ -283,6 +283,11 @@ service cloud.firestore {
       match /webhookLogs/{logId} {
         allow read: if isMember(wsId) && roleIn(wsId) in techRoles();
         allow write: if false;
+      }
+
+      // Dev-only private settings (e.g. custom AI API keys) — never readable by non-dev members.
+      match /private/{docId} {
+        allow read, write: if isMember(wsId) && roleIn(wsId) in techRoles();
       }
     }
   }
