@@ -3,7 +3,7 @@
  * real time via BroadcastChannel, so you can keep Owner View and Developer View open side by side.
  * Paths mirror Firestore: "workspaces/{id}/updates/{id}".
  */
-const STORAGE_KEY = 'devsync:demo-db:v1';
+const STORAGE_KEY = 'devsync:demo-db:v2';
 const channel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('devsync-demo') : null;
 
 let docs = load();
@@ -53,6 +53,20 @@ export const store = {
 
   set(path, data) {
     docs = { ...docs, [path]: data };
+    persist();
+  },
+
+  /** Deletes a document and everything nested under it (like a recursive Firestore delete). */
+  remove(path) {
+    const prefix = `${path}/`;
+    docs = Object.fromEntries(Object.entries(docs || {}).filter(([k]) => k !== path && !k.startsWith(prefix)));
+    persist();
+  },
+
+  /** Deletes every document in a collection, including nested subcollections. */
+  removeCollection(collectionPath) {
+    const prefix = `${collectionPath}/`;
+    docs = Object.fromEntries(Object.entries(docs || {}).filter(([k]) => !k.startsWith(prefix)));
     persist();
   },
 

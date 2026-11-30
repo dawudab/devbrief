@@ -1,32 +1,36 @@
 import { memo, useState } from 'react';
-import { MessageCircle, CheckCircle2, RotateCcw } from 'lucide-react';
+import { MessageCircle, CheckCircle2, RotateCcw, Trash2 } from 'lucide-react';
 import { backend } from '@/lib/data';
 import { useWorkspace } from '@/context/WorkspaceContext';
 import { useLanguage } from '@/context/LanguageContext';
 import { useToast } from '@/context/ToastContext';
 import { IMPACT_META, approvalMeta } from '@/lib/constants';
+import { formatUpdateShare } from '@/lib/contact';
 import { cn, deliveryStatus, timeAgo, formatDateTime } from '@/lib/utils';
 import { Badge } from '@/components/ui/Badge';
 import { Avatar } from '@/components/ui/Avatar';
 import { Button } from '@/components/ui/Button';
+import { DirectShareActions } from '@/components/ui/DirectShareMenu';
 import { AISummary, AISourceTag } from './AISummary';
 import { TechnicalDetails } from './TechnicalDetails';
 import { ReactionBar } from './ReactionBar';
 import { CommentThread } from './CommentThread';
 
 export const FeedCard = memo(function FeedCard({ update, highlighted = false, style }) {
-  const { workspaceId, isDeveloper, isOwner, author } = useWorkspace();
+  const { workspaceId, workspace, isDeveloper, isLeadDev, isOwner, author } = useWorkspace();
   const { t, lang } = useLanguage();
   const toast = useToast();
   const [showComments, setShowComments] = useState(false);
   const [tweaking, setTweaking] = useState(false);
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   const impact = IMPACT_META[update.summary?.impact] || IMPACT_META.maintenance;
   const ImpactIcon = impact.icon;
   const status = deliveryStatus(update);
   const approval = approvalMeta(update.approvalStatus);
+  const share = formatUpdateShare(update, workspace?.name, lang);
 
   const setApproval = async (approvalStatus, approvalNote = null) => {
     setBusy(true);
@@ -39,6 +43,19 @@ export const FeedCard = memo(function FeedCard({ update, highlighted = false, st
       toast.error(e);
     } finally {
       setBusy(false);
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!isLeadDev || deleting) return;
+    if (!window.confirm(t('feed.deleteConfirm'))) return;
+    setDeleting(true);
+    try {
+      await backend.deleteFeedEvent(workspaceId, update.id);
+      toast.success(t('feed.postDeleted'));
+    } catch (e) {
+      toast.error(e);
+      setDeleting(false);
     }
   };
 
@@ -61,12 +78,27 @@ export const FeedCard = memo(function FeedCard({ update, highlighted = false, st
           {t(`delivery.${deliveryKey}`)}
         </Badge>
         <Badge tone={approval.tone}>{t(`approval.${approvalKey}`)}</Badge>
-        <time className="ms-auto text-xs text-ink-400" title={formatDateTime(update.createdAt, lang)}>
-          {timeAgo(update.createdAt, lang)}
-        </time>
+        <div className="ms-auto flex items-center gap-2">
+          <time className="text-xs text-ink-400" title={formatDateTime(update.createdAt, lang)}>
+            {timeAgo(update.createdAt, lang)}
+          </time>
+          {isLeadDev && (
+            <button
+              type="button"
+              onClick={handleDelete}
+              disabled={deleting}
+              aria-label={t('feed.deletePost')}
+              title={t('feed.deletePost')}
+              className="inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs font-medium text-ink-400 transition hover:bg-rose-50 hover:text-rose-600 disabled:opacity-50"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">{t('feed.deletePost')}</span>
+            </button>
+          )}
+        </div>
       </header>
 
-      {isDeveloper ? <TechnicalDetails update={update} /> : <AISummary summary={update.summary} />}
+      {isDeveloper ? <TechnicalDetails update={update} /> : <AISummary summary={update.summary} update={update} />}
 
       {update.approvalStatus === 'changes_requested' && update.approvalNote && (
         <div className="mt-3 rounded-2xl bg-rose-50 px-3.5 py-2.5 text-xs text-rose-800 ring-1 ring-inset ring-rose-200">
@@ -137,19 +169,22 @@ export const FeedCard = memo(function FeedCard({ update, highlighted = false, st
         {!isDeveloper && <span className="ms-auto shrink-0"><AISourceTag source={update.summary?.source} /></span>}
       </div>
 
-      <div className="mt-4 flex items-center justify-between gap-2 border-t border-ink-100 pt-3">
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-ink-100 pt-3">
         <ReactionBar update={update} />
-        <button
-          onClick={() => setShowComments((s) => !s)}
-          aria-expanded={showComments}
-          className={cn(
-            'flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3 text-sm font-medium transition',
-            showComments ? 'bg-ink-900 text-white' : 'text-ink-600 hover:bg-ink-100',
-          )}
-        >
-          <MessageCircle className="h-4 w-4" />
-          {update.commentCount || 0}
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <DirectShareActions subject={share.subject} body={share.body} compact />
+          <button
+            onClick={() => setShowComments((s) => !s)}
+            aria-expanded={showComments}
+            className={cn(
+              'flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3 text-sm font-medium transition',
+              showComments ? 'bg-ink-900 text-white' : 'text-ink-600 hover:bg-ink-100',
+            )}
+          >
+            <MessageCircle className="h-4 w-4" />
+            {update.commentCount || 0}
+          </button>
+        </div>
       </div>
 
       {showComments && (

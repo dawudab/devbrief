@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { GitCommitHorizontal, Link2, Unlink, ExternalLink, ArrowRight, Search } from 'lucide-react';
 import { backend } from '@/lib/data';
-import { TICKET_STATUSES, STATUS_ICONS, statusMeta } from '@/lib/constants';
+import { TICKET_STATUSES, STATUS_ICONS } from '@/lib/constants';
 import { useWorkspace } from '@/context/WorkspaceContext';
 import { useLanguage } from '@/context/LanguageContext';
 import { useToast } from '@/context/ToastContext';
@@ -10,14 +10,16 @@ import { useFeed } from '@/hooks/useWorkspaceData';
 import { Sheet } from '@/components/ui/Sheet';
 import { Button } from '@/components/ui/Button';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
+import { DirectShareActions } from '@/components/ui/DirectShareMenu';
 import { PriorityBadge, StatusBadge } from './TicketBadges';
+import { formatTicketShare } from '@/lib/contact';
 import { cn, formatDateTime, shortSha, timeAgo } from '@/lib/utils';
 
-function activityText(a) {
-  if (a.type === 'created') return 'created this request';
-  if (a.type === 'status') return `moved it to ${statusMeta(a.to).label}`;
-  if (a.type === 'linked') return `linked commit ${shortSha(a.sha)}`;
-  if (a.type === 'unlinked') return 'removed the linked commit';
+function activityText(a, t) {
+  if (a.type === 'created') return t('ticket.activity.created');
+  if (a.type === 'status') return t('ticket.activity.status', { status: t(`status.${a.to}`) });
+  if (a.type === 'linked') return t('ticket.activity.linked', { sha: shortSha(a.sha) });
+  if (a.type === 'unlinked') return t('ticket.activity.unlinked');
   return a.type;
 }
 
@@ -58,7 +60,7 @@ function CommitPicker({ onPick, onCancel }) {
 }
 
 export function TicketDetailSheet({ ticket, onClose }) {
-  const { workspaceId, author, isDeveloper } = useWorkspace();
+  const { workspaceId, workspace, author, isDeveloper } = useWorkspace();
   const { t, lang } = useLanguage();
   const toast = useToast();
   const navigate = useNavigate();
@@ -66,6 +68,8 @@ export function TicketDetailSheet({ ticket, onClose }) {
   const [busy, setBusy] = useState(false);
 
   if (!ticket) return null;
+
+  const share = formatTicketShare(ticket, workspace?.name);
 
   const mutate = async (patch, entry, message) => {
     setBusy(true);
@@ -93,9 +97,12 @@ export function TicketDetailSheet({ ticket, onClose }) {
   return (
     <Sheet open onClose={onClose} title={ticket.title} subtitle={`#${ticket.number} · ${ticket.createdBy?.name} · ${timeAgo(ticket.createdAt, lang)}`}>
       <div className="space-y-6">
-        <div className="flex flex-wrap gap-2">
-          <StatusBadge status={ticket.status} />
-          <PriorityBadge priority={ticket.priority} />
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap gap-2">
+            <StatusBadge status={ticket.status} />
+            <PriorityBadge priority={ticket.priority} />
+          </div>
+          <DirectShareActions subject={share.subject} body={share.body} />
         </div>
 
         {ticket.description ? (
@@ -182,7 +189,7 @@ export function TicketDetailSheet({ ticket, onClose }) {
               <li key={i} className="relative">
                 <span className={cn('absolute -start-[25px] top-1 h-2.5 w-2.5 rounded-full ring-4 ring-white', i === 0 ? 'bg-brand-500' : 'bg-ink-300')} />
                 <p className="text-sm text-ink-700">
-                  <span className="font-semibold text-ink-900">{a.by}</span> {activityText(a)}
+                  <span className="font-semibold text-ink-900">{a.by}</span> {activityText(a, t)}
                 </p>
                 <p className="text-xs text-ink-400">{formatDateTime(a.at, lang)}</p>
               </li>

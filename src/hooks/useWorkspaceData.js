@@ -1,11 +1,21 @@
+import { useMemo } from 'react';
 import { backend } from '@/lib/data';
+import { isFromMasterRepo } from '@shared/master-repo.js';
 import { useWorkspace } from '@/context/WorkspaceContext';
 import { useSubscription } from './useSubscription';
 
 export function useFeed() {
-  const { workspaceId } = useWorkspace();
-  const { data, loading } = useSubscription(workspaceId ? (cb) => backend.subscribeUpdates(workspaceId, cb) : null, [workspaceId]);
-  return { updates: data || [], loading };
+  const { workspaceId, workspace } = useWorkspace();
+  const masterRepoId = workspace?.masterRepoId ?? workspace?.github?.selectedRepo?.id ?? null;
+  const { data, loading } = useSubscription(
+    workspaceId && masterRepoId != null ? (cb) => backend.subscribeUpdates(workspaceId, cb) : null,
+    [workspaceId, masterRepoId],
+  );
+  const updates = useMemo(
+    () => (data || []).filter((u) => isFromMasterRepo(workspace, u)),
+    [data, workspace],
+  );
+  return { updates, loading };
 }
 
 export function useComments(updateId, enabled = true) {

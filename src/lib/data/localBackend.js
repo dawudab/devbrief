@@ -1,6 +1,18 @@
 import { createSampleEvent } from '@shared/sample-events.js';
 import { normalizeGithubEvent, buildUpdateDoc } from '@shared/github-events.js';
 import { heuristicTranslate } from '@shared/translator-core.js';
+import { getMasterRepo, masterRepoFields, matchesMasterRepo } from '@shared/master-repo.js';
+import {
+  ADMIN_ROLES,
+  MAX_LEAD_DEVS,
+  TECH_ROLES,
+  countLeadDevs,
+  creatorRoleFor,
+  invitableRoles,
+  validateRoleAssignment,
+  validateSelfRoleChange,
+} from '@shared/roles.js';
+import { normalizeEmail, normalizeWhatsapp } from '@/lib/contact';
 import { store } from './localStore';
 import { buildDemoSeed, DEMO_PERSONAS } from './demoSeed';
 import { generateId, generateInviteCode, generateShortInviteCode } from './ids';
@@ -21,7 +33,7 @@ function readDemoProfileOverrides() {
 
 /**
  * Demo Mode backend: same contract as the Firestore backend, backed by localStorage.
- * Enforces the same role-based permissions per workspace ('owner', 'team_member', 'developer').
+ * Enforces the same 5-role permissions per workspace ('owner', 'lead_dev', 'developer', 'team_member', 'investor').
  */
 export function createLocalBackend() {
   if (store.isEmpty()) store.reset(buildDemoSeed());
@@ -34,6 +46,7 @@ export function createLocalBackend() {
   };
   const emitAuth = () => authListeners.forEach((cb) => cb({ ...persona() }));
   const wsPath = (wsId) => `workspaces/${wsId}`;
+  const memberPath = (wsId, uid) => `${wsPath(wsId)}/members/${uid}`;
 
   function assertMember(wsId, allowedRoles) {
     const p = persona();
@@ -50,6 +63,48 @@ export function createLocalBackend() {
     const id = generateId();
     store.set(`${wsPath(wsId)}/webhookLogs/${id}`, { receivedAt: Date.now(), ...entry });
     return id;
+  }
+
+  function setMemberDoc(wsId, uid, patch) {
+    const path = memberPath(wsId, uid);
+    const current = store.get(path);
+    store.set(path, { ...(current || {}), ...patch, id: undefined });
+  }
+
+  /** Wipes every feed post (with comments) and webhook log from the previous master repo. */
+  function wipeFeed(wsId) {
+    store.removeCollection(`${wsPath(wsId)}/updates`);
+    store.removeCollection(`${wsPath(wsId)}/webhookLogs`);
+  }
+
+  function backfill(wsId, repo) {
+    const now = Date.now();
+    let imported = 0;
+    [0, 1, 2].forEach((scenarioIdx, i) => {
+      const at = new Date(now - (3 - i) * 3600_000);
+      const { event, payload } = createSampleEvent(repo, scenarioIdx, at);
+      const { change } = normalizeGithubEvent(event, payload);
+      if (!change) return;
+      change.stats.additions ??= 18 + i * 24;
+      change.stats.deletions ??= 4 + i * 6;
+      const deliveryId = `backfill-${repo.id}-${i}`;
+      store.set(`${wsPath(wsId)}/updates/${generateId()}`, {
+        ...buildUpdateDoc(change, heuristicTranslate(change), { deliveryId }),
+        approvalStatus: 'pending',
+        createdAt: at.getTime(),
+      });
+      log(wsId, {
+        event,
+        action: 'backfill',
+        deliveryId,
+        status: 'processed',
+        message: `Initial sync · translated ${change.commits.length} commit(s) on ${change.branch}`,
+        repo: repo.fullName,
+        durationMs: 420,
+      });
+      imported++;
+    });
+    return imported;
   }
 
   return {
@@ -73,17 +128,16 @@ export function createLocalBackend() {
     async signInAsGuest() {},
     async signOut() {},
 
-    async updateUserProfile(user, { displayName, photoURL, title = '', bio = '' }, workspaceIds = []) {
+    async updateUserProfile(user, { displayName, title = '', whatsapp = '', email = '' }, workspaceIds = []) {
       const cleanName = (displayName || '').trim() || user.displayName || 'Member';
-      const cleanPhoto = photoURL === undefined ? user.photoURL || null : photoURL || null;
       const overrides = readDemoProfileOverrides();
-      overrides[user.uid] = { displayName: cleanName, photoURL: cleanPhoto };
+      overrides[user.uid] = { displayName: cleanName };
       localStorage.setItem(DEMO_PROFILES_KEY, JSON.stringify(overrides));
       const profileEntry = {
         name: cleanName,
-        photoURL: cleanPhoto,
-        title: (title || '').trim(),
-        bio: (bio || '').trim(),
+        title: (title || '').trim().slice(0, 80),
+        whatsapp: normalizeWhatsapp(whatsapp),
+        email: normalizeEmail(email),
       };
       for (const wsId of workspaceIds) {
         const ws = store.get(wsPath(wsId));
@@ -92,7 +146,7 @@ export function createLocalBackend() {
         }
       }
       emitAuth();
-      return { displayName: cleanName, photoURL: cleanPhoto };
+      return { displayName: cleanName };
     },
 
     subscribeMyWorkspaces(uid, cb) {
@@ -113,21 +167,24 @@ export function createLocalBackend() {
     },
 
     async createWorkspace(user, name, creatorRole = 'owner', extras = {}) {
-      const role = creatorRole === 'developer' ? 'developer' : 'owner';
+      const role = creatorRoleFor(creatorRole);
       const id = `ws-${generateId().slice(0, 10)}`;
       store.set(wsPath(id), {
         name: name.trim(),
         ownerId: role === 'owner' ? user.uid : null,
         members: { [user.uid]: role },
-        profiles: { [user.uid]: { name: user.displayName, photoURL: user.photoURL || null } },
+        profiles: { [user.uid]: { name: user.displayName, title: '', whatsapp: '', email: '' } },
         inviteCode: generateInviteCode(),
         businessProfile: extras.businessProfile || { tagline: '', industry: '' },
         workspaceLinks: extras.workspaceLinks || { productionUrl: '', stagingUrl: '', designUrl: '' },
         deletionRequest: null,
         ticketCounter: 0,
         github: null,
+        masterRepoId: null,
+        masterRepoFullName: null,
         createdAt: Date.now(),
       });
+      store.set(memberPath(id, user.uid), { role, displayName: user.displayName, joinedAt: Date.now(), isOnline: true, lastSeen: Date.now() });
       const ids = store.get(`users/${user.uid}`)?.workspaceIds || [];
       store.set(`users/${user.uid}`, { workspaceIds: [...ids, id] });
       return id;
@@ -136,7 +193,7 @@ export function createLocalBackend() {
     async updateWorkspace(wsId, patch) {
       const keys = Object.keys(patch || {});
       if (keys.every((k) => k === 'workspaceLinks')) {
-        assertMember(wsId, ['developer']);
+        assertMember(wsId, TECH_ROLES);
       } else {
         assertMember(wsId, ['owner']);
       }
@@ -144,9 +201,9 @@ export function createLocalBackend() {
     },
 
     async deleteWorkspace(wsId) {
-      const { ws, role } = assertMember(wsId, ['owner', 'developer']);
+      const { ws, role } = assertMember(wsId, ['owner', 'lead_dev']);
       const hasOwner = Boolean(ws.ownerId) || Object.values(ws.members || {}).includes('owner');
-      if (role === 'developer' && hasOwner) {
+      if (role === 'lead_dev' && hasOwner) {
         throw new Error('Owner approval is required to delete this project');
       }
       for (const uid of Object.keys(ws.members || {})) {
@@ -157,7 +214,7 @@ export function createLocalBackend() {
     },
 
     async requestWorkspaceDeletion(wsId, reason, actor) {
-      assertMember(wsId, ['developer']);
+      assertMember(wsId, TECH_ROLES);
       store.update(wsPath(wsId), {
         deletionRequest: {
           status: 'pending',
@@ -169,7 +226,7 @@ export function createLocalBackend() {
     },
 
     async resolveDeletionRequest(wsId, status) {
-      assertMember(wsId, ['owner', 'developer']);
+      assertMember(wsId, ['owner', ...TECH_ROLES]);
       store.update(wsPath(wsId), {
         deletionRequest: status === 'clear' ? null : { status, resolvedAt: Date.now() },
       });
@@ -186,11 +243,15 @@ export function createLocalBackend() {
           throw new Error('This owner invite has already been claimed');
         }
         if (!ws.members?.[p.uid]) {
+          if (invite.role === 'lead_dev' && countLeadDevs(ws.members) >= MAX_LEAD_DEVS) {
+            throw new Error(`This workspace already has ${MAX_LEAD_DEVS} Lead Developers`);
+          }
           store.update(wsPath(invite.workspaceId), {
             members: { ...ws.members, [p.uid]: invite.role },
-            profiles: { ...ws.profiles, [p.uid]: { name: p.displayName, photoURL: p.photoURL || null } },
+            profiles: { ...ws.profiles, [p.uid]: { name: p.displayName, title: '', whatsapp: '', email: '' } },
             ...(invite.role === 'owner' && !ws.ownerId ? { ownerId: p.uid } : {}),
           });
+          setMemberDoc(invite.workspaceId, p.uid, { role: invite.role, displayName: p.displayName, joinedAt: Date.now() });
           if (invite.role === 'owner') {
             store.update(`invites/${clean}`, { usedBy: p.uid });
           }
@@ -207,8 +268,9 @@ export function createLocalBackend() {
       if (!match.members?.[p.uid]) {
         store.update(wsPath(match.id), {
           members: { ...match.members, [p.uid]: 'developer' },
-          profiles: { ...match.profiles, [p.uid]: { name: p.displayName, photoURL: p.photoURL || null } },
+          profiles: { ...match.profiles, [p.uid]: { name: p.displayName, title: '', whatsapp: '', email: '' } },
         });
+        setMemberDoc(match.id, p.uid, { role: 'developer', displayName: p.displayName, joinedAt: Date.now() });
         const ids = store.get(`users/${p.uid}`)?.workspaceIds || [];
         if (!ids.includes(match.id)) store.set(`users/${p.uid}`, { workspaceIds: [...ids, match.id] });
       }
@@ -223,7 +285,8 @@ export function createLocalBackend() {
     },
 
     async createInvite(wsId, workspaceName, role, creatorUid) {
-      assertMember(wsId, ['owner', 'developer']);
+      const { role: myRole } = assertMember(wsId, [...ADMIN_ROLES, 'developer']);
+      if (!invitableRoles(myRole).includes(role)) throw new Error('You cannot create an invite for that role');
       const code = generateShortInviteCode();
       store.set(`invites/${code}`, {
         code,
@@ -240,26 +303,51 @@ export function createLocalBackend() {
     async deleteInvite(code) {
       const invite = store.get(`invites/${code}`);
       if (!invite) return;
-      assertMember(invite.workspaceId, ['owner', 'developer']);
+      const { role, user } = assertMember(invite.workspaceId);
+      if (!ADMIN_ROLES.includes(role) && invite.createdBy !== user.uid) throw new Error('Permission denied');
       store.remove(`invites/${code}`);
     },
 
     async updateMemberRole(wsId, targetUid, role) {
-      const { ws } = assertMember(wsId, ['owner']);
-      if (targetUid === persona().uid) throw new Error('Cannot change your own role');
+      const { ws, user } = assertMember(wsId, ADMIN_ROLES);
+      const error = validateRoleAssignment({ members: ws.members, actorUid: user.uid, targetUid, newRole: role });
+      if (error) throw new Error(error);
       store.update(wsPath(wsId), { members: { ...ws.members, [targetUid]: role } });
+      setMemberDoc(wsId, targetUid, { role });
+    },
+
+    async updateMyRole(wsId, uid, newRole) {
+      const { ws, role, user } = assertMember(wsId);
+      if (uid !== user.uid) throw new Error('You can only change your own role here');
+      const error = validateSelfRoleChange({ currentRole: role, newRole });
+      if (error) throw new Error(error);
+      store.update(wsPath(wsId), { members: { ...ws.members, [uid]: newRole } });
+      setMemberDoc(wsId, uid, { role: newRole });
     },
 
     async removeMember(wsId, targetUid) {
-      const { ws } = assertMember(wsId, ['owner']);
+      const { ws, role } = assertMember(wsId, ADMIN_ROLES);
       if (targetUid === persona().uid) throw new Error('Cannot remove yourself');
+      if (role === 'lead_dev' && ws.members?.[targetUid] === 'owner') throw new Error('Only a Business Owner can remove an Owner');
       const members = { ...ws.members };
       const profiles = { ...ws.profiles };
       delete members[targetUid];
       delete profiles[targetUid];
       store.update(wsPath(wsId), { members, profiles });
+      store.remove(memberPath(wsId, targetUid));
       const ids = store.get(`users/${targetUid}`)?.workspaceIds || [];
       store.set(`users/${targetUid}`, { workspaceIds: ids.filter((i) => i !== wsId) });
+    },
+
+    subscribeMembers(wsId, cb) {
+      return store.watch(() => (store.get(wsPath(wsId))?.members?.[persona().uid] ? store.list(`${wsPath(wsId)}/members`) : []), cb);
+    },
+
+    async updatePresence(memberships, uid, isOnline) {
+      for (const { id, role } of memberships) {
+        if (!store.get(wsPath(id))?.members?.[uid]) continue;
+        setMemberDoc(id, uid, { role, isOnline, lastSeen: Date.now() });
+      }
     },
 
     subscribeUpdates(wsId, cb) {
@@ -286,14 +374,19 @@ export function createLocalBackend() {
       });
     },
 
+    async deleteFeedEvent(wsId, eventId) {
+      assertMember(wsId, ['lead_dev']);
+      store.remove(`${wsPath(wsId)}/updates/${eventId}`);
+    },
+
     async translatePreview(wsId, change) {
-      assertMember(wsId, ['developer']);
+      assertMember(wsId, TECH_ROLES);
       await delay(700);
       return heuristicTranslate(change);
     },
 
     async retranslateUpdate(wsId, updateId) {
-      assertMember(wsId, ['developer']);
+      assertMember(wsId, TECH_ROLES);
       await delay(900);
       store.update(`${wsPath(wsId)}/updates/${updateId}`, (u) => ({ summary: heuristicTranslate(u) }));
     },
@@ -322,7 +415,7 @@ export function createLocalBackend() {
 
     async createTicket(wsId, { title, description, priority, kind = 'change_request', milestoneId = null }, author) {
       const { ws, role } = assertMember(wsId);
-      const effectiveKind = role === 'team_member' ? 'suggestion' : kind;
+      const effectiveKind = role === 'team_member' || role === 'investor' ? 'suggestion' : kind;
       const number = (ws.ticketCounter || 0) + 1;
       store.update(wsPath(wsId), { ticketCounter: number });
       const id = generateId();
@@ -345,7 +438,7 @@ export function createLocalBackend() {
     },
 
     async updateTicket(wsId, ticketId, patch, actor, activityEntry) {
-      assertMember(wsId, ['developer']);
+      assertMember(wsId, TECH_ROLES);
       store.update(`${wsPath(wsId)}/tickets/${ticketId}`, (t) => ({
         ...patch,
         activity: activityEntry ? [...(t.activity || []), { ...activityEntry, by: actor.displayName, at: Date.now() }] : t.activity,
@@ -378,8 +471,8 @@ export function createLocalBackend() {
     },
 
     async updateMilestone(wsId, milestoneId, patch) {
-      const { role } = assertMember(wsId, ['owner', 'developer']);
-      if (role === 'developer') {
+      const { role } = assertMember(wsId, ['owner', ...TECH_ROLES]);
+      if (TECH_ROLES.includes(role)) {
         const allowed = ['progress', 'status', 'linkedUpdateIds', 'linkedTicketIds'];
         const clean = Object.fromEntries(Object.entries(patch).filter(([k]) => allowed.includes(k)));
         store.update(`${wsPath(wsId)}/milestones/${milestoneId}`, { ...clean, updatedAt: Date.now() });
@@ -397,16 +490,19 @@ export function createLocalBackend() {
       return store.watch(() => store.list(`${wsPath(wsId)}/weeklyDigests`).sort(byDesc('createdAt')), cb);
     },
 
+    // ---- GitHub: Lead Dev exclusive -------------------------------------------------------------
+
     async startGithubInstall(wsId) {
-      const { ws } = assertMember(wsId, ['developer', 'owner']);
+      const { ws } = assertMember(wsId, ['lead_dev']);
       await delay(1200);
       const login = ws.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'my-company';
       const lockedIds = new Set(
         store
           .list('workspaces')
-          .filter((w) => w.id !== wsId && w.github?.selectedRepo?.id)
-          .map((w) => String(w.github.selectedRepo.id)),
+          .filter((w) => w.id !== wsId && getMasterRepo(w))
+          .map((w) => getMasterRepo(w).id),
       );
+      // Private repositories granted to the installation are listed like any other (never filtered out).
       const repos = ['web-app', 'mobile-app', 'marketing-site']
         .map((name, i) => ({
           id: 1000 + i + Math.floor(Math.random() * 1000),
@@ -424,72 +520,59 @@ export function createLocalBackend() {
     },
 
     async selectRepository(wsId, repoId) {
-      const { ws } = assertMember(wsId, ['developer', 'owner']);
+      const { ws } = assertMember(wsId, ['lead_dev']);
       const repo = ws.github?.repos?.find((r) => String(r.id) === String(repoId));
       if (!repo) throw new Error('Repository not found in this installation');
       const takenByOther = store
         .list('workspaces')
-        .some((w) => w.id !== wsId && String(w.github?.selectedRepo?.id) === String(repo.id));
+        .some((w) => w.id !== wsId && getMasterRepo(w)?.id === String(repo.id));
       if (takenByOther) throw new Error('This repository is already locked to another business workspace');
-      store.update(wsPath(wsId), { github: { ...ws.github, repos: [repo], selectedRepo: repo, status: 'connected', connectedAt: Date.now() } });
-      // Backfill initial activity if feed is empty
-      const existingUpdates = store.list(`${wsPath(wsId)}/updates`);
-      if (existingUpdates.length === 0) {
-        const now = Date.now();
-        [0, 1, 2].forEach((scenarioIdx, i) => {
-          const at = new Date(now - (3 - i) * 3600_000);
-          const { event, payload } = createSampleEvent(repo, scenarioIdx, at);
-          const { change } = normalizeGithubEvent(event, payload);
-          if (!change) return;
-          change.stats.additions ??= 18 + i * 24;
-          change.stats.deletions ??= 4 + i * 6;
-          const deliveryId = `backfill-${repo.id}-${i}`;
-          store.set(`${wsPath(wsId)}/updates/${generateId()}`, {
-            ...buildUpdateDoc(change, heuristicTranslate(change), { deliveryId }),
-            approvalStatus: 'pending',
-            createdAt: at.getTime(),
-          });
-          log(wsId, {
-            event,
-            action: 'backfill',
-            deliveryId,
-            status: 'processed',
-            message: `Initial sync · translated ${change.commits.length} commit(s) on ${change.branch}`,
-            repo: repo.fullName,
-            durationMs: 420,
-          });
-        });
-      }
-      return { ok: true, imported: existingUpdates.length === 0 ? 3 : 0 };
+      const previous = getMasterRepo(ws);
+      const switched = Boolean(previous) && previous.id !== String(repo.id);
+      if (switched) wipeFeed(wsId);
+      store.update(wsPath(wsId), {
+        github: { ...ws.github, repos: [repo], selectedRepo: repo, status: 'connected', connectedAt: Date.now() },
+        ...masterRepoFields(repo),
+      });
+      const hasFeed = store.list(`${wsPath(wsId)}/updates`).length > 0;
+      const imported = hasFeed ? 0 : backfill(wsId, repo);
+      return { ok: true, imported, wiped: switched };
     },
 
     async syncGithubInstallation(wsId) {
-      const { ws } = assertMember(wsId, ['developer', 'owner']);
+      const { ws } = assertMember(wsId, ['lead_dev']);
       if (!ws.github) return { linked: false };
       return { linked: true, status: ws.github.status, selectedRepo: ws.github.selectedRepo };
     },
 
     async disconnectGithub(wsId) {
-      assertMember(wsId, ['developer']);
-      store.update(wsPath(wsId), { github: null });
+      assertMember(wsId, ['lead_dev']);
+      wipeFeed(wsId);
+      store.update(wsPath(wsId), { github: null, ...masterRepoFields(null) });
+      return { ok: true, wiped: true };
     },
 
     subscribeWebhookLogs(wsId, cb) {
       return store.watch(() => {
         const ws = store.get(wsPath(wsId));
-        if (ws?.members?.[persona().uid] !== 'developer') return [];
+        if (!TECH_ROLES.includes(ws?.members?.[persona().uid])) return [];
         return store.list(`${wsPath(wsId)}/webhookLogs`).sort(byDesc('receivedAt')).slice(0, 50);
       }, cb);
     },
 
     async simulateEvent(wsId) {
-      const { ws } = assertMember(wsId, ['developer']);
+      const { ws } = assertMember(wsId, TECH_ROLES);
       const repo = ws.github?.selectedRepo;
       if (!repo) throw new Error('Connect a GitHub repository first');
       const started = Date.now();
       const deliveryId = crypto.randomUUID();
       const { event, payload } = createSampleEvent(repo);
       const logId = log(wsId, { event, action: payload.action || null, deliveryId, status: 'processing', message: 'Signature verified · translating with AI…', repo: repo.fullName });
+      // Same strict master-repo gate the real webhook applies.
+      if (!matchesMasterRepo(ws, payload.repository?.id, payload.repository?.full_name)) {
+        store.update(`${wsPath(wsId)}/webhookLogs/${logId}`, { status: 'ignored', message: 'Delivery is not from this workspace’s master repository' });
+        return;
+      }
       const { change, skipReason } = normalizeGithubEvent(event, payload);
       if (!change) {
         store.update(`${wsPath(wsId)}/webhookLogs/${logId}`, { status: 'ignored', message: skipReason });

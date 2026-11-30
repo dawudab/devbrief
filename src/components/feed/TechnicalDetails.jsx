@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { GitBranch, GitCommitHorizontal, GitMerge, GitPullRequest, ExternalLink, FileCode2, RefreshCw, ChevronDown } from 'lucide-react';
 import { useAITranslator } from '@/hooks/useAITranslator';
+import { useLanguage } from '@/context/LanguageContext';
 import { useToast } from '@/context/ToastContext';
 import { AISummary } from './AISummary';
 import { Button } from '@/components/ui/Button';
@@ -15,6 +16,7 @@ const KIND_META = {
 export function TechnicalDetails({ update }) {
   const [showSummary, setShowSummary] = useState(false);
   const { regenerate, pending } = useAITranslator();
+  const { t } = useLanguage();
   const toast = useToast();
   const kind = KIND_META[update.kind] || KIND_META.push;
   const KindIcon = kind.icon;
@@ -87,15 +89,15 @@ export function TechnicalDetails({ update }) {
         <div className="flex items-center justify-between gap-2">
           <button onClick={() => setShowSummary((s) => !s)} className="flex items-center gap-1.5 text-xs font-semibold text-brand-700">
             <ChevronDown className={cn('h-4 w-4 transition', showSummary && 'rotate-180')} />
-            What the owner sees
+            {t('tech.whatOwnerSees')}
           </button>
           <Button variant="ghost" size="sm" icon={RefreshCw} loading={pending} onClick={onRegenerate} className="h-8 text-xs">
-            Regenerate
+            {t('tech.regenerate')}
           </Button>
         </div>
         {showSummary && (
           <div className="mt-2 rounded-xl bg-white p-3">
-            <AISummary summary={update.summary} compact />
+            <AISummary summary={update.summary} update={update} compact />
           </div>
         )}
       </div>

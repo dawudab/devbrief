@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { backend } from '@/lib/data';
+import { ADMIN_ROLES, TECH_ROLES } from '@/lib/constants';
 import { useAuth } from './AuthContext';
 
 const WorkspaceContext = createContext(null);
@@ -8,7 +9,7 @@ const ACTIVE_KEY = 'devsync:active-workspace';
 /**
  * Holds the active tenant. Every data subscription in the app is keyed by `workspaceId`,
  * and the router outlet is re-mounted when it changes so no state leaks between workspaces.
- * Role is strictly locked per workspace ('owner' | 'team_member' | 'developer').
+ * Roles per workspace: 'owner' | 'lead_dev' | 'developer' | 'team_member' | 'investor'.
  * Supports optimistic workspace injection on creation/join so navigation never stalls waiting for snapshots.
  */
 export function WorkspaceProvider({ children }) {
@@ -97,12 +98,14 @@ export function WorkspaceProvider({ children }) {
         name: name.trim(),
         ownerId: role === 'owner' ? user.uid : null,
         members: { [user.uid]: role },
-        profiles: { [user.uid]: { name: user.displayName || (role === 'owner' ? 'Owner' : 'Developer'), photoURL: user.photoURL || null } },
+        profiles: { [user.uid]: { name: user.displayName || (role === 'owner' ? 'Owner' : 'Lead Developer'), title: '', whatsapp: '', email: user.email || '' } },
         businessProfile: extras.businessProfile || { tagline: '', industry: '' },
         workspaceLinks: extras.workspaceLinks || { productionUrl: '', stagingUrl: '', designUrl: '' },
         deletionRequest: null,
         ticketCounter: 0,
         github: null,
+        masterRepoId: null,
+        masterRepoFullName: null,
         createdAt: Date.now(),
       };
       setOptimisticWorkspaces((prev) => ({ ...prev, [id]: wsDoc }));
@@ -123,8 +126,14 @@ export function WorkspaceProvider({ children }) {
       loading: mergedWorkspaces === null || (Boolean(resolvedId) && activeWorkspace === undefined),
       role,
       isOwner: role === 'owner',
-      isTeamMember: role === 'team_member',
-      isDeveloper: role === 'developer',
+      isLeadDev: role === 'lead_dev',
+      isInvestor: role === 'investor',
+      // Admins (owner = business admin, lead_dev = technical admin) manage the team and roles.
+      isAdmin: ADMIN_ROLES.includes(role),
+      // "Developer" capabilities (technical feed, tickets, webhooks) are shared by developer + lead_dev.
+      isDeveloper: TECH_ROLES.includes(role),
+      // Read + suggestion-only roles.
+      isTeamMember: role === 'team_member' || role === 'investor',
       switchWorkspace,
       activateCreatedWorkspace,
       author: user ? { uid: user.uid, displayName: user.displayName, photoURL: user.photoURL, role: role || 'team_member' } : null,

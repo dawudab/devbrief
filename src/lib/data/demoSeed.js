@@ -4,9 +4,56 @@ import { heuristicTranslate } from '@shared/translator-core.js';
 import { generateId } from './ids';
 
 export const DEMO_PERSONAS = {
-  owner: { uid: 'demo-owner', displayName: 'Sarah Lee', photoURL: null, isAnonymous: false, roleHint: 'owner' },
-  team_member: { uid: 'demo-team', displayName: 'Jordan Kim', photoURL: null, isAnonymous: false, roleHint: 'team_member' },
-  developer: { uid: 'demo-dev', displayName: 'Alex Rivera', photoURL: null, isAnonymous: false, roleHint: 'developer' },
+  owner: {
+    uid: 'demo-owner',
+    displayName: 'Sarah Lee',
+    email: 'sarah@acmecoffee.example.com',
+    whatsapp: '+14155550101',
+    title: 'Founder & CEO',
+    photoURL: null,
+    isAnonymous: false,
+    roleHint: 'owner',
+  },
+  lead_dev: {
+    uid: 'demo-lead-dev',
+    displayName: 'Alex Rivera',
+    email: 'alex@acmecoffee.example.com',
+    whatsapp: '+14155550102',
+    title: 'Lead Developer',
+    photoURL: null,
+    isAnonymous: false,
+    roleHint: 'lead_dev',
+  },
+  developer: {
+    uid: 'demo-dev',
+    displayName: 'Maya Patel',
+    email: 'maya@acmecoffee.example.com',
+    whatsapp: '+14155550103',
+    title: 'Full-Stack Engineer',
+    photoURL: null,
+    isAnonymous: false,
+    roleHint: 'developer',
+  },
+  team_member: {
+    uid: 'demo-team',
+    displayName: 'Jordan Kim',
+    email: 'jordan@acmecoffee.example.com',
+    whatsapp: '+14155550104',
+    title: 'Head of Operations',
+    photoURL: null,
+    isAnonymous: false,
+    roleHint: 'team_member',
+  },
+  investor: {
+    uid: 'demo-investor',
+    displayName: 'Marcus Vance',
+    email: 'marcus@vanceventures.example.com',
+    whatsapp: '+14155550105',
+    title: 'Seed Partner',
+    photoURL: null,
+    isAnonymous: false,
+    roleHint: 'investor',
+  },
 };
 
 const MIN = 60_000;
@@ -14,25 +61,30 @@ const HOUR = 60 * MIN;
 const DAY = 24 * HOUR;
 
 function workspaceDoc({ name, inviteCode, repo, links, businessProfile, now }) {
+  const members = {};
+  const profiles = {};
+  for (const [role, p] of Object.entries(DEMO_PERSONAS)) {
+    members[p.uid] = role;
+    profiles[p.uid] = {
+      name: p.displayName,
+      title: p.title,
+      whatsapp: p.whatsapp,
+      email: p.email,
+    };
+  }
   return {
     name,
     ownerId: DEMO_PERSONAS.owner.uid,
-    members: {
-      [DEMO_PERSONAS.owner.uid]: 'owner',
-      [DEMO_PERSONAS.team_member.uid]: 'team_member',
-      [DEMO_PERSONAS.developer.uid]: 'developer',
-    },
-    profiles: {
-      [DEMO_PERSONAS.owner.uid]: { name: DEMO_PERSONAS.owner.displayName, photoURL: null },
-      [DEMO_PERSONAS.team_member.uid]: { name: DEMO_PERSONAS.team_member.displayName, photoURL: null },
-      [DEMO_PERSONAS.developer.uid]: { name: DEMO_PERSONAS.developer.displayName, photoURL: null },
-    },
+    members,
+    profiles,
     inviteCode,
     businessProfile: businessProfile || { tagline: '', industry: '' },
     workspaceLinks: links || { productionUrl: '', stagingUrl: '', designUrl: '' },
     deletionRequest: null,
     ticketCounter: 0,
     createdAt: now - 30 * DAY,
+    masterRepoId: String(repo.id),
+    masterRepoFullName: repo.fullName,
     github: {
       installationId: `demo-${Math.floor(Math.random() * 1e6)}`,
       account: { login: repo.fullName.split('/')[0], type: 'Organization' },
@@ -42,6 +94,26 @@ function workspaceDoc({ name, inviteCode, repo, links, businessProfile, now }) {
       connectedAt: now - 29 * DAY,
     },
   };
+}
+
+function seedMembers(docs, wsId, now) {
+  const presenceOffsets = {
+    owner: { isOnline: true, lastSeen: now - 15_000 },
+    lead_dev: { isOnline: true, lastSeen: now - 20_000 },
+    developer: { isOnline: true, lastSeen: now - 30_000 },
+    team_member: { isOnline: false, lastSeen: now - 18 * MIN },
+    investor: { isOnline: false, lastSeen: now - 4 * HOUR },
+  };
+  for (const [role, p] of Object.entries(DEMO_PERSONAS)) {
+    const pres = presenceOffsets[role] || { isOnline: false, lastSeen: now - HOUR };
+    docs[`workspaces/${wsId}/members/${p.uid}`] = {
+      role,
+      displayName: p.displayName,
+      joinedAt: now - 28 * DAY,
+      isOnline: pres.isOnline,
+      lastSeen: pres.lastSeen,
+    };
+  }
 }
 
 function seedUpdates(docs, wsId, repo, scenarioIdx, now) {
@@ -114,7 +186,7 @@ function ticket(docs, wsId, data) {
 export function buildDemoSeed() {
   const now = Date.now();
   const docs = {};
-  const { owner, team_member: team, developer } = DEMO_PERSONAS;
+  const { owner, lead_dev: leadDev, team_member: team, developer } = DEMO_PERSONAS;
 
   const acmeRepo = { id: 101, fullName: 'acme-coffee/storefront', private: true, defaultBranch: 'main', htmlUrl: 'https://github.com/acme-coffee/storefront' };
   docs['workspaces/demo-acme'] = workspaceDoc({
@@ -129,6 +201,7 @@ export function buildDemoSeed() {
     },
     now,
   });
+  seedMembers(docs, 'demo-acme', now);
 
   const acme = seedUpdates(docs, 'demo-acme', acmeRepo, [
     [7, 3 * DAY, 'approved'],
@@ -140,9 +213,9 @@ export function buildDemoSeed() {
   ], now);
 
   const latest = acme[acme.length - 1];
-  docs[`workspaces/demo-acme/updates/${latest.id}`].reactions = { '🚀': [owner.uid], '👍': [developer.uid, team.uid] };
+  docs[`workspaces/demo-acme/updates/${latest.id}`].reactions = { '🚀': [owner.uid], '👍': [leadDev.uid, team.uid] };
   const c1 = comment(docs, 'demo-acme', latest.id, owner, 'owner', 'Amazing — a few customers emailed about this last week. Is it live for everyone now?', now - 18 * MIN);
-  comment(docs, 'demo-acme', latest.id, developer, 'developer', 'Yes! It shipped to production about 20 minutes ago. Let me know if anyone still sees it.', now - 12 * MIN, c1);
+  comment(docs, 'demo-acme', latest.id, leadDev, 'lead_dev', 'Yes! It shipped to production about 20 minutes ago. Let me know if anyone still sees it.', now - 12 * MIN, c1);
 
   const wallet = acme[acme.length - 2];
   docs[`workspaces/demo-acme/updates/${wallet.id}`].reactions = { '❤️': [owner.uid, team.uid], '🚀': [owner.uid, developer.uid] };
@@ -277,6 +350,7 @@ export function buildDemoSeed() {
     },
     now,
   });
+  seedMembers(docs, 'demo-bloom', now);
   seedUpdates(docs, 'demo-bloom', bloomRepo, [[6, 8 * HOUR, 'approved'], [4, 3 * HOUR, 'pending']], now);
   docs[`workspaces/demo-bloom/milestones/${generateId()}`] = {
     title: 'Phase 1: Same-Day Delivery Slots',
@@ -299,8 +373,8 @@ export function buildDemoSeed() {
     status: 'todo',
     createdAt: now - 4 * HOUR,
   });
-  docs[`users/${owner.uid}`] = { workspaceIds: ['demo-acme', 'demo-bloom'] };
-  docs[`users/${team.uid}`] = { workspaceIds: ['demo-acme', 'demo-bloom'] };
-  docs[`users/${developer.uid}`] = { workspaceIds: ['demo-acme', 'demo-bloom'] };
+  for (const p of Object.values(DEMO_PERSONAS)) {
+    docs[`users/${p.uid}`] = { workspaceIds: ['demo-acme', 'demo-bloom'] };
+  }
   return docs;
 }

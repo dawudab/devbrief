@@ -20,8 +20,8 @@ export function BottomNav() {
   ];
 
   return (
-    <nav className="fixed inset-x-0 bottom-0 z-30 border-t border-ink-200/70 bg-white/90 pb-[env(safe-area-inset-bottom)] backdrop-blur-lg" aria-label="Primary">
-      <ul className="mx-auto flex max-w-2xl">
+    <nav className="fixed inset-x-0 bottom-0 z-30 border-t border-ink-200/70 bg-white/90 pb-[env(safe-area-inset-bottom)] backdrop-blur-lg md:hidden" aria-label="Primary">
+      <ul className="mx-auto flex max-w-5xl">
         {items.map(({ to, label, icon: Icon, end, badge }) => (
           <li key={to} className="flex-1">
             <NavLink

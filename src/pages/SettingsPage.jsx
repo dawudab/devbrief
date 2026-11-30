@@ -1,13 +1,16 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Copy, Check, LogOut, RotateCcw, Users, Trash2, Link as LinkIcon, Building2, UserPlus, Share2, Languages, Camera, User } from 'lucide-react';
+import { Copy, Check, LogOut, RotateCcw, Users, Trash2, Link as LinkIcon, Building2, UserPlus, Share2, Languages, User, Phone, Mail, MessageCircle, ShieldCheck } from 'lucide-react';
 import { backend } from '@/lib/data';
-import { ROLES, roleMeta } from '@/lib/constants';
+import { ROLES, SELF_ASSIGNABLE_ROLES, MAX_LEAD_DEVS, countLeadDevs, roleMeta } from '@/lib/constants';
+import { invitableRoles } from '@shared/roles.js';
+import { isValidEmail, isValidWhatsapp, mailtoLink, normalizeEmail, normalizeWhatsapp, whatsappLink } from '@/lib/contact';
 import { useAuth } from '@/context/AuthContext';
 import { useWorkspace } from '@/context/WorkspaceContext';
 import { useLanguage } from '@/context/LanguageContext';
 import { useToast } from '@/context/ToastContext';
 import { useInvites } from '@/hooks/useWorkspaceData';
+import { useWorkspacePresence, PresenceBadge } from '@/hooks/usePresence';
 import { PageHeader } from '@/components/layout/AppShell';
 import { GitHubConnection } from '@/components/settings/GitHubConnection';
 import { DeleteProjectSheet, DeletionRequestBanner } from '@/components/settings/DeleteProjectSheet';
@@ -39,51 +42,36 @@ const GITHUB_ERRORS = {
   oauth: 'GitHub sign-in was cancelled or failed.',
 };
 
-function resizeAvatarFile(file) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error('Could not read image'));
-    reader.onload = () => {
-      const img = new Image();
-      img.onerror = () => reject(new Error('Invalid image file'));
-      img.onload = () => {
-        const size = 160;
-        const canvas = document.createElement('canvas');
-        canvas.width = size;
-        canvas.height = size;
-        const ctx = canvas.getContext('2d');
-        const minSide = Math.min(img.width, img.height);
-        const sx = (img.width - minSide) / 2;
-        const sy = (img.height - minSide) / 2;
-        ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
-        resolve(canvas.toDataURL('image/jpeg', 0.8));
-      };
-      img.src = String(reader.result);
-    };
-    reader.readAsDataURL(file);
-  });
-}
-
 export function SettingsPage() {
   const { user, signOut, updateUserProfile } = useAuth();
-  const { workspaces, workspace, workspaceId, role, isOwner, isDeveloper, switchWorkspace } = useWorkspace();
+  const { workspaces, workspace, workspaceId, role, isOwner, isLeadDev, isAdmin, isDeveloper, switchWorkspace } = useWorkspace();
   const { lang, setLang, t } = useLanguage();
   const toast = useToast();
   const [params, setParams] = useSearchParams();
-  const { invites } = useInvites(isOwner || isDeveloper);
+  const { invites } = useInvites(isAdmin || isDeveloper);
+  const { presenceByUid } = useWorkspacePresence();
   const [copiedCode, setCopiedCode] = useState(null);
   const [inviteRole, setInviteRole] = useState('developer');
   const [savingKey, setSavingKey] = useState(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
-  const fileRef = useRef(null);
 
   const myProfile = workspace?.profiles?.[user?.uid] || {};
   const [profile, setProfile] = useState({
     displayName: myProfile.name || user?.displayName || '',
-    photoURL: myProfile.photoURL || user?.photoURL || '',
     title: myProfile.title || '',
-    bio: myProfile.bio || '',
+    whatsapp: myProfile.whatsapp || '',
+    email: myProfile.email || user?.email || '',
   });
+
+  useEffect(() => {
+    const current = workspace?.profiles?.[user?.uid] || {};
+    setProfile({
+      displayName: current.name || user?.displayName || '',
+      title: current.title || '',
+      whatsapp: current.whatsapp || '',
+      email: current.email || user?.email || '',
+    });
+  }, [workspaceId, user?.uid, user?.displayName, user?.email, workspace?.profiles]);
 
   const [biz, setBiz] = useState({
     name: workspace?.name || '',
@@ -104,21 +92,21 @@ export function SettingsPage() {
     if (wsParam && wsParam !== workspaceId) {
       switchWorkspace(wsParam);
     }
-    if (instParam && workspaceId) {
+    if (instParam && workspaceId && isLeadDev) {
       backend
         .syncGithubInstallation?.(wsParam || workspaceId, instParam)
         .then((res) => {
           if (res?.linked) toast.success('GitHub App installed — choose your repository below');
         })
         .catch(toast.error);
-    } else if (status === 'connected') {
+    } else if (status === 'connected' && isLeadDev) {
       toast.success('GitHub App installed — choose your repository below');
       backend.syncGithubInstallation?.(wsParam || workspaceId).catch(() => {});
     } else if (status) {
       toast.error(GITHUB_ERRORS[params.get('reason')] || 'GitHub connection failed');
     }
     setParams({}, { replace: true });
-  }, [params, setParams, toast, workspaceId, switchWorkspace]);
+  }, [params, setParams, toast, workspaceId, switchWorkspace, isLeadDev]);
 
   const copyMessage = async (inv) => {
     const msg = formatInviteMessage({
@@ -168,31 +156,26 @@ export function SettingsPage() {
     }
   };
 
-  const onPickPhoto = async (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    try {
-      const dataUrl = await resizeAvatarFile(file);
-      setProfile((p) => ({ ...p, photoURL: dataUrl }));
-    } catch (err) {
-      toast.error(err);
-    } finally {
-      e.target.value = '';
-    }
-  };
-
   const saveMyProfile = async (e) => {
     e.preventDefault();
     if (!profile.displayName.trim()) return;
+    if (!isValidWhatsapp(profile.whatsapp)) {
+      toast.error(t('settings.whatsappInvalid'));
+      return;
+    }
+    if (!isValidEmail(profile.email)) {
+      toast.error(t('settings.emailInvalid'));
+      return;
+    }
     setSavingKey('my-profile');
     try {
       const wsIds = (workspaces || []).map((w) => w.id);
       await updateUserProfile(
         {
           displayName: profile.displayName.trim(),
-          photoURL: profile.photoURL.trim() || null,
           title: profile.title,
-          bio: profile.bio,
+          whatsapp: normalizeWhatsapp(profile.whatsapp),
+          email: normalizeEmail(profile.email),
         },
         wsIds.length ? wsIds : workspaceId ? [workspaceId] : [],
       );
@@ -204,10 +187,31 @@ export function SettingsPage() {
     }
   };
 
+  const handleSelfRoleChange = async (nextRole) => {
+    if (!nextRole || nextRole === role) return;
+    if (!SELF_ASSIGNABLE_ROLES.includes(nextRole)) {
+      toast.error('Invited users cannot self-promote to Owner or Lead Developer');
+      return;
+    }
+    setSavingKey('self-role');
+    try {
+      await backend.updateMyRole(workspaceId, user.uid, nextRole, role);
+      toast.success(`Role updated to ${roleMeta(nextRole).label}`);
+    } catch (err) {
+      toast.error(err);
+    } finally {
+      setSavingKey(null);
+    }
+  };
+
   const members = Object.entries(workspace?.members || {});
+  const leadDevCount = countLeadDevs(workspace?.members);
+  const leadDevLimitReached = leadDevCount >= MAX_LEAD_DEVS;
   const hasOwner = Boolean(workspace?.ownerId) || Object.values(workspace?.members || {}).includes('owner');
-  const canInvite = isOwner || isDeveloper;
-  const effectiveInviteRole = inviteRole;
+  const allowedInviteRoles = invitableRoles(role);
+  const canInvite = allowedInviteRoles.length > 0;
+  const effectiveInviteRole = allowedInviteRoles.includes(inviteRole) ? inviteRole : allowedInviteRoles[0] || 'developer';
+  const canSelfSwitchRole = SELF_ASSIGNABLE_ROLES.includes(role);
 
   return (
     <div className="space-y-4">
@@ -217,46 +221,31 @@ export function SettingsPage() {
 
       <Section title={t('settings.profile')} description={t('settings.profileDesc')}>
         <form onSubmit={saveMyProfile} className="space-y-3.5">
-          <div className="flex items-center gap-4">
-            <Avatar name={profile.displayName || user?.displayName} src={profile.photoURL || null} size="lg" />
-            <div className="flex flex-wrap items-center gap-2">
-              <input ref={fileRef} type="file" accept="image/*" onChange={onPickPhoto} className="hidden" />
-              <Button type="button" size="sm" variant="secondary" icon={Camera} onClick={() => fileRef.current?.click()}>
-                {t('settings.uploadPhoto')}
-              </Button>
-              {profile.photoURL && (
-                <Button type="button" size="sm" variant="ghost" onClick={() => setProfile((p) => ({ ...p, photoURL: '' }))}>
-                  {t('settings.removePhoto')}
-                </Button>
-              )}
+          <div className="flex items-center gap-3.5">
+            <Avatar name={profile.displayName || user?.displayName} size="lg" />
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-sm font-semibold text-ink-900">{profile.displayName || user?.displayName || 'Member'}</p>
+              <div className="mt-1 flex flex-wrap items-center gap-2">
+                {role && <Badge tone={roleMeta(role).tone}>{t(`role.${role}`)}</Badge>}
+                <PresenceBadge presence={user?.uid ? presenceByUid[user.uid] : null} />
+              </div>
             </div>
           </div>
 
-          <label className="block">
-            <span className="mb-1 flex items-center gap-1.5 text-xs font-medium text-ink-600">
-              <User className="h-3.5 w-3.5" /> {t('settings.displayName')}
-            </span>
-            <input
-              required
-              maxLength={80}
-              value={profile.displayName}
-              onChange={(e) => setProfile((p) => ({ ...p, displayName: e.target.value }))}
-              placeholder={t('settings.displayNamePlaceholder')}
-              className={inputCls}
-            />
-          </label>
-
-          <label className="block">
-            <span className="mb-1 block text-xs font-medium text-ink-600">{t('settings.photoUrl')}</span>
-            <input
-              value={profile.photoURL.startsWith('data:') ? '' : profile.photoURL}
-              onChange={(e) => setProfile((p) => ({ ...p, photoURL: e.target.value }))}
-              placeholder="https://..."
-              className={inputCls}
-            />
-          </label>
-
           <div className="grid gap-3 sm:grid-cols-2">
+            <label className="block">
+              <span className="mb-1 flex items-center gap-1.5 text-xs font-medium text-ink-600">
+                <User className="h-3.5 w-3.5" /> {t('settings.displayName')}
+              </span>
+              <input
+                required
+                maxLength={80}
+                value={profile.displayName}
+                onChange={(e) => setProfile((p) => ({ ...p, displayName: e.target.value }))}
+                placeholder={t('settings.displayNamePlaceholder')}
+                className={inputCls}
+              />
+            </label>
             <label className="block">
               <span className="mb-1 block text-xs font-medium text-ink-600">{t('settings.jobTitle')}</span>
               <input
@@ -267,28 +256,71 @@ export function SettingsPage() {
                 className={inputCls}
               />
             </label>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-2">
             <label className="block">
-              <span className="mb-1 block text-xs font-medium text-ink-600">{t('settings.bio')}</span>
+              <span className="mb-1 flex items-center gap-1.5 text-xs font-medium text-ink-600">
+                <Phone className="h-3.5 w-3.5" /> {t('settings.whatsapp')}
+              </span>
               <input
-                maxLength={140}
-                value={profile.bio}
-                onChange={(e) => setProfile((p) => ({ ...p, bio: e.target.value }))}
-                placeholder={t('settings.bioPlaceholder')}
+                type="tel"
+                maxLength={24}
+                value={profile.whatsapp}
+                onChange={(e) => setProfile((p) => ({ ...p, whatsapp: e.target.value }))}
+                placeholder={t('settings.whatsappPlaceholder')}
+                className={inputCls}
+              />
+            </label>
+            <label className="block">
+              <span className="mb-1 flex items-center gap-1.5 text-xs font-medium text-ink-600">
+                <Mail className="h-3.5 w-3.5" /> {t('settings.email')}
+              </span>
+              <input
+                type="email"
+                maxLength={120}
+                value={profile.email}
+                onChange={(e) => setProfile((p) => ({ ...p, email: e.target.value }))}
+                placeholder={t('settings.emailPlaceholder')}
                 className={inputCls}
               />
             </label>
           </div>
 
-          {user?.email && (
-            <p className="text-xs text-ink-400">
-              {t('settings.email')}: <span className="font-medium text-ink-600">{user.email}</span>
-            </p>
-          )}
-
           <Button type="submit" size="sm" loading={savingKey === 'my-profile'} disabled={!profile.displayName.trim()}>
             {t('settings.saveMyProfile')}
           </Button>
         </form>
+      </Section>
+
+      <Section title={t('settings.myRole')} description={t('settings.myRoleDesc')}>
+        {canSelfSwitchRole ? (
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2 text-sm text-ink-700">
+              <ShieldCheck className="h-4 w-4 text-brand-600" />
+              <span>{t('settings.yourLockedRole')}</span>
+              <Badge tone={roleMeta(role).tone}>{t(`role.${role}`)}</Badge>
+            </div>
+            <select
+              value={role}
+              disabled={savingKey === 'self-role'}
+              onChange={(e) => handleSelfRoleChange(e.target.value)}
+              aria-label={t('settings.myRole')}
+              className="h-10 rounded-xl border-0 bg-ink-50 px-3 text-sm font-medium text-ink-800 ring-1 ring-inset ring-ink-200 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500"
+            >
+              {SELF_ASSIGNABLE_ROLES.map((r) => (
+                <option key={r} value={r}>
+                  {t(`role.${r}`)}
+                </option>
+              ))}
+            </select>
+          </div>
+        ) : (
+          <div className="flex items-center gap-2.5 rounded-2xl bg-ink-50 p-3 text-xs text-ink-600 ring-1 ring-inset ring-ink-200">
+            <ShieldCheck className="h-4 w-4 shrink-0 text-brand-600" />
+            <span>{t('settings.adminRoleLocked', { role: t(`role.${role}`) })}</span>
+          </div>
+        )}
       </Section>
 
       <Section title={t('settings.language')} description={t('settings.languageDesc')}>
@@ -381,7 +413,7 @@ export function SettingsPage() {
 
       <Section
         title={t('settings.teamInvites')}
-        description={canInvite ? t('settings.teamInvitesOwnerDesc') : t('settings.teamInvitesMemberDesc')}
+        description={canInvite ? t('settings.teamInvitesCanDesc') : t('settings.teamInvitesReadDesc')}
       >
         {canInvite && (
           <div className="mb-5 space-y-3 rounded-2xl bg-ink-50 p-3.5 ring-1 ring-inset ring-ink-100">
@@ -389,16 +421,25 @@ export function SettingsPage() {
               <select
                 value={effectiveInviteRole}
                 onChange={(e) => setInviteRole(e.target.value)}
-                className="h-10 flex-1 rounded-xl border-0 bg-white px-3 text-sm font-medium text-ink-800 ring-1 ring-inset ring-ink-200 focus:outline-none focus:ring-2 focus:ring-brand-500"
+                className="h-10 min-w-0 max-w-full flex-1 rounded-xl border-0 bg-white px-3 text-sm font-medium text-ink-800 ring-1 ring-inset ring-ink-200 focus:outline-none focus:ring-2 focus:ring-brand-500"
               >
-                <option value="developer">{t('settings.roleOptionDev')}</option>
-                <option value="team_member">{t('settings.roleOptionTeam')}</option>
-                <option value="owner">{hasOwner ? t('settings.roleOptionCoOwner') : t('settings.roleOptionOwner')}</option>
+                {allowedInviteRoles.includes('developer') && <option value="developer">{t('settings.roleOptionDev')}</option>}
+                {allowedInviteRoles.includes('lead_dev') && (
+                  <option value="lead_dev" disabled={leadDevLimitReached}>
+                    {t('settings.roleOptionLeadDev')} {leadDevLimitReached ? `(${t('settings.leadDevLimitReached')})` : ''}
+                  </option>
+                )}
+                {allowedInviteRoles.includes('team_member') && <option value="team_member">{t('settings.roleOptionTeam')}</option>}
+                {allowedInviteRoles.includes('investor') && <option value="investor">{t('settings.roleOptionInvestor')}</option>}
+                {allowedInviteRoles.includes('owner') && (
+                  <option value="owner">{hasOwner ? t('settings.roleOptionCoOwner') : t('settings.roleOptionOwner')}</option>
+                )}
               </select>
               <Button
                 size="sm"
                 icon={UserPlus}
                 loading={savingKey?.startsWith('inv-')}
+                disabled={effectiveInviteRole === 'lead_dev' && leadDevLimitReached}
                 onClick={() => createInvite(effectiveInviteRole)}
               >
                 {t('settings.newInvite')}
@@ -439,42 +480,96 @@ export function SettingsPage() {
           </div>
         )}
 
-        <ul className="space-y-2.5">
+        {isAdmin && (
+          <p className="mb-3 rounded-xl bg-ink-50 px-3 py-2 text-xs text-ink-600 ring-1 ring-inset ring-ink-100">
+            {t('settings.leadDevLimitNote', { count: leadDevCount })}
+          </p>
+        )}
+
+        <ul className="grid grid-cols-1 gap-3 md:grid-cols-2">
           {members.map(([uid, memberRole]) => {
-            const profile = workspace.profiles?.[uid] || {};
+            const memberProfile = workspace.profiles?.[uid] || {};
             const meta = roleMeta(memberRole);
             const isSelf = uid === user?.uid;
+            const memberPresence = presenceByUid[uid];
+            const cleanPhone = normalizeWhatsapp(memberProfile.whatsapp);
+            const cleanMail = normalizeEmail(memberProfile.email);
+            const canEditThisMember = isAdmin && !isSelf && (isOwner || memberRole !== 'owner');
+
             return (
-              <li key={uid} className="flex items-center gap-3">
-                <Avatar name={profile.name || 'Member'} src={profile.photoURL} size="md" />
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-medium text-ink-900">
-                    {profile.name || 'Member'} {isSelf && <span className="text-ink-400">{t('settings.you')}</span>}
-                  </p>
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <Badge tone={meta.tone}>{t(`role.${memberRole}`)}</Badge>
-                    {profile.title && <span className="truncate text-xs text-ink-400">· {profile.title}</span>}
+              <li key={uid} className="rounded-2xl bg-ink-50/60 p-3 ring-1 ring-inset ring-ink-100">
+                <div className="flex flex-wrap items-center gap-3">
+                  <Avatar name={memberProfile.name || 'Member'} size="md" />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="truncate text-sm font-semibold text-ink-900">
+                        {memberProfile.name || 'Member'} {isSelf && <span className="font-normal text-ink-400">{t('settings.you')}</span>}
+                      </p>
+                      <PresenceBadge presence={memberPresence} />
+                    </div>
+                    <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
+                      <Badge tone={meta.tone}>{t(`role.${memberRole}`)}</Badge>
+                      {memberProfile.title && <span className="truncate text-xs text-ink-500">· {memberProfile.title}</span>}
+                    </div>
                   </div>
+                  {canEditThisMember && (
+                    <div className="flex items-center gap-1.5">
+                      <select
+                        value={memberRole}
+                        onChange={(e) =>
+                          backend
+                            .updateMemberRole(workspaceId, uid, e.target.value)
+                            .then(() => toast.success('Role updated'))
+                            .catch(toast.error)
+                        }
+                        aria-label={`Role for ${memberProfile.name}`}
+                        className="h-8 rounded-lg border-0 bg-white px-2 text-xs font-medium text-ink-700 ring-1 ring-inset ring-ink-200"
+                      >
+                        {Object.values(ROLES).map((r) => {
+                          const disableLeadDev = r.value === 'lead_dev' && memberRole !== 'lead_dev' && leadDevLimitReached;
+                          const disableOwner = r.value === 'owner' && !isOwner;
+                          return (
+                            <option key={r.value} value={r.value} disabled={disableLeadDev || disableOwner}>
+                              {t(`role.${r.value}Short`)}
+                              {disableLeadDev ? ' (max 3)' : ''}
+                            </option>
+                          );
+                        })}
+                      </select>
+                      <button
+                        onClick={() => backend.removeMember(workspaceId, uid).then(() => toast.success('Member removed')).catch(toast.error)}
+                        aria-label="Remove member"
+                        className="rounded-full p-1.5 text-ink-300 hover:bg-rose-50 hover:text-rose-600"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
+                  )}
                 </div>
-                {isOwner && !isSelf && (
-                  <div className="flex items-center gap-1.5">
-                    <select
-                      value={memberRole}
-                      onChange={(e) => backend.updateMemberRole(workspaceId, uid, e.target.value).then(() => toast.success('Role updated')).catch(toast.error)}
-                      aria-label={`Role for ${profile.name}`}
-                      className="h-8 rounded-lg border-0 bg-ink-50 px-2 text-xs font-medium text-ink-700 ring-1 ring-inset ring-ink-200"
-                    >
-                      {Object.values(ROLES).map((r) => (
-                        <option key={r.value} value={r.value}>{t(`role.${r.value}Short`)}</option>
-                      ))}
-                    </select>
-                    <button
-                      onClick={() => backend.removeMember(workspaceId, uid).then(() => toast.success('Member removed')).catch(toast.error)}
-                      aria-label="Remove member"
-                      className="rounded-full p-1.5 text-ink-300 hover:bg-rose-50 hover:text-rose-600"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
+
+                {(cleanPhone || cleanMail) && (
+                  <div className="mt-2.5 flex flex-wrap items-center gap-2 border-t border-ink-100 pt-2">
+                    {cleanPhone && (
+                      <a
+                        href={whatsappLink(cleanPhone)}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-700 ring-1 ring-inset ring-emerald-200 transition hover:bg-emerald-100"
+                      >
+                        <MessageCircle className="h-3.5 w-3.5" />
+                        <span>{t('settings.contactWhatsapp')}</span>
+                        <span className="font-mono text-[11px] text-emerald-800">{cleanPhone}</span>
+                      </a>
+                    )}
+                    {cleanMail && (
+                      <a
+                        href={mailtoLink(cleanMail)}
+                        className="inline-flex items-center gap-1.5 rounded-full bg-white px-2.5 py-1 text-xs font-medium text-ink-700 ring-1 ring-inset ring-ink-200 transition hover:bg-ink-100"
+                      >
+                        <Mail className="h-3.5 w-3.5 text-ink-400" />
+                        <span className="truncate">{cleanMail}</span>
+                      </a>
+                    )}
                   </div>
                 )}
               </li>
@@ -508,11 +603,13 @@ export function SettingsPage() {
         {backend.mode === 'demo' ? (
           <div className="space-y-3">
             <p className="text-xs text-ink-500">{t('settings.demoAccountsDesc')}</p>
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
               {[
                 { key: 'owner', label: 'Sarah Lee', sub: t('role.ownerShort') },
+                { key: 'lead_dev', label: 'Alex Rivera', sub: t('role.lead_devShort') },
+                { key: 'developer', label: 'Maya Patel', sub: t('role.developerShort') },
                 { key: 'team_member', label: 'Jordan Kim', sub: t('role.team_memberShort') },
-                { key: 'developer', label: 'Alex Rivera', sub: t('role.developerShort') },
+                { key: 'investor', label: 'Marcus Vance', sub: t('role.investorShort') },
               ].map((p) => (
                 <button
                   key={p.key}

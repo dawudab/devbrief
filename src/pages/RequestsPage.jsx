@@ -72,18 +72,18 @@ export function RequestsPage() {
           {t('requests.emptyDesc')}
         </EmptyState>
       ) : isDeveloper ? (
-        <div className="space-y-6">
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-3 lg:items-start">
           {devGroups.map((g) => {
             const Icon = STATUS_ICONS[g.value];
             return (
-              <section key={g.value}>
+              <section key={g.value} className="rounded-3xl bg-ink-50/70 p-3 ring-1 ring-inset ring-ink-100 lg:p-3.5">
                 <h2 className="mb-2.5 flex items-center gap-2 text-sm font-semibold text-ink-700">
                   <Icon className="h-4 w-4 text-ink-400" />
                   {t(`status.${g.value}`)}
                   <span className="rounded-full bg-ink-200/70 px-2 text-xs text-ink-600">{g.items.length}</span>
                 </h2>
                 <div className="space-y-2.5">
-                  {g.items.length ? g.items.map((tItem) => <TicketCard key={tItem.id} ticket={tItem} onOpen={open} technical />) : <p className="rounded-2xl border border-dashed border-ink-200 py-4 text-center text-xs text-ink-400">{t('requests.emptyCol')}</p>}
+                  {g.items.length ? g.items.map((tItem) => <TicketCard key={tItem.id} ticket={tItem} onOpen={open} technical />) : <p className="rounded-2xl border border-dashed border-ink-200 py-6 text-center text-xs text-ink-400">{t('requests.emptyCol')}</p>}
                 </div>
               </section>
             );

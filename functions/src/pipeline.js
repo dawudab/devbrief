@@ -3,6 +3,7 @@ import { onDocumentCreated } from 'firebase-functions/v2/firestore';
 import { FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { db } from './admin.js';
 import { buildUpdateDoc } from './shared/github-events.js';
+import { matchesMasterRepo } from './shared/master-repo.js';
 import { heuristicTranslate } from './shared/translator-core.js';
 import { createGitHubApp } from './github.js';
 import { translateChange } from './translator.js';
@@ -80,6 +81,7 @@ export async function backfillRepositoryActivity(workspaceId, installationId, re
       const change = {
         kind: 'push',
         repo: repo.fullName,
+        repoId: repo.id,
         branch: repo.defaultBranch || 'main',
         defaultBranch: repo.defaultBranch || 'main',
         before: item.parents?.[0]?.sha || null,
@@ -121,6 +123,7 @@ export async function backfillRepositoryActivity(workspaceId, installationId, re
           action: 'backfill',
           deliveryId,
           repo: repo.fullName,
+          repoId: repo.id,
           status: 'queued',
           message: `Initial sync · ${message.split('\n')[0].slice(0, 80)}`,
           installationId,
@@ -155,6 +158,21 @@ export const processWebhookLog = onDocumentCreated(
     const started = Date.now();
     const logRef = event.data.ref;
     try {
+      const wsSnap = await db.doc(`workspaces/${workspaceId}`).get();
+      const ws = wsSnap.data();
+      const changeRepoId = log.change.repoId ?? log.repoId;
+      const changeRepoName = log.change.repo ?? log.repo;
+      // Strict master-repo check before writing to updates (prevents cross-pollination if repo changed mid-queue)
+      if (!matchesMasterRepo(ws, changeRepoId, changeRepoName)) {
+        await logRef.update({
+          status: 'ignored',
+          message: 'Ignored · repository does not match workspace master repository',
+          durationMs: Date.now() - started,
+          change: FieldValue.delete(),
+        }).catch(() => {});
+        return;
+      }
+
       const change = await enrichChange(log.change, log.installationId);
       const summary = await translate(change);
       const updateRef = db.doc(`workspaces/${workspaceId}/updates/${log.deliveryId}`);

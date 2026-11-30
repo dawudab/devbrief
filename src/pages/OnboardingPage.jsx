@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, Building2, Code2, KeyRound } from 'lucide-react';
+import { ArrowLeft, Building2, Code2, KeyRound, Languages } from 'lucide-react';
 import { backend } from '@/lib/data';
+import { creatorRoleFor } from '@shared/roles.js';
 import { useAuth } from '@/context/AuthContext';
 import { useWorkspace } from '@/context/WorkspaceContext';
 import { useLanguage } from '@/context/LanguageContext';
@@ -16,7 +17,7 @@ const inputCls =
 export function OnboardingPage() {
   const { user, signOut } = useAuth();
   const { workspaces, switchWorkspace, activateCreatedWorkspace } = useWorkspace();
-  const { t } = useLanguage();
+  const { t, lang, setLang } = useLanguage();
   const toast = useToast();
   const navigate = useNavigate();
   const [params] = useSearchParams();
@@ -39,13 +40,14 @@ export function OnboardingPage() {
       if (mode === 'create') {
         const cleanName = name.trim();
         const extras = { businessProfile: { tagline: tagline.trim(), industry: '' } };
-        const wsId = await backend.createWorkspace(user, cleanName, creatorRole, extras);
+        const assignedRole = creatorRoleFor(creatorRole);
+        const wsId = await backend.createWorkspace(user, cleanName, assignedRole, extras);
         // Optimistically inject the workspace into context and set activeId immediately before navigating
-        activateCreatedWorkspace({ id: wsId, name: cleanName, role: creatorRole, extras });
-        const targetRole = creatorRole === 'developer' ? 'owner' : 'developer';
+        activateCreatedWorkspace({ id: wsId, name: cleanName, role: assignedRole, extras });
+        const targetRole = assignedRole === 'lead_dev' ? 'owner' : 'lead_dev';
         backend.createInvite(wsId, cleanName, targetRole, user.uid).catch(() => {});
         toast.success(t('onboarding.createBtn'));
-        navigate(creatorRole === 'developer' ? '/settings' : '/', { replace: true });
+        navigate(assignedRole === 'lead_dev' ? '/settings' : '/', { replace: true });
       } else {
         const wsId = await backend.joinWorkspace(code);
         switchWorkspace(wsId);
@@ -68,11 +70,21 @@ export function OnboardingPage() {
         ) : (
           <img src="/favicon.svg" alt="DevSync" className="h-9 w-9 rounded-xl" />
         )}
-        {backend.mode === 'firebase' && (
-          <button onClick={signOut} className="text-sm font-medium text-ink-500 hover:text-ink-800">
-            {t('onboarding.signOut')}
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setLang(lang === 'ar' ? 'en' : 'ar')}
+            className="inline-flex h-8 items-center gap-1 rounded-full bg-ink-100 px-2.5 text-xs font-semibold text-ink-700 transition hover:bg-ink-200"
+          >
+            <Languages className="h-3.5 w-3.5 text-ink-500" />
+            <span>{lang === 'ar' ? 'EN' : 'عربي'}</span>
           </button>
-        )}
+          {backend.mode === 'firebase' && (
+            <button onClick={signOut} className="text-sm font-medium text-ink-500 hover:text-ink-800">
+              {t('onboarding.signOut')}
+            </button>
+          )}
+        </div>
       </div>
 
       <h1 className="mt-8 text-2xl font-bold tracking-tight text-ink-900">

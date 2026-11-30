@@ -13,7 +13,7 @@ const HEALTH_META = {
 };
 
 export function ExecutiveDigestCard({ updates, milestones, digests }) {
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
   const since = useNow() - WEEK;
   const recent = updates.filter((u) => u.createdAt >= since);
   const shippedCount = recent.filter((u) => deliveryStatus(u).label === 'Shipped').length;
@@ -24,19 +24,30 @@ export function ExecutiveDigestCard({ updates, milestones, digests }) {
   const healthKey = latestDigest?.health || (pendingApprovals > 3 ? 'needs_attention' : 'on_track');
   const health = HEALTH_META[healthKey] || HEALTH_META.on_track;
 
+  const useStoredDigest = Boolean(latestDigest) && lang !== 'ar';
+
   const headline =
-    latestDigest?.headline ||
-    (shippedCount > 0
-      ? `${shippedCount} ${shippedCount === 1 ? 'update' : 'updates'} shipped this week`
-      : 'Quiet week so far — your team is building');
+    (useStoredDigest && latestDigest?.headline) ||
+    (shippedCount === 1
+      ? t('feed.digestHeadlineShippedOne')
+      : shippedCount > 1
+        ? t('feed.digestHeadlineShipped', { count: shippedCount })
+        : t('feed.digestHeadlineQuiet'));
+
+  const pendingText =
+    pendingApprovals === 1
+      ? t('feed.digestPendingOne')
+      : pendingApprovals > 1
+        ? t('feed.digestPending', { count: pendingApprovals })
+        : t('feed.digestAllReviewed');
 
   const summary =
-    latestDigest?.summary ||
-    `Your team delivered ${shippedCount} production update${shippedCount === 1 ? '' : 's'} in the past 7 days across ${activeMilestones} active milestone${activeMilestones === 1 ? '' : 's'}. ${
-      pendingApprovals > 0
-        ? `${pendingApprovals} update${pendingApprovals === 1 ? ' is' : 's are'} waiting for your sign-off.`
-        : 'All recent updates have been reviewed.'
-    }`;
+    (useStoredDigest && latestDigest?.summary) ||
+    t('feed.digestSummary', {
+      shipped: shippedCount,
+      milestones: activeMilestones,
+      pending: pendingText,
+    });
 
   return (
     <section className="rounded-3xl bg-gradient-to-br from-brand-600 via-brand-700 to-ink-900 p-5 text-white shadow-card">

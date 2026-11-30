@@ -15,6 +15,7 @@ import {
   deleteDoc,
   doc,
   FieldPath,
+  getDocs,
   increment,
   limit,
   onSnapshot,
@@ -29,12 +30,14 @@ import {
 } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
 import { getFirebase } from '@/config/firebase';
+import { creatorRoleFor, validateSelfRoleChange } from '@shared/roles.js';
+import { normalizeEmail, normalizeWhatsapp } from '@/lib/contact';
 import { generateInviteCode, generateShortInviteCode } from './ids';
 
 function toPlain(snap) {
   const data = snap.data({ serverTimestamps: 'estimate' });
   const out = { id: snap.id, ...data };
-  for (const key of ['createdAt', 'updatedAt', 'receivedAt', 'connectedAt', 'approvedAt', 'loggedAt', 'joinedAt']) {
+  for (const key of ['createdAt', 'updatedAt', 'receivedAt', 'connectedAt', 'approvedAt', 'loggedAt', 'joinedAt', 'lastSeen']) {
     if (data?.[key]?.toMillis) out[key] = data[key].toMillis();
   }
   if (data?.github?.connectedAt?.toMillis) out.github = { ...data.github, connectedAt: data.github.connectedAt.toMillis() };
@@ -85,33 +88,42 @@ export function createFirestoreBackend() {
     },
     signOut: () => fbSignOut(auth),
 
-    async updateUserProfile(user, { displayName, photoURL, title = '', bio = '' }, workspaceIds = []) {
+    async updateUserProfile(user, { displayName, title = '', whatsapp = '', email = '' }, workspaceIds = []) {
       const cleanName = (displayName || '').trim() || user.displayName || 'Member';
-      const cleanPhoto = photoURL === undefined ? user.photoURL || null : photoURL || null;
-      if (auth.currentUser) {
-        const authPatch = { displayName: cleanName };
-        if (!cleanPhoto || cleanPhoto.length <= 1800) authPatch.photoURL = cleanPhoto;
-        await updateProfile(auth.currentUser, authPatch);
+      if (auth.currentUser && auth.currentUser.displayName !== cleanName) {
+        await updateProfile(auth.currentUser, { displayName: cleanName });
       }
       const profileEntry = {
         name: cleanName,
-        photoURL: cleanPhoto,
-        title: (title || '').trim(),
-        bio: (bio || '').trim(),
+        title: (title || '').trim().slice(0, 80),
+        whatsapp: normalizeWhatsapp(whatsapp),
+        email: normalizeEmail(email),
       };
+      await Promise.all(workspaceIds.map((wsId) => updateDoc(ws(wsId), { [`profiles.${user.uid}`]: profileEntry })));
+      return { displayName: cleanName };
+    },
+
+    /** Self-service role switch between developer / team_member / investor (never owner or lead_dev). */
+    async updateMyRole(wsId, uid, newRole, currentRole) {
+      const error = validateSelfRoleChange({ currentRole, newRole });
+      if (error) throw new Error(error);
+      const batch = writeBatch(db);
+      batch.update(ws(wsId), { [`members.${uid}`]: newRole });
+      batch.set(doc(ws(wsId), 'members', uid), { role: newRole }, { merge: true });
+      await batch.commit();
+    },
+
+    subscribeMembers(wsId, cb) {
+      return listen(collection(ws(wsId), 'members'), cb);
+    },
+
+    /** Heartbeat: `memberships` is [{ id: workspaceId, role }]. */
+    async updatePresence(memberships, uid, isOnline) {
       await Promise.all(
-        workspaceIds.map(async (wsId) => {
-          const batch = writeBatch(db);
-          batch.update(ws(wsId), { [`profiles.${user.uid}`]: profileEntry });
-          batch.set(
-            doc(ws(wsId), 'members', user.uid),
-            { displayName: cleanName, photoURL: cleanPhoto, title: profileEntry.title, bio: profileEntry.bio },
-            { merge: true },
-          );
-          await batch.commit();
-        }),
+        memberships.map(({ id, role }) =>
+          setDoc(doc(ws(id), 'members', uid), { role, isOnline, lastSeen: serverTimestamp() }, { merge: true }).catch(() => {}),
+        ),
       );
-      return { displayName: cleanName, photoURL: cleanPhoto };
     },
 
     subscribeMyWorkspaces(uid, cb) {
@@ -165,17 +177,21 @@ export function createFirestoreBackend() {
     },
 
     async createWorkspace(user, name, creatorRole = 'owner', extras = {}) {
-      const role = creatorRole === 'developer' ? 'developer' : 'owner';
+      // Developers who create a workspace become its Lead Dev so they immediately control the master repo.
+      const role = creatorRoleFor(creatorRole);
+      const displayName = user.displayName || (role === 'owner' ? 'Owner' : 'Lead Developer');
       const ref = doc(collection(db, 'workspaces'));
       const batch = writeBatch(db);
       batch.set(ref, {
         name: name.trim(),
         ownerId: role === 'owner' ? user.uid : null,
         members: { [user.uid]: role },
-        profiles: { [user.uid]: { name: user.displayName || (role === 'owner' ? 'Owner' : 'Developer'), photoURL: user.photoURL || null } },
+        profiles: { [user.uid]: { name: displayName, title: '', whatsapp: '', email: '' } },
         inviteCode: generateInviteCode(),
         ticketCounter: 0,
         github: null,
+        masterRepoId: null,
+        masterRepoFullName: null,
         businessProfile: extras.businessProfile || { tagline: '', industry: '' },
         workspaceLinks: extras.workspaceLinks || { productionUrl: '', stagingUrl: '', designUrl: '' },
         deletionRequest: null,
@@ -183,8 +199,7 @@ export function createFirestoreBackend() {
       });
       batch.set(doc(ws(ref.id), 'members', user.uid), {
         role,
-        displayName: user.displayName || (role === 'owner' ? 'Owner' : 'Developer'),
-        photoURL: user.photoURL || null,
+        displayName,
         joinedAt: serverTimestamp(),
       });
       batch.set(doc(db, 'users', user.uid), { workspaceIds: arrayUnion(ref.id) }, { merge: true });
@@ -267,6 +282,16 @@ export function createFirestoreBackend() {
         approvedBy: { uid: author.uid, name: author.displayName },
         approvedAt: serverTimestamp(),
       });
+    },
+
+    /** Lead Dev only (enforced by rules): removes a feed post and its comment thread. */
+    async deleteFeedEvent(wsId, eventId) {
+      const updateRef = doc(ws(wsId), 'updates', eventId);
+      const comments = await getDocs(collection(updateRef, 'comments'));
+      const batch = writeBatch(db);
+      comments.docs.slice(0, 450).forEach((c) => batch.delete(c.ref));
+      batch.delete(updateRef);
+      await batch.commit();
     },
 
     retranslateUpdate: (wsId, updateId) => call('retranslateUpdate', { workspaceId: wsId, updateId }),

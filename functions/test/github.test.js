@@ -1,10 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
-import { verifyWebhookSignature, signState, verifyState, createAppJwt } from '../src/github.js';
+import { verifyWebhookSignature, signState, verifyState, createAppJwt, toRepoMeta } from '../src/github.js';
 import { normalizeGithubEvent } from '../src/shared/github-events.js';
+import { getMasterRepo, isFromMasterRepo, masterRepoFields, matchesMasterRepo } from '../src/shared/master-repo.js';
+import { ALL_ROLES, MAX_LEAD_DEVS, countLeadDevs, creatorRoleFor, validateRoleAssignment, validateSelfRoleChange } from '../src/shared/roles.js';
 import { createSampleEvent } from '../src/shared/sample-events.js';
-import { heuristicTranslate, coerceTranslation } from '../src/shared/translator-core.js';
+import { heuristicTranslate, coerceTranslation, localizedSummary } from '../src/shared/translator-core.js';
 
 const SECRET = 'test-secret';
 const sign = (body, secret = SECRET) => `sha256=${crypto.createHmac('sha256', secret).update(body).digest('hex')}`;
@@ -67,4 +69,52 @@ test('translator: spec example and model-output coercion', () => {
   assert.equal(coerced.bullets.length, 3);
   assert.equal(coerced.impact, 'fix');
   assert.equal(coerced.source, 'gemini');
+  assert.ok(/[\u0600-\u06FF]/.test(out.ar.headline));
+  assert.equal(out.ar.bullets.length, 3);
+  const arView = localizedSummary(coerced, change, 'ar');
+  assert.ok(/[\u0600-\u06FF]/.test(arView.headline));
+  assert.equal(arView.bullets.length, 3);
+});
+
+test('5-role RBAC: creator role, self-role escalation block, and max 3 lead_dev cap', () => {
+  assert.deepEqual(ALL_ROLES, ['owner', 'lead_dev', 'developer', 'team_member', 'investor']);
+  assert.equal(creatorRoleFor('owner'), 'owner');
+  assert.equal(creatorRoleFor('developer'), 'lead_dev');
+  assert.equal(creatorRoleFor('lead_dev'), 'lead_dev');
+
+  // Self-role switching allowed only between developer, team_member, investor
+  assert.equal(validateSelfRoleChange({ currentRole: 'developer', newRole: 'team_member' }), null);
+  assert.equal(validateSelfRoleChange({ currentRole: 'team_member', newRole: 'investor' }), null);
+  assert.equal(validateSelfRoleChange({ currentRole: 'investor', newRole: 'developer' }), null);
+  assert.ok(validateSelfRoleChange({ currentRole: 'developer', newRole: 'owner' }));
+  assert.ok(validateSelfRoleChange({ currentRole: 'developer', newRole: 'lead_dev' }));
+  assert.ok(validateSelfRoleChange({ currentRole: 'owner', newRole: 'developer' }));
+
+  // Admin role assignment & max 3 lead_dev limit
+  const members = { uOwner: 'owner', uLead1: 'lead_dev', uLead2: 'lead_dev', uLead3: 'lead_dev', uDev: 'developer' };
+  assert.equal(countLeadDevs(members), MAX_LEAD_DEVS);
+  assert.ok(validateRoleAssignment({ members, actorUid: 'uOwner', targetUid: 'uDev', newRole: 'lead_dev' }));
+  assert.equal(validateRoleAssignment({ members, actorUid: 'uLead1', targetUid: 'uDev', newRole: 'investor' }), null);
+  assert.ok(validateRoleAssignment({ members, actorUid: 'uLead1', targetUid: 'uOwner', newRole: 'developer' }));
+  assert.ok(validateRoleAssignment({ members, actorUid: 'uLead1', targetUid: 'uDev', newRole: 'owner' }));
+});
+
+test('strict single master repo lock & private repository metadata', () => {
+  const privateRepo = toRepoMeta({
+    id: 42,
+    full_name: 'Acme-Corp/Private-App',
+    private: true,
+    default_branch: 'main',
+    html_url: 'https://github.com/Acme-Corp/Private-App',
+  });
+  assert.equal(privateRepo.private, true);
+  assert.equal(privateRepo.id, 42);
+
+  const ws = { ...masterRepoFields(privateRepo), github: { selectedRepo: privateRepo } };
+  assert.deepEqual(getMasterRepo(ws), { id: '42', fullName: 'Acme-Corp/Private-App' });
+  assert.equal(matchesMasterRepo(ws, 42, 'acme-corp/private-app'), true);
+  assert.equal(matchesMasterRepo(ws, 99, 'Acme-Corp/Private-App'), false);
+  assert.equal(matchesMasterRepo(ws, 42, 'Acme-Corp/Other-Repo'), false);
+  assert.equal(isFromMasterRepo(ws, { repoId: 42, repo: 'Acme-Corp/Private-App' }), true);
+  assert.equal(isFromMasterRepo(ws, { repoId: 99, repo: 'Acme-Corp/Private-App' }), false);
 });

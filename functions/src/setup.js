@@ -4,7 +4,8 @@ import { FieldValue } from 'firebase-admin/firestore';
 import { db } from './admin.js';
 import { createGitHubApp, exchangeOAuthCode, userCanAccessInstallation, verifyState } from './github.js';
 import { backfillRepositoryActivity } from './pipeline.js';
-import { filterAvailableRepos, lockRepoInTx } from './repoLock.js';
+import { filterAvailableRepos, lockRepoInTx, wipeWorkspaceFeed } from './repoLock.js';
+import { getMasterRepo, masterRepoFields } from './shared/master-repo.js';
 import { APP_URL, GITHUB_APP_ID, GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET, GITHUB_PRIVATE_KEY, STATE_SECRET } from './config.js';
 
 class SetupError extends Error {
@@ -52,19 +53,26 @@ export const githubSetup = onRequest({ secrets: [GITHUB_PRIVATE_KEY, GITHUB_CLIE
 
     const wsRef = db.doc(`workspaces/${state.ws}`);
     const linkRef = db.doc(`installations/${installationId}`);
+    let switched = false;
     await db.runTransaction(async (tx) => {
       const wsSnap = await tx.get(wsRef);
-      const role = wsSnap.data()?.members?.[state.uid];
-      if (!['developer', 'owner'].includes(role)) throw new SetupError('forbidden');
+      const wsData = wsSnap.data();
+      const role = wsData?.members?.[state.uid];
+      if (role !== 'lead_dev') throw new SetupError('forbidden');
+
+      const prevMaster = getMasterRepo(wsData);
+      switched = Boolean(prevMaster) && (!autoSelectedRepo || String(prevMaster.id) !== String(autoSelectedRepo.id));
 
       if (autoSelectedRepo) {
         await lockRepoInTx(tx, {
           workspaceId: state.ws,
           repo: autoSelectedRepo,
-          previousRepoId: wsSnap.data()?.github?.selectedRepo?.id,
+          previousRepoId: prevMaster?.id,
           installationId,
           uid: state.uid,
         });
+      } else if (prevMaster?.id) {
+        tx.delete(db.doc(`repoLinks/${prevMaster.id}`));
       }
 
       tx.set(
@@ -81,6 +89,7 @@ export const githubSetup = onRequest({ secrets: [GITHUB_PRIVATE_KEY, GITHUB_CLIE
           status: autoSelectedRepo ? 'connected' : 'pending_selection',
           connectedAt: FieldValue.serverTimestamp(),
         },
+        ...masterRepoFields(autoSelectedRepo),
       });
       tx.set(wsRef.collection('webhookLogs').doc(), {
         event: 'installation',
@@ -93,6 +102,9 @@ export const githubSetup = onRequest({ secrets: [GITHUB_PRIVATE_KEY, GITHUB_CLIE
       });
     });
 
+    if (switched) {
+      await wipeWorkspaceFeed(state.ws);
+    }
     if (autoSelectedRepo) {
       await backfillRepositoryActivity(state.ws, installationId, autoSelectedRepo);
     }

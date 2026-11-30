@@ -56,6 +56,45 @@ const AREAS = [
   [/deps|dependenc|package|upgrade|bump/i, 'the software building blocks'],
 ];
 
+const AREA_AR = {
+  'sign-in': 'تسجيل الدخول',
+  'payments & checkout': 'المدفوعات وإتمام الطلب',
+  'sign-up': 'إنشاء الحساب',
+  notifications: 'الإشعارات',
+  search: 'البحث',
+  'products & orders': 'المنتجات والطلبات',
+  'customer accounts': 'حسابات العملاء',
+  'the admin dashboard': 'لوحة الإدارة',
+  'file & photo uploads': 'رفع الملفات والصور',
+  'reports & analytics': 'التقارير والتحليلات',
+  'language support': 'دعم اللغات',
+  speed: 'سرعة التطبيق',
+  "the app's look and feel": 'شكل التطبيق وتجربة الاستخدام',
+  'how data is stored': 'طريقة حفظ البيانات',
+  'the behind-the-scenes systems': 'الأنظمة الخلفية',
+  'the release process': 'عملية النشر والتحديث',
+  'automated quality checks': 'فحوصات الجودة التلقائية',
+  'the software building blocks': 'المكونات البرمجية الأساسية',
+  'the app': 'التطبيق',
+};
+
+const SYMPTOMS_AR = {
+  'customers were getting randomly logged out when trying to sign in': 'كان بعض العملاء يُسجَّل خروجهم بشكل عشوائي عند محاولة تسجيل الدخول',
+  'some people got stuck in a loop while signing in': 'كان بعض المستخدمين يعلقون في حلقة متكررة أثناء تسجيل الدخول',
+  'resetting a password was not working reliably': 'إعادة تعيين كلمة المرور لم تكن تعمل بشكل موثوق',
+  'some customers had trouble completing a payment': 'واجه بعض العملاء صعوبة في إتمام الدفع',
+  "some emails or notifications weren't reaching customers": 'لم تكن بعض الرسائل أو الإشعارات تصل إلى العملاء',
+  'part of the app could show an error or stop working': 'كان جزء من التطبيق قد يُظهر خطأ أو يتوقف عن العمل',
+  'some pages were loading slower than they should': 'كانت بعض الصفحات تُحمَّل أبطأ من المعتاد',
+  'some text on screen was wrong or confusing': 'كانت بعض النصوص على الشاشة غير صحيحة أو مربكة',
+  'some screens looked broken, especially on phones': 'كانت بعض الشاشات تبدو غير متناسقة، خاصة على الهواتف',
+  'some items were showing up twice': 'كانت بعض العناصر تظهر مكررة',
+  "some notifications weren't being sent correctly": 'لم تكن بعض الإشعارات تُرسَل بشكل صحيح',
+  'uploading files or photos sometimes failed': 'كان رفع الملفات أو الصور يفشل أحياناً',
+  "search results weren't always accurate": 'لم تكن نتائج البحث دقيقة دائماً',
+  'some dates and times were showing incorrectly': 'كانت بعض التواريخ والأوقات تظهر بشكل غير صحيح',
+};
+
 const SYMPTOMS = [
   { area: 'sign-in', re: /expir|timeout|time.?out|session|logged.?out|logout|refresh/i, text: 'customers were getting randomly logged out when trying to sign in' },
   { area: 'sign-in', re: /redirect|loop/i, text: 'some people got stuck in a loop while signing in' },
@@ -250,7 +289,82 @@ function impactOf(parsed) {
   return TYPE_TO_IMPACT[parsed.type] || 'maintenance';
 }
 
-/** Deterministic, offline translation. Always returns exactly three bullets. */
+function statusSentenceAr(change, size) {
+  const sizeText = {
+    small: 'تغيير صغير ومنخفض المخاطر',
+    medium: 'تغيير متوسط الحجم',
+    large: 'تغيير كبير، لذا يُنصح بتجربة سريعة من طرفك',
+  }[size];
+  const branch = change.branch || change.pr?.headBranch;
+  const isDefault = branch && change.defaultBranch && branch === change.defaultBranch;
+  if (change.kind === 'pull_request_opened') return `هذا التحديث جاهز للمراجعة ولم يُنشر بعد — ${sizeText}.`;
+  if (change.kind === 'pull_request_merged') return `تمت الموافقة عليه وإضافته إلى النسخة الرئيسية من التطبيق — ${sizeText}.`;
+  if (isDefault) return `تمت إضافته إلى النسخة الرئيسية من التطبيق — ${sizeText}.`;
+  return `لا يزال قيد العمل على نسخة منفصلة ولم يُنشر بعد — ${sizeText}.`;
+}
+
+function whySentenceAr(impact, areaAr, symptomEn) {
+  switch (impact) {
+    case 'fix':
+      return symptomEn ? 'لن يواجه العملاء هذه المشكلة بعد الآن.' : `من المفترض أن يعمل قسم ${areaAr} الآن بشكل موثوق لعملائك.`;
+    case 'feature':
+      return `يمنح هذا التحديث عملاءك إمكانيات جديدة في ${areaAr}.`;
+    case 'improvement':
+      return areaAr === 'سرعة التطبيق' ? 'ستبدو الصفحات أسرع وأكثر سلاسة.' : `سيبدو قسم ${areaAr} أكثر سلاسة وجودة.`;
+    case 'security':
+      return 'يساعد هذا في حماية عملك وبيانات عملائك.';
+    default:
+      return 'لا يتغير شيء على العملاء اليوم، لكنه يحافظ على صحة التطبيق ويجعل التحديثات القادمة أسرع وأكثر أماناً.';
+  }
+}
+
+function headlineArFor(impact, parsed, areaAr, symptomEn, meaningfulCount) {
+  switch (impact) {
+    case 'fix':
+      if (symptomEn && SYMPTOMS_AR[symptomEn]) return `أصلحنا مشكلة حيث ${SYMPTOMS_AR[symptomEn]}.`;
+      return `أصلحنا مشكلة في ${areaAr}.`;
+    case 'feature':
+      return areaAr === 'التطبيق' ? 'أضفنا ميزة جديدة في التطبيق.' : `أضفنا ميزة جديدة في ${areaAr}.`;
+    case 'improvement':
+      return areaAr === 'سرعة التطبيق' ? 'جعلنا التطبيق أسرع.' : `حسّنا ${areaAr} لتقديم تجربة أفضل.`;
+    case 'security':
+      return `عزّزنا الأمان حول ${areaAr}.`;
+    default:
+      if (parsed.type === 'docs' || parsed.type === 'doc') return 'حدّثنا التوثيق الداخلي للمشروع.';
+      if (parsed.type === 'test' || parsed.type === 'tests') return 'أضفنا فحوصات تلقائية تكتشف المشاكل قبل وصولها للعملاء.';
+      if (parsed.type === 'deps' || /bump|upgrade|dependenc/i.test(parsed.subject)) return 'حدّثنا المكونات البرمجية التي يعتمد عليها التطبيق.';
+      if (parsed.type === 'ci' || parsed.type === 'build') return 'حسّنا طريقة بناء ونشر النسخ الجديدة من التطبيق.';
+      if (meaningfulCount > 1) return `قمنا بتنظيم وتحسين ${meaningfulCount} تغييرات خلف الكواليس في ${areaAr}.`;
+      return `قمنا بتحسينات تنظيمية خلف الكواليس في ${areaAr}.`;
+  }
+}
+
+function buildArabicSummary(change, { primary, impact, area, symptom, size, meaningfulCount }) {
+  const areaAr = AREA_AR[area] || 'التطبيق';
+  const headline = headlineArFor(impact, primary, areaAr, symptom, meaningfulCount);
+  let what;
+  if (meaningfulCount > 1) {
+    what = `يجمع هذا التحديث ${meaningfulCount} تغييرات، تتركز أساساً في ${areaAr}.`;
+  } else if (impact === 'fix') {
+    what = symptom && SYMPTOMS_AR[symptom]
+      ? `كانت المشكلة في ${areaAr} (${SYMPTOMS_AR[symptom]})، وقد تم تطبيق الإصلاح.`
+      : `كانت هناك مشكلة في ${areaAr} وقد تم إصلاحها.`;
+  } else if (impact === 'maintenance') {
+    what = `قام المطور بترتيب وتنظيف ${areaAr} لتسهيل التطوير المستقبلي.`;
+  } else if (impact === 'feature') {
+    what = `تمت إضافة إمكانية جديدة في ${areaAr}.`;
+  } else if (impact === 'security') {
+    what = `تم تعزيز إجراءات الحماية في ${areaAr}.`;
+  } else {
+    what = `يركّز هذا التحديث على تحسين ${areaAr}.`;
+  }
+  return {
+    headline,
+    bullets: [what, whySentenceAr(impact, areaAr, symptom), statusSentenceAr(change, size)],
+  };
+}
+
+/** Deterministic, offline translation. Always returns English + Arabic (3 bullets each). */
 export function heuristicTranslate(change) {
   const primary = pickPrimary(change);
   const impact = impactOf(primary);
@@ -285,9 +399,12 @@ export function heuristicTranslate(change) {
     what = `The change focuses on ${area}.`;
   }
 
+  const ar = buildArabicSummary(change, { primary, impact, area, symptom, size, meaningfulCount: meaningful.length });
+
   return {
     headline,
     bullets: [what, whySentence(impact, area, symptom), statusSentence(change, size)],
+    ar,
     impact,
     area,
     risk: size === 'large' ? 'high' : size === 'medium' ? 'medium' : 'low',
@@ -299,13 +416,15 @@ export function heuristicTranslate(change) {
 export const TRANSLATION_SCHEMA = {
   type: 'OBJECT',
   properties: {
-    headline: { type: 'STRING', description: 'One friendly sentence (max 20 words) describing the change for a non-technical business owner.' },
+    headline: { type: 'STRING', description: 'One friendly English sentence (max 20 words) describing the change for a non-technical business owner.' },
     bullets: { type: 'ARRAY', items: { type: 'STRING' }, minItems: 3, maxItems: 3, description: 'Exactly three short plain-English bullets: what changed, why it matters to customers, and whether it is live / any action needed.' },
+    headlineAr: { type: 'STRING', description: 'Natural, non-technical Arabic translation of the headline (max 20 words) for an Arabic-speaking business owner.' },
+    bulletsAr: { type: 'ARRAY', items: { type: 'STRING' }, minItems: 3, maxItems: 3, description: 'Exactly three short, natural, non-technical Arabic bullets matching the 3 points: what changed, why it matters to customers, and whether it is live / any action needed.' },
     impact: { type: 'STRING', enum: ['feature', 'fix', 'improvement', 'security', 'maintenance'] },
     area: { type: 'STRING', description: 'Short product area in plain language, e.g. "sign-in", "checkout".' },
     risk: { type: 'STRING', enum: ['low', 'medium', 'high'] },
   },
-  required: ['headline', 'bullets', 'impact', 'area', 'risk'],
+  required: ['headline', 'bullets', 'headlineAr', 'bulletsAr', 'impact', 'area', 'risk'],
 };
 
 export function buildTranslationPrompt(change, { maxDiffChars = 12000 } = {}) {
@@ -315,19 +434,21 @@ export function buildTranslationPrompt(change, { maxDiffChars = 12000 } = {}) {
     .join('\n');
   const stats = change.stats || {};
   const diff = change.diffExcerpt ? String(change.diffExcerpt).slice(0, maxDiffChars) : '(not available)';
-  return `You are DevSync, an assistant that explains software changes to non-technical small-business owners.
+  return `You are DevSync, an assistant that explains software changes to non-technical small-business owners in both English and Arabic.
 
 Rules:
-- Write for someone with zero programming knowledge. Never use jargon such as API, JWT, middleware, refactor, endpoint, commit, branch, merge, diff, repo.
+- Write for someone with zero programming knowledge. Never use jargon such as API, JWT, middleware, refactor, endpoint, commit, branch, merge, diff, repo (in English or Arabic).
 - Focus on the effect on the business and its customers.
 - Be honest and specific; do not invent features that are not supported by the input.
-- Use "we" to refer to the development team. Keep it warm and concise.
-- Return exactly 3 bullets: (1) what changed, (2) why it matters to customers, (3) whether it is live yet and any action the owner should take.
+- Use "we" (and "نحن" / plural first person in Arabic) to refer to the development team. Keep it warm, clear, and concise.
+- Provide BOTH English (headline, bullets) AND natural Modern Standard Arabic (headlineAr, bulletsAr) so Arabic-speaking business owners can read everything in Arabic.
+- Return exactly 3 bullets in each language: (1) what changed, (2) why it matters to customers, (3) whether it is live yet and any action the owner should take.
 - Event status: ${describeKind(change)}.
 
 Example:
 Raw: "fix(auth): resolve JWT expiration bug in OAuth middleware"
 Headline: "We fixed an issue where customers were getting randomly logged out when trying to sign in."
+HeadlineAr: "أصلحنا مشكلة كانت تؤدي إلى تسجيل خروج العملاء بشكل عشوائي عند محاولة تسجيل الدخول."
 
 Repository: ${change.repo || 'unknown'}
 Branch: ${change.branch || change.pr?.headBranch || 'unknown'} (main branch: ${change.defaultBranch || 'main'})
@@ -355,13 +476,33 @@ export function coerceTranslation(raw, change) {
   const str = (v, max) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : null);
   const bullets = Array.isArray(raw.bullets) ? raw.bullets.map((b) => str(b, 280)).filter(Boolean) : [];
   while (bullets.length < 3) bullets.push(fallback.bullets[bullets.length]);
+  const bulletsAr = Array.isArray(raw.bulletsAr) ? raw.bulletsAr.map((b) => str(b, 320)).filter(Boolean) : [];
+  while (bulletsAr.length < 3) bulletsAr.push(fallback.ar.bullets[bulletsAr.length]);
   return {
     headline: str(raw.headline, 200) || fallback.headline,
     bullets: bullets.slice(0, 3),
+    ar: {
+      headline: str(raw.headlineAr, 240) || fallback.ar.headline,
+      bullets: bulletsAr.slice(0, 3),
+    },
     impact: IMPACT_LABELS[raw.impact] ? raw.impact : fallback.impact,
     area: str(raw.area, 60) || fallback.area,
     risk: ['low', 'medium', 'high'].includes(raw.risk) ? raw.risk : fallback.risk,
     breaking: fallback.breaking,
     source: 'gemini',
   };
+}
+
+/** Returns `{ headline, bullets, ... }` in the requested UI language (`'ar'` or `'en'`). */
+export function localizedSummary(summary, changeOrUpdate, lang = 'en') {
+  if (!summary) return null;
+  if (lang !== 'ar') return summary;
+  if (summary.ar?.headline && Array.isArray(summary.ar?.bullets) && summary.ar.bullets.length) {
+    return { ...summary, headline: summary.ar.headline, bullets: summary.ar.bullets };
+  }
+  if (changeOrUpdate) {
+    const ar = heuristicTranslate(changeOrUpdate).ar;
+    return { ...summary, headline: ar.headline, bullets: ar.bullets };
+  }
+  return summary;
 }

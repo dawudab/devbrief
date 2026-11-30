@@ -39,11 +39,29 @@ export const priorityMeta = (value) => TICKET_PRIORITIES.find((p) => p.value ===
 
 export const ROLES = {
   owner: { value: 'owner', label: 'Business Owner', short: 'Owner', tone: 'brand' },
-  team_member: { value: 'team_member', label: 'Team Member', short: 'Team', tone: 'violet' },
+  lead_dev: { value: 'lead_dev', label: 'Lead Developer', short: 'Lead Dev', tone: 'sky' },
   developer: { value: 'developer', label: 'Developer', short: 'Developer', tone: 'emerald' },
+  team_member: { value: 'team_member', label: 'Team Member', short: 'Team', tone: 'violet' },
+  investor: { value: 'investor', label: 'Investor', short: 'Investor', tone: 'amber' },
 };
 
 export const roleMeta = (value) => ROLES[value] || ROLES.team_member;
+
+export {
+  ALL_ROLES,
+  SELF_ASSIGNABLE_ROLES,
+  ADMIN_ROLES,
+  TECH_ROLES,
+  MAX_LEAD_DEVS,
+  countLeadDevs,
+} from '@shared/roles.js';
+/** A member is shown as Online only with a fresh heartbeat (< 2 minutes old). */
+export const PRESENCE_HEARTBEAT_MS = 45_000;
+export const PRESENCE_STALE_MS = 120_000;
+
+export function isMemberOnline(presence, now) {
+  return Boolean(presence?.isOnline) && Boolean(presence?.lastSeen) && now - presence.lastSeen < PRESENCE_STALE_MS;
+}
 
 export const APPROVAL_STATUSES = {
   pending: { value: 'pending', label: 'Needs sign-off', tone: 'amber' },

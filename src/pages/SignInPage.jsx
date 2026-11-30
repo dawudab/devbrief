@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Lock, MessageCircle, ClipboardList, Sparkles, UserRound, KeyRound } from 'lucide-react';
+import { Lock, MessageCircle, ClipboardList, Sparkles, UserRound, KeyRound, Languages } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { useLanguage } from '@/context/LanguageContext';
 import { useToast } from '@/context/ToastContext';
@@ -25,7 +25,7 @@ function GoogleIcon() {
 
 export function SignInPage() {
   const { signInWithGoogle, signInAsGuest } = useAuth();
-  const { t } = useLanguage();
+  const { t, lang, setLang } = useLanguage();
   const toast = useToast();
   const [params] = useSearchParams();
   const inviteCode = (params.get('invite') || params.get('code') || '').toUpperCase();
@@ -43,11 +43,21 @@ export function SignInPage() {
   };
 
   return (
-    <div className="flex min-h-dvh flex-col bg-gradient-to-b from-brand-600 via-brand-700 to-ink-950 px-5 pb-[calc(env(safe-area-inset-bottom)+1.5rem)] pt-[calc(env(safe-area-inset-top)+3rem)] text-white">
-      <div className="mx-auto flex w-full max-w-sm flex-1 flex-col">
-        <div className="flex items-center gap-2.5">
-          <img src="/favicon.svg" alt="" className="h-10 w-10 rounded-xl ring-2 ring-white/20" />
-          <span className="text-xl font-bold tracking-tight">DevSync</span>
+    <div className="flex min-h-dvh flex-col bg-gradient-to-b from-brand-600 via-brand-700 to-ink-950 px-5 pb-[calc(env(safe-area-inset-bottom)+1.5rem)] pt-[calc(env(safe-area-inset-top)+2rem)] text-white md:justify-center md:py-12">
+      <div className="mx-auto flex w-full max-w-sm flex-1 flex-col md:max-w-md md:flex-initial md:rounded-3xl md:bg-white/10 md:p-8 md:shadow-2xl md:ring-1 md:ring-white/15 md:backdrop-blur-md">
+        <div className="flex items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2.5">
+            <img src="/favicon.svg" alt="" className="h-10 w-10 rounded-xl ring-2 ring-white/20" />
+            <span className="text-xl font-bold tracking-tight">DevSync</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setLang(lang === 'ar' ? 'en' : 'ar')}
+            className="inline-flex h-8 items-center gap-1 rounded-full bg-white/15 px-3 text-xs font-semibold text-white ring-1 ring-inset ring-white/20 transition hover:bg-white/25"
+          >
+            <Languages className="h-3.5 w-3.5" />
+            <span>{lang === 'ar' ? 'EN' : 'عربي'}</span>
+          </button>
         </div>
         <h1 className="mt-10 text-[2rem] font-bold leading-tight tracking-tight">{t('signin.headline')}</h1>
         <p className="mt-3 text-white/70">{t('signin.sub')}</p>

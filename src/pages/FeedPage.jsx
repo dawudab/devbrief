@@ -3,6 +3,7 @@ import { Link, useLocation } from 'react-router-dom';
 import { Inbox, Rocket, Hammer, ClipboardList } from 'lucide-react';
 import { Github } from '@/components/ui/GithubIcon';
 import { useNow } from '@/hooks/useNow';
+import { isFromMasterRepo } from '@shared/master-repo.js';
 import { useAuth } from '@/context/AuthContext';
 import { useWorkspace } from '@/context/WorkspaceContext';
 import { useLanguage } from '@/context/LanguageContext';
@@ -69,9 +70,9 @@ function OwnerOverview({ updates, tickets }) {
 
 export function FeedPage() {
   const { user } = useAuth();
-  const { workspace, isDeveloper } = useWorkspace();
+  const { workspace, isDeveloper, isLeadDev } = useWorkspace();
   const { t, lang } = useLanguage();
-  const { updates, loading } = useFeed();
+  const { updates: rawUpdates, loading } = useFeed();
   const { tickets } = useTickets();
   const { milestones } = useMilestones();
   const { digests } = useWeeklyDigests();
@@ -84,6 +85,7 @@ export function FeedPage() {
     document.getElementById(`update-${highlightId}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }, [highlightId, loading]);
 
+  const updates = useMemo(() => rawUpdates.filter((u) => isFromMasterRepo(workspace, u)), [rawUpdates, workspace]);
   const visible = useMemo(() => (filter === 'all' ? updates : updates.filter((u) => u.summary?.impact === filter)), [updates, filter]);
   const repo = workspace?.github?.selectedRepo;
 
@@ -101,66 +103,73 @@ export function FeedPage() {
 
       <DeletionRequestBanner />
 
-      {!isDeveloper && (
-        <>
-          <ExecutiveDigestCard updates={updates} milestones={milestones} digests={digests} />
-          <LiveLinksBar />
-        </>
-      )}
-
-      {!repo && isDeveloper && (
-        <EmptyState
-          icon={Github}
-          title={t('feed.connectGithubTitle')}
-          action={
-            <Link to="/settings">
-              <Button icon={Github}>{t('feed.connectGithubBtn')}</Button>
-            </Link>
-          }
-        >
-          {t('feed.connectGithubDesc')}
-        </EmptyState>
-      )}
-
-      {!repo && !isDeveloper && (
-        <EmptyState icon={Inbox} title={t('feed.waitingDevTitle')}>
-          {t('feed.waitingDevDesc')}
-        </EmptyState>
-      )}
-
-      {repo && (isDeveloper ? <DevStats updates={updates} /> : <OwnerOverview updates={updates} tickets={tickets} />)}
-
-      {repo && !isDeveloper && updates.length > 0 && (
-        <div className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4 pb-1">
-          {FILTERS.map((f) => (
-            <button
-              key={f.value}
-              onClick={() => setFilter(f.value)}
-              className={cn(
-                'h-9 shrink-0 rounded-full px-4 text-sm font-medium ring-1 ring-inset transition',
-                filter === f.value ? 'bg-ink-900 text-white ring-ink-900' : 'bg-white text-ink-600 ring-ink-200 hover:bg-ink-50',
-              )}
-            >
-              {t(f.key)}
-            </button>
-          ))}
-        </div>
-      )}
-
-      <section className="space-y-4" aria-live="polite">
-        {loading && !updates.length ? (
-          <>
-            <CardSkeleton />
-            <CardSkeleton />
-          </>
-        ) : repo && visible.length === 0 ? (
-          <EmptyState icon={Inbox} title={updates.length ? t('feed.nothingCategory') : t('feed.waitingFirst')} action={!updates.length && isDeveloper && <SimulateEventButton />}>
-            {updates.length ? t('feed.tryFilter') : t('feed.waitingFirstDesc')}
-          </EmptyState>
-        ) : (
-          visible.map((u, i) => <FeedCard key={u.id} update={u} highlighted={u.id === highlightId} style={{ animationDelay: `${Math.min(i, 6) * 40}ms` }} />)
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12 lg:items-start">
+        {(repo || !isDeveloper) && (
+          <aside className="space-y-4 lg:sticky lg:top-24 lg:col-span-5">
+            {!isDeveloper && (
+              <>
+                <ExecutiveDigestCard updates={updates} milestones={milestones} digests={digests} />
+                <LiveLinksBar />
+              </>
+            )}
+            {repo && (isDeveloper ? <DevStats updates={updates} /> : <OwnerOverview updates={updates} tickets={tickets} />)}
+          </aside>
         )}
-      </section>
+
+        <div className={cn('space-y-4', repo || !isDeveloper ? 'lg:col-span-7' : 'lg:col-span-12')}>
+          {!repo && isLeadDev && (
+            <EmptyState
+              icon={Github}
+              title={t('feed.connectGithubTitle')}
+              action={
+                <Link to="/settings">
+                  <Button icon={Github}>{t('feed.connectGithubBtn')}</Button>
+                </Link>
+              }
+            >
+              {t('feed.connectGithubDesc')}
+            </EmptyState>
+          )}
+
+          {!repo && !isLeadDev && (
+            <EmptyState icon={Inbox} title={t('feed.waitingDevTitle')}>
+              {t('feed.waitingDevDesc')}
+            </EmptyState>
+          )}
+
+          {repo && !isDeveloper && updates.length > 0 && (
+            <div className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4 pb-1 lg:mx-0 lg:flex-wrap lg:px-0">
+              {FILTERS.map((f) => (
+                <button
+                  key={f.value}
+                  onClick={() => setFilter(f.value)}
+                  className={cn(
+                    'h-9 shrink-0 rounded-full px-4 text-sm font-medium ring-1 ring-inset transition',
+                    filter === f.value ? 'bg-ink-900 text-white ring-ink-900' : 'bg-white text-ink-600 ring-ink-200 hover:bg-ink-50',
+                  )}
+                >
+                  {t(f.key)}
+                </button>
+              ))}
+            </div>
+          )}
+
+          <section className="space-y-4" aria-live="polite">
+            {loading && !updates.length ? (
+              <>
+                <CardSkeleton />
+                <CardSkeleton />
+              </>
+            ) : repo && visible.length === 0 ? (
+              <EmptyState icon={Inbox} title={updates.length ? t('feed.nothingCategory') : t('feed.waitingFirst')} action={!updates.length && isDeveloper && <SimulateEventButton />}>
+                {updates.length ? t('feed.tryFilter') : t('feed.waitingFirstDesc')}
+              </EmptyState>
+            ) : (
+              visible.map((u, i) => <FeedCard key={u.id} update={u} highlighted={u.id === highlightId} style={{ animationDelay: `${Math.min(i, 6) * 40}ms` }} />)
+            )}
+          </section>
+        </div>
+      </div>
     </div>
   );
 }

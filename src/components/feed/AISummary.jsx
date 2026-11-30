@@ -1,15 +1,17 @@
 import { Check, AlertTriangle, Sparkles } from 'lucide-react';
+import { localizedSummary } from '@shared/translator-core.js';
 import { useLanguage } from '@/context/LanguageContext';
 import { cn } from '@/lib/utils';
 
-export function AISummary({ summary, compact = false }) {
-  const { t } = useLanguage();
-  if (!summary) return null;
+export function AISummary({ summary, update = null, compact = false }) {
+  const { t, lang } = useLanguage();
+  const display = localizedSummary(summary, update, lang);
+  if (!display) return null;
   return (
     <div>
-      <h3 className={cn('font-semibold leading-snug text-ink-900', compact ? 'text-[15px]' : 'text-[17px]')}>{summary.headline}</h3>
+      <h3 className={cn('font-semibold leading-snug text-ink-900', compact ? 'text-[15px]' : 'text-[17px]')}>{display.headline}</h3>
       <ul className="mt-3 space-y-2">
-        {summary.bullets.map((b, i) => (
+        {(display.bullets || []).map((b, i) => (
           <li key={i} className="flex gap-2.5 text-sm leading-relaxed text-ink-600">
             <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-emerald-50 text-emerald-600">
               <Check className="h-3 w-3" strokeWidth={3} />
@@ -18,7 +20,7 @@ export function AISummary({ summary, compact = false }) {
           </li>
         ))}
       </ul>
-      {(summary.risk === 'high' || summary.breaking) && (
+      {(display.risk === 'high' || display.breaking) && (
         <p className="mt-3 flex items-center gap-2 rounded-xl bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800">
           <AlertTriangle className="h-4 w-4 shrink-0" />
           {t('feed.highRiskWarning')}

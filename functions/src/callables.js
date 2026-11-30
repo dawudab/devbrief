@@ -3,8 +3,10 @@ import { FieldValue } from 'firebase-admin/firestore';
 import { db } from './admin.js';
 import { createGitHubApp, signState } from './github.js';
 import { backfillRepositoryActivity, translate } from './pipeline.js';
-import { filterAvailableRepos, lockRepoInTx } from './repoLock.js';
+import { filterAvailableRepos, lockRepoInTx, wipeWorkspaceFeed } from './repoLock.js';
 import { normalizeGithubEvent } from './shared/github-events.js';
+import { getMasterRepo, masterRepoFields } from './shared/master-repo.js';
+import { ADMIN_ROLES, ALL_ROLES, MAX_LEAD_DEVS, TECH_ROLES, countLeadDevs, validateRoleAssignment } from './shared/roles.js';
 import { createSampleEvent } from './shared/sample-events.js';
 import { ALLOW_SIMULATION, GEMINI_API_KEY, GITHUB_APP_ID, GITHUB_APP_SLUG, GITHUB_PRIVATE_KEY, STATE_SECRET } from './config.js';
 
@@ -24,24 +26,27 @@ const opts = { maxInstances: 10, enforceAppCheck: false };
 
 export const createInstallUrl = onCall({ ...opts, secrets: [STATE_SECRET] }, async (request) => {
   const { workspaceId } = request.data || {};
-  await requireMember(request, workspaceId, ['developer', 'owner']);
+  await requireMember(request, workspaceId, ['lead_dev']);
   const state = signState({ ws: workspaceId, uid: request.auth.uid }, STATE_SECRET.value());
   return { url: `https://github.com/apps/${GITHUB_APP_SLUG.value()}/installations/new?state=${encodeURIComponent(state)}` };
 });
 
 export const selectRepository = onCall({ ...opts, secrets: [GITHUB_PRIVATE_KEY] }, async (request) => {
   const { workspaceId, repoId } = request.data || {};
-  const { ref, ws } = await requireMember(request, workspaceId, ['developer', 'owner']);
+  const { ref, ws } = await requireMember(request, workspaceId, ['lead_dev']);
   const repo = ws.github?.repos?.find((r) => String(r.id) === String(repoId));
   if (!repo) throw new HttpsError('not-found', 'Repository is not part of this installation');
 
+  let switched = false;
   await db.runTransaction(async (tx) => {
     const freshSnap = await tx.get(ref);
-    const prevRepoId = freshSnap.data()?.github?.selectedRepo?.id;
+    const freshWs = freshSnap.data();
+    const prevMaster = getMasterRepo(freshWs);
+    switched = Boolean(prevMaster) && String(prevMaster.id) !== String(repo.id);
     await lockRepoInTx(tx, {
       workspaceId,
       repo,
-      previousRepoId: prevRepoId,
+      previousRepoId: prevMaster?.id,
       installationId: ws.github?.installationId,
       uid: request.auth.uid,
     });
@@ -50,16 +55,20 @@ export const selectRepository = onCall({ ...opts, secrets: [GITHUB_PRIVATE_KEY] 
       'github.selectedRepo': repo,
       'github.status': 'connected',
       'github.connectedAt': FieldValue.serverTimestamp(),
+      ...masterRepoFields(repo),
     });
   });
 
+  if (switched) {
+    await wipeWorkspaceFeed(workspaceId);
+  }
   const { imported } = await backfillRepositoryActivity(workspaceId, ws.github.installationId, repo);
-  return { ok: true, imported };
+  return { ok: true, imported, wiped: switched };
 });
 
 export const syncGithubInstallation = onCall({ ...opts, secrets: [GITHUB_PRIVATE_KEY] }, async (request) => {
   const { workspaceId, installationId: requestedInstId } = request.data || {};
-  const { ref, ws } = await requireMember(request, workspaceId, ['developer', 'owner']);
+  const { ref, ws } = await requireMember(request, workspaceId, ['lead_dev']);
   try {
     const github = createGitHubApp({ appId: GITHUB_APP_ID.value(), privateKey: GITHUB_PRIVATE_KEY.value() });
 
@@ -86,9 +95,11 @@ export const syncGithubInstallation = onCall({ ...opts, secrets: [GITHUB_PRIVATE
 
     const allRepos = await github.listInstallationRepos(installationId);
     const availableRepos = await filterAvailableRepos(allRepos, workspaceId);
-    const existingSelected = ws.github?.selectedRepo && availableRepos.find((r) => String(r.id) === String(ws.github.selectedRepo.id));
+    const prevMaster = getMasterRepo(ws);
+    const existingSelected = prevMaster && availableRepos.find((r) => String(r.id) === String(prevMaster.id));
     const selectedRepo = existingSelected || (availableRepos.length === 1 ? availableRepos[0] : null);
     const status = selectedRepo ? 'connected' : 'pending_selection';
+    const switched = Boolean(prevMaster) && (!selectedRepo || String(prevMaster.id) !== String(selectedRepo.id));
 
     const linkRef = db.doc(`installations/${installationId}`);
     await db.runTransaction(async (tx) => {
@@ -96,7 +107,7 @@ export const syncGithubInstallation = onCall({ ...opts, secrets: [GITHUB_PRIVATE
         await lockRepoInTx(tx, {
           workspaceId,
           repo: selectedRepo,
-          previousRepoId: ws.github?.selectedRepo?.id,
+          previousRepoId: prevMaster?.id,
           installationId,
           uid: request.auth.uid,
         });
@@ -115,20 +126,24 @@ export const syncGithubInstallation = onCall({ ...opts, secrets: [GITHUB_PRIVATE
         github: {
           installationId,
           account: { login: installation.account?.login || null, type: installation.account?.type || null },
-          repos: selectedRepo ? [selectedRepo] : availableRepos,
+          repos: availableRepos,
           selectedRepo,
           status,
           connectedAt: FieldValue.serverTimestamp(),
         },
+        ...masterRepoFields(selectedRepo),
       });
     });
 
+    if (switched) {
+      await wipeWorkspaceFeed(workspaceId);
+    }
     let imported = 0;
     if (selectedRepo) {
       const res = await backfillRepositoryActivity(workspaceId, installationId, selectedRepo);
       imported = res.imported;
     }
-    return { linked: true, status, selectedRepo, repoCount: availableRepos.length, imported };
+    return { linked: true, status, selectedRepo, repoCount: availableRepos.length, imported, wiped: switched };
   } catch (err) {
     if (err instanceof HttpsError) throw err;
     return { linked: false, reason: err.message };
@@ -137,14 +152,16 @@ export const syncGithubInstallation = onCall({ ...opts, secrets: [GITHUB_PRIVATE
 
 export const disconnectGithub = onCall(opts, async (request) => {
   const { workspaceId } = request.data || {};
-  const { ref, ws } = await requireMember(request, workspaceId, ['developer', 'owner']);
+  const { ref, ws } = await requireMember(request, workspaceId, ['lead_dev']);
+  const prevMaster = getMasterRepo(ws);
   const batch = db.batch();
-  if (ws.github?.selectedRepo?.id) {
-    batch.delete(db.doc(`repoLinks/${ws.github.selectedRepo.id}`));
+  if (prevMaster?.id) {
+    batch.delete(db.doc(`repoLinks/${prevMaster.id}`));
   }
-  batch.update(ref, { github: null });
+  batch.update(ref, { github: null, ...masterRepoFields(null) });
   await batch.commit();
-  return { ok: true };
+  await wipeWorkspaceFeed(workspaceId);
+  return { ok: true, wiped: true };
 });
 
 export const joinWorkspace = onCall(opts, async (request) => {
@@ -161,7 +178,7 @@ export const joinWorkspace = onCall(opts, async (request) => {
     const inviteSnap = await inviteRef.get();
     if (!inviteSnap.exists) throw new HttpsError('not-found', 'That invite code is not valid');
     const invite = inviteSnap.data();
-    const assignedRole = ['owner', 'team_member', 'developer'].includes(invite.role) ? invite.role : 'team_member';
+    const assignedRole = ALL_ROLES.includes(invite.role) ? invite.role : 'team_member';
     if (assignedRole === 'owner' && invite.usedBy && invite.usedBy !== uid) {
       throw new HttpsError('already-exists', 'This owner invite has already been claimed');
     }
@@ -171,16 +188,18 @@ export const joinWorkspace = onCall(opts, async (request) => {
       if (!wsSnap.exists) throw new HttpsError('not-found', 'Workspace no longer exists');
       const ws = wsSnap.data();
       if (!ws.members?.[uid]) {
+        if (assignedRole === 'lead_dev' && countLeadDevs(ws.members) >= MAX_LEAD_DEVS) {
+          throw new HttpsError('failed-precondition', `This workspace already has ${MAX_LEAD_DEVS} Lead Developers`);
+        }
         const patch = {
           [`members.${uid}`]: assignedRole,
-          [`profiles.${uid}`]: { name: token.name || 'Member', photoURL: token.picture || null },
+          [`profiles.${uid}`]: { name: token.name || 'Member', title: '', whatsapp: '', email: token.email || '' },
         };
         if (assignedRole === 'owner' && !ws.ownerId) patch.ownerId = uid;
         tx.update(wsRef, patch);
         tx.set(wsRef.collection('members').doc(uid), {
           role: assignedRole,
           displayName: token.name || 'Member',
-          photoURL: token.picture || null,
           joinedAt: FieldValue.serverTimestamp(),
         });
       }
@@ -200,12 +219,11 @@ export const joinWorkspace = onCall(opts, async (request) => {
     if (!ws.members?.[uid]) {
       tx.update(wsRef, {
         [`members.${uid}`]: 'developer',
-        [`profiles.${uid}`]: { name: token.name || 'Developer', photoURL: token.photoURL || token.picture || null },
+        [`profiles.${uid}`]: { name: token.name || 'Developer', title: '', whatsapp: '', email: token.email || '' },
       });
       tx.set(wsRef.collection('members').doc(uid), {
         role: 'developer',
         displayName: token.name || 'Developer',
-        photoURL: token.picture || null,
         joinedAt: FieldValue.serverTimestamp(),
       });
     }
@@ -216,22 +234,32 @@ export const joinWorkspace = onCall(opts, async (request) => {
 
 export const updateMemberRole = onCall(opts, async (request) => {
   const { workspaceId, targetUid, role } = request.data || {};
-  const { ref, ws } = await requireMember(request, workspaceId, ['owner']);
-  if (!ID.test(targetUid) || targetUid === request.auth.uid) throw new HttpsError('invalid-argument', 'Cannot change your own role');
-  if (!['owner', 'team_member', 'developer'].includes(role)) throw new HttpsError('invalid-argument', 'Invalid role');
-  if (!ws.members?.[targetUid]) throw new HttpsError('not-found', 'Member not found');
-  const batch = db.batch();
-  batch.update(ref, { [`members.${targetUid}`]: role });
-  batch.set(ref.collection('members').doc(targetUid), { role }, { merge: true });
-  await batch.commit();
+  const { ref } = await requireMember(request, workspaceId, ADMIN_ROLES);
+  if (typeof targetUid !== 'string' || !ID.test(targetUid)) throw new HttpsError('invalid-argument', 'Invalid target member');
+  await db.runTransaction(async (tx) => {
+    const wsSnap = await tx.get(ref);
+    const ws = wsSnap.data();
+    const error = validateRoleAssignment({
+      members: ws?.members,
+      actorUid: request.auth.uid,
+      targetUid,
+      newRole: role,
+    });
+    if (error) throw new HttpsError('failed-precondition', error);
+    tx.update(ref, { [`members.${targetUid}`]: role });
+    tx.set(ref.collection('members').doc(targetUid), { role }, { merge: true });
+  });
   return { ok: true };
 });
 
 export const removeMember = onCall(opts, async (request) => {
   const { workspaceId, targetUid } = request.data || {};
-  const { ref, ws } = await requireMember(request, workspaceId, ['owner']);
+  const { ref, ws, role } = await requireMember(request, workspaceId, ADMIN_ROLES);
   if (!ID.test(targetUid) || targetUid === request.auth.uid) throw new HttpsError('invalid-argument', 'Cannot remove yourself');
   if (!ws.members?.[targetUid]) throw new HttpsError('not-found', 'Member not found');
+  if (role === 'lead_dev' && ws.members[targetUid] === 'owner') {
+    throw new HttpsError('permission-denied', 'Only a Business Owner can remove an Owner');
+  }
   const batch = db.batch();
   batch.update(ref, {
     [`members.${targetUid}`]: FieldValue.delete(),
@@ -245,7 +273,7 @@ export const removeMember = onCall(opts, async (request) => {
 
 export const retranslateUpdate = onCall({ ...opts, secrets: [GEMINI_API_KEY], timeoutSeconds: 60 }, async (request) => {
   const { workspaceId, updateId } = request.data || {};
-  await requireMember(request, workspaceId);
+  await requireMember(request, workspaceId, TECH_ROLES);
   if (typeof updateId !== 'string' || !ID.test(updateId)) throw new HttpsError('invalid-argument', 'Invalid update');
   const ref = db.doc(`workspaces/${workspaceId}/updates/${updateId}`);
   const snap = await ref.get();
@@ -276,7 +304,7 @@ function sanitizePreview(change) {
 
 export const translatePreview = onCall({ ...opts, secrets: [GEMINI_API_KEY], timeoutSeconds: 60 }, async (request) => {
   const { workspaceId, change } = request.data || {};
-  await requireMember(request, workspaceId);
+  await requireMember(request, workspaceId, TECH_ROLES);
   const clean = sanitizePreview(change);
   if (!clean.commits.length) throw new HttpsError('invalid-argument', 'Provide at least one commit message');
   return translate(clean);
@@ -286,7 +314,7 @@ export const translatePreview = onCall({ ...opts, secrets: [GEMINI_API_KEY], tim
 export const simulateEvent = onCall(opts, async (request) => {
   if (!ALLOW_SIMULATION.value()) throw new HttpsError('failed-precondition', 'Simulation is disabled. Set ALLOW_SIMULATION=true in functions/.env');
   const { workspaceId } = request.data || {};
-  const { ws } = await requireMember(request, workspaceId);
+  const { ws } = await requireMember(request, workspaceId, TECH_ROLES);
   const repo = ws.github?.selectedRepo;
   if (!repo) throw new HttpsError('failed-precondition', 'Connect a GitHub repository first');
   const { event, payload } = createSampleEvent(repo);

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Map as MapIcon, Plus, Calendar, ArrowUp, ArrowDown, Trash2, Link2, CheckCircle2 } from 'lucide-react';
 import { backend } from '@/lib/data';
 import { MILESTONE_STATUSES } from '@/lib/constants';
+import { localizedSummary } from '@shared/translator-core.js';
 import { useAuth } from '@/context/AuthContext';
 import { useWorkspace } from '@/context/WorkspaceContext';
 import { useLanguage } from '@/context/LanguageContext';
@@ -19,7 +20,7 @@ const STATUS_TONE = Object.fromEntries(MILESTONE_STATUSES.map((s) => [s.value, s
 export function RoadmapPage() {
   const { user } = useAuth();
   const { workspaceId, isOwner, isDeveloper } = useWorkspace();
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
   const toast = useToast();
   const { milestones, loading } = useMilestones();
   const { tickets } = useTickets();
@@ -123,7 +124,7 @@ export function RoadmapPage() {
           {isOwner ? t('roadmap.emptyOwner') : t('roadmap.emptyMember')}
         </EmptyState>
       ) : (
-        <div className="space-y-4">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           {milestones.map((m, idx) => {
             const st = STATUS_TONE[m.status] || MILESTONE_STATUSES[0];
             const linkedUpdates = updates.filter((u) => m.linkedUpdateIds?.includes(u.id));
@@ -209,7 +210,7 @@ export function RoadmapPage() {
                   <div className="mt-4 flex flex-wrap gap-1.5 border-t border-ink-100 pt-3">
                     {linkedUpdates.map((u) => (
                       <span key={u.id} className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-medium text-emerald-700">
-                        <CheckCircle2 className="h-3 w-3" /> {u.summary?.headline || 'Update'}
+                        <CheckCircle2 className="h-3 w-3" /> {localizedSummary(u.summary, u, lang)?.headline || 'Update'}
                       </span>
                     ))}
                     {linkedTickets.map((tItem) => (
@@ -289,7 +290,7 @@ export function RoadmapPage() {
                           linked ? 'bg-emerald-50 text-emerald-900 ring-emerald-200' : 'bg-white text-ink-700 ring-ink-200 hover:bg-ink-50',
                         )}
                       >
-                        <span className="truncate">{u.summary?.headline || u.repo}</span>
+                        <span className="truncate">{localizedSummary(u.summary, u, lang)?.headline || u.repo}</span>
                         {linked && <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />}
                       </button>
                     </li>

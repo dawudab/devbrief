@@ -14,7 +14,7 @@ const PERMISSIONS = [
   { icon: ShieldCheck, text: 'No write access — DevSync can never change your code' },
 ];
 
-function RepoPicker({ repos, selectedId, onSelect, busyId }) {
+function RepoPicker({ repos, selectedId, onSelect, busyId, disabled }) {
   if (!repos.length) {
     return (
       <p className="rounded-2xl bg-ink-50 p-4 text-center text-xs text-ink-500 ring-1 ring-inset ring-ink-200">
@@ -28,14 +28,16 @@ function RepoPicker({ repos, selectedId, onSelect, busyId }) {
         <li key={r.id}>
           <button
             onClick={() => onSelect(r.id)}
-            disabled={busyId != null}
+            disabled={disabled || busyId != null}
             className={cn(
               'flex w-full items-center gap-3 rounded-2xl p-3 text-start ring-1 ring-inset transition',
               r.id === selectedId ? 'bg-brand-50 ring-brand-300' : 'bg-white ring-ink-200 hover:bg-ink-50',
+              disabled && 'cursor-not-allowed opacity-70',
             )}
           >
             {r.private ? <Lock className="h-4 w-4 text-ink-400" /> : <Globe className="h-4 w-4 text-ink-400" />}
             <span className="min-w-0 flex-1 truncate font-mono text-sm text-ink-800">{r.fullName}</span>
+            <Badge tone={r.private ? 'ink' : 'sky'}>{r.private ? 'Private' : 'Public'}</Badge>
             {busyId === r.id ? <RefreshCw className="h-4 w-4 animate-spin text-brand-600" /> : r.id === selectedId && <CheckCircle2 className="h-5 w-5 text-brand-600" />}
           </button>
         </li>
@@ -45,7 +47,7 @@ function RepoPicker({ repos, selectedId, onSelect, busyId }) {
 }
 
 export function GitHubConnection() {
-  const { workspaceId, workspace, isDeveloper, isOwner } = useWorkspace();
+  const { workspaceId, workspace, isDeveloper, isLeadDev } = useWorkspace();
   const toast = useToast();
   const [connecting, setConnecting] = useState(false);
   const [syncing, setSyncing] = useState(false);
@@ -53,9 +55,11 @@ export function GitHubConnection() {
   const [changing, setChanging] = useState(false);
   const autoSyncedRef = useRef(null);
   const gh = workspace?.github;
-  const canManage = isDeveloper || isOwner;
 
-  // Auto-discover existing GitHub App installation if workspace has no github record yet
+  // Only Lead Dev can connect, select, switch, or disconnect the master repository.
+  const canManage = isLeadDev;
+
+  // Auto-discover existing GitHub App installation if workspace has no github record yet (Lead Dev only)
   useEffect(() => {
     if (!workspaceId || !canManage || backend.mode !== 'firebase') return;
     if (gh && gh.status !== 'removed') return;
@@ -64,7 +68,11 @@ export function GitHubConnection() {
     backend.syncGithubInstallation?.(workspaceId).catch(() => {});
   }, [workspaceId, gh, canManage]);
 
+  // Owner, Team Member, and Investor see zero GitHub controls.
+  if (!isDeveloper) return null;
+
   const connect = async () => {
+    if (!canManage) return;
     setConnecting(true);
     try {
       const { redirected } = await backend.startGithubInstall(workspaceId);
@@ -77,6 +85,7 @@ export function GitHubConnection() {
   };
 
   const syncInstallation = async () => {
+    if (!canManage) return;
     setSyncing(true);
     try {
       const res = await backend.syncGithubInstallation(workspaceId);
@@ -97,14 +106,26 @@ export function GitHubConnection() {
   };
 
   const select = async (repoId) => {
+    if (!canManage) return;
+    const currentRepo = gh?.selectedRepo;
+    const targetRepo = (gh?.repos || []).find((r) => String(r.id) === String(repoId));
+    const isSwitching = Boolean(currentRepo?.id) && String(currentRepo.id) !== String(repoId);
+    if (isSwitching) {
+      const confirmed = window.confirm(
+        `Switch master repository from "${currentRepo.fullName}" to "${targetRepo?.fullName || repoId}"?\n\nWarning: Switching the master repository will permanently clear all existing feed posts and webhook logs from the previous repository before importing the new repository.`,
+      );
+      if (!confirmed) return;
+    }
     setBusyRepo(repoId);
     try {
       const res = await backend.selectRepository(workspaceId, repoId);
       setChanging(false);
       toast.success(
-        res?.imported > 0
-          ? `Repository connected · imported ${res.imported} recent commits`
-          : 'Repository connected',
+        res?.wiped
+          ? `Switched master repository · cleared previous feed and imported ${res.imported || 0} recent commits`
+          : res?.imported > 0
+            ? `Repository connected · imported ${res.imported} recent commits`
+            : 'Repository connected',
       );
     } catch (e) {
       toast.error(e);
@@ -114,10 +135,15 @@ export function GitHubConnection() {
   };
 
   const disconnect = async () => {
-    if (!window.confirm('Disconnect GitHub? The feed will stop receiving new updates. Existing history is kept.')) return;
+    if (!canManage) return;
+    const repoName = gh?.selectedRepo?.fullName || 'this repository';
+    const confirmed = window.confirm(
+      `Disconnect "${repoName}" from this workspace?\n\nWarning: Disconnecting the master repository will permanently wipe all existing feed posts and webhook logs for this repository.`,
+    );
+    if (!confirmed) return;
     try {
       await backend.disconnectGithub(workspaceId);
-      toast.success('GitHub disconnected');
+      toast.success('Master repository disconnected and previous feed posts cleared');
     } catch (e) {
       toast.error(e);
     }
@@ -131,8 +157,12 @@ export function GitHubConnection() {
             <Github className="h-6 w-6" />
           </span>
           <div>
-            <h3 className="font-semibold text-ink-900">Connect your private repository</h3>
-            <p className="text-sm text-ink-500">Install the DevSync GitHub App and choose which repository to follow.</p>
+            <h3 className="font-semibold text-ink-900">Connect your master repository</h3>
+            <p className="text-sm text-ink-500">
+              {canManage
+                ? 'Install the DevSync GitHub App and lock 1 public or private repository to this workspace.'
+                : 'No master repository is connected yet. Only a Lead Developer can connect GitHub.'}
+            </p>
           </div>
         </div>
         <ul className="space-y-2 rounded-2xl bg-ink-50 p-3">
@@ -142,43 +172,68 @@ export function GitHubConnection() {
             </li>
           ))}
         </ul>
-        <div className="space-y-2">
-          <Button variant="dark" size="lg" icon={Github} loading={connecting} onClick={connect} disabled={!canManage} className="w-full">
-            Install GitHub App
-          </Button>
-          {backend.mode === 'firebase' && canManage && (
-            <Button variant="secondary" size="sm" icon={RefreshCw} loading={syncing} onClick={syncInstallation} className="w-full">
-              Already installed on GitHub? Sync installation
+        {canManage ? (
+          <div className="space-y-2">
+            <Button variant="dark" size="lg" icon={Github} loading={connecting} onClick={connect} className="w-full">
+              Install GitHub App
             </Button>
-          )}
-        </div>
-        {!canManage && <p className="text-center text-xs text-ink-500">Only a workspace developer can connect GitHub.</p>}
+            {backend.mode === 'firebase' && (
+              <Button variant="secondary" size="sm" icon={RefreshCw} loading={syncing} onClick={syncInstallation} className="w-full">
+                Already installed on GitHub? Sync installation
+              </Button>
+            )}
+          </div>
+        ) : (
+          <p className="rounded-xl bg-ink-50 px-3 py-2 text-center text-xs font-medium text-ink-500 ring-1 ring-inset ring-ink-200">
+            Read-only view · Only a Lead Developer can connect or modify the master repository.
+          </p>
+        )}
       </div>
     );
   }
 
-  if (gh.status === 'pending_selection' || changing || !gh.selectedRepo) {
+  if (gh.status === 'pending_selection' || (changing && canManage) || !gh.selectedRepo) {
     return (
       <div className="space-y-3">
         <div className="flex items-start justify-between gap-2">
           <div>
-            <h3 className="font-semibold text-ink-900">Choose a repository</h3>
+            <h3 className="font-semibold text-ink-900">Choose the master repository</h3>
             <p className="text-sm text-ink-500">
-              The app is installed on <span className="font-medium text-ink-700">{gh.account?.login}</span>. Pick the repository this workspace should follow.
+              The app is installed on <span className="font-medium text-ink-700">{gh.account?.login}</span>. Pick the single repository this workspace will follow (public or private).
             </p>
           </div>
-          {backend.mode === 'firebase' && (
+          {backend.mode === 'firebase' && canManage && (
             <Button variant="ghost" size="sm" icon={RefreshCw} loading={syncing} onClick={syncInstallation}>
               Refresh
             </Button>
           )}
         </div>
-        <RepoPicker repos={gh.repos || []} selectedId={gh.selectedRepo?.id} onSelect={select} busyId={busyRepo} />
-        {changing && (
-          <Button variant="ghost" className="w-full" onClick={() => setChanging(false)}>
-            Cancel
-          </Button>
+        {changing && gh.selectedRepo && (
+          <p className="rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-800 ring-1 ring-inset ring-amber-200">
+            Switching the master repository will clear all existing feed posts from <span className="font-mono font-semibold">{gh.selectedRepo.fullName}</span> before importing the newly selected repository.
+          </p>
         )}
+        <RepoPicker repos={gh.repos || []} selectedId={gh.selectedRepo?.id} onSelect={select} busyId={busyRepo} disabled={!canManage} />
+        {!canManage && (
+          <p className="text-center text-xs text-ink-500">Waiting for a Lead Developer to select the master repository.</p>
+        )}
+        <div className="flex flex-wrap gap-2">
+          {changing && (
+            <Button variant="ghost" size="sm" onClick={() => setChanging(false)}>
+              Cancel
+            </Button>
+          )}
+          {canManage && (
+            <Button variant="secondary" size="sm" icon={Github} loading={connecting} onClick={connect}>
+              Grant repo access on GitHub
+            </Button>
+          )}
+          {canManage && (
+            <Button variant="danger" size="sm" icon={Unplug} onClick={disconnect} className="ms-auto">
+              Disconnect
+            </Button>
+          )}
+        </div>
       </div>
     );
   }
@@ -191,27 +246,33 @@ export function GitHubConnection() {
         </span>
         <div className="min-w-0 flex-1">
           <p className="truncate font-mono text-sm font-semibold text-ink-900">{gh.selectedRepo.fullName}</p>
-          <p className="text-xs text-emerald-700">Locked to this business {gh.connectedAt ? `· ${formatDateTime(gh.connectedAt)}` : ''}</p>
+          <p className="text-xs text-emerald-700">
+            Master repository locked (1 repo = 1 workspace) {gh.connectedAt ? `· ${formatDateTime(gh.connectedAt)}` : ''}
+          </p>
         </div>
         <Badge tone={gh.status === 'suspended' ? 'amber' : 'emerald'} dot>
           {gh.status === 'suspended' ? 'Suspended' : 'Live'}
         </Badge>
       </div>
 
-      {isDeveloper && (
-        <dl className="grid grid-cols-2 gap-2 font-mono text-[11.5px]">
-          {[
-            ['installation_id', gh.installationId],
-            ['account', gh.account?.login],
-            ['default_branch', gh.selectedRepo.defaultBranch],
-            ['visibility', gh.selectedRepo.private ? 'private' : 'public'],
-          ].map(([k, v]) => (
-            <div key={k} className="rounded-xl bg-ink-50 px-3 py-2">
-              <dt className="text-ink-400">{k}</dt>
-              <dd className="truncate text-ink-800">{String(v ?? '—')}</dd>
-            </div>
-          ))}
-        </dl>
+      <dl className="grid grid-cols-2 gap-2 font-mono text-[11.5px]">
+        {[
+          ['master_repo_id', workspace?.masterRepoId ?? gh.selectedRepo.id],
+          ['account', gh.account?.login],
+          ['default_branch', gh.selectedRepo.defaultBranch],
+          ['visibility', gh.selectedRepo.private ? 'private' : 'public'],
+        ].map(([k, v]) => (
+          <div key={k} className="rounded-xl bg-ink-50 px-3 py-2">
+            <dt className="text-ink-400">{k}</dt>
+            <dd className="truncate text-ink-800">{String(v ?? '—')}</dd>
+          </div>
+        ))}
+      </dl>
+
+      {!canManage && (
+        <p className="rounded-xl bg-ink-50 px-3 py-2 text-xs text-ink-500 ring-1 ring-inset ring-ink-200">
+          Read-only status · Only a Lead Developer can switch or disconnect the master repository.
+        </p>
       )}
 
       <div className="flex flex-wrap gap-2">
@@ -220,9 +281,17 @@ export function GitHubConnection() {
             Sync commits
           </Button>
         )}
-        {gh.repos?.length > 1 && canManage && (
-          <Button variant="secondary" size="sm" icon={RefreshCw} onClick={() => setChanging(true)}>
-            Change repository
+        {canManage && (gh.repos?.length > 1 || backend.mode === 'firebase') && (
+          <Button
+            variant="secondary"
+            size="sm"
+            icon={RefreshCw}
+            onClick={() => {
+              setChanging(true);
+              if (backend.mode === 'firebase') syncInstallation();
+            }}
+          >
+            Switch master repo
           </Button>
         )}
         {gh.selectedRepo.htmlUrl && (

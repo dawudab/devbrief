@@ -3,8 +3,9 @@ import { onRequest } from 'firebase-functions/v2/https';
 import { FieldValue } from 'firebase-admin/firestore';
 import { db } from './admin.js';
 import { normalizeGithubEvent } from './shared/github-events.js';
+import { getMasterRepo, masterRepoFields, matchesMasterRepo } from './shared/master-repo.js';
 import { createGitHubApp, verifyWebhookSignature } from './github.js';
-import { filterAvailableRepos } from './repoLock.js';
+import { filterAvailableRepos, wipeWorkspaceFeed } from './repoLock.js';
 import { GITHUB_APP_ID, GITHUB_PRIVATE_KEY, GITHUB_WEBHOOK_SECRET } from './config.js';
 
 async function refreshRepos(workspaceId, installationId) {
@@ -13,13 +14,16 @@ async function refreshRepos(workspaceId, installationId) {
   const availableRepos = await filterAvailableRepos(allRepos, workspaceId);
   const wsRef = db.doc(`workspaces/${workspaceId}`);
   await db.runTransaction(async (tx) => {
-    const gh = (await tx.get(wsRef)).data()?.github;
+    const wsData = (await tx.get(wsRef)).data();
+    const gh = wsData?.github;
     if (!gh || String(gh.installationId) !== String(installationId)) return;
-    const selectedRepo = availableRepos.find((r) => String(r.id) === String(gh.selectedRepo?.id)) || null;
+    const prevMaster = getMasterRepo(wsData);
+    const selectedRepo = (prevMaster && availableRepos.find((r) => String(r.id) === String(prevMaster.id))) || null;
     tx.update(wsRef, {
       'github.repos': selectedRepo ? [selectedRepo] : availableRepos,
       'github.selectedRepo': selectedRepo,
       'github.status': selectedRepo ? gh.status : 'pending_selection',
+      ...masterRepoFields(selectedRepo),
     });
   });
 }
@@ -29,13 +33,15 @@ async function handleInstallationLifecycle(event, payload, workspaceId, installa
   if (event === 'installation') {
     if (payload.action === 'deleted') {
       const ws = (await wsRef.get()).data();
+      const prevMaster = getMasterRepo(ws);
       const batch = db.batch();
       batch.delete(db.doc(`installations/${installationId}`));
-      if (ws?.github?.selectedRepo?.id) {
-        batch.delete(db.doc(`repoLinks/${ws.github.selectedRepo.id}`));
+      if (prevMaster?.id) {
+        batch.delete(db.doc(`repoLinks/${prevMaster.id}`));
       }
-      batch.update(wsRef, { 'github.status': 'removed', 'github.selectedRepo': null });
+      batch.update(wsRef, { 'github.status': 'removed', 'github.selectedRepo': null, ...masterRepoFields(null) });
       await batch.commit();
+      await wipeWorkspaceFeed(workspaceId);
       return 'Installation removed on GitHub — workspace unlinked';
     }
     if (payload.action === 'suspend' || payload.action === 'unsuspend') {
@@ -97,8 +103,9 @@ export const githubWebhook = onRequest(
 
       // Route push / pull_request strictly to the single workspace that locked this repository
       const repoId = payload.repository?.id;
+      const repoFullName = payload.repository?.full_name || null;
       let workspaceId = null;
-      if (repoId) {
+      if (repoId != null) {
         const repoLink = await db.doc(`repoLinks/${repoId}`).get();
         if (repoLink.exists) workspaceId = repoLink.data()?.workspaceId || null;
       }
@@ -108,15 +115,15 @@ export const githubWebhook = onRequest(
       }
       if (!workspaceId) return res.status(202).json({ ignored: 'Repository is not linked to a workspace' });
 
-      const logs = db.collection(`workspaces/${workspaceId}/webhookLogs`);
-      const base = { event, action: payload.action || null, deliveryId, repo: payload.repository?.full_name || null, receivedAt: FieldValue.serverTimestamp() };
-
       const ws = (await db.doc(`workspaces/${workspaceId}`).get()).data();
-      const selected = ws?.github?.selectedRepo;
-      if (!selected || String(repoId) !== String(selected.id)) {
-        await logs.add({ ...base, status: 'ignored', message: 'Delivery is for a repository this workspace does not follow' });
-        return res.status(202).json({ ignored: 'Repository not selected' });
+      // Strict single master repo lock: BOTH repository.id and repository.full_name must match.
+      // Drop any event from any other repository on the same GitHub App installation without writing to Firestore.
+      if (!matchesMasterRepo(ws, repoId, repoFullName)) {
+        return res.status(202).json({ ignored: 'Repository does not match workspace master repo' });
       }
+
+      const logs = db.collection(`workspaces/${workspaceId}/webhookLogs`);
+      const base = { event, action: payload.action || null, deliveryId, repo: repoFullName, repoId, receivedAt: FieldValue.serverTimestamp() };
 
       const { change, skipReason } = normalizeGithubEvent(event, payload);
       if (!change) {
