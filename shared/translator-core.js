@@ -139,6 +139,23 @@ const JARGON = [
   [/\b(LCP|TTFB|FCP)\b/g, 'load time'],
   [/\bSSR\b/g, 'page loading'],
   [/\bCRUD\b/g, 'create and edit'],
+  [/\brefactor(ed|ing|s)?\b/gi, 'reorganized'],
+  [/\bschemas?\b/gi, 'data structure'],
+  [/\bwebhooks?\b/gi, 'automatic notifications'],
+  [/\bfirestore\b/gi, 'data storage'],
+  [/\bbackend\b/gi, 'behind-the-scenes system'],
+  [/\bfrontend\b/gi, 'screen'],
+  [/\b(eslint|lint(ing|ed)?)\b/gi, 'code quality checks'],
+  [/\bcache(d|s|ing)?\b/gi, 'saved copy'],
+  [/\bqueries\b/gi, 'lookups'],
+  [/\bquery\b/gi, 'lookup'],
+  [/\bcommits?\b/gi, 'update'],
+  [/\bbranch(es)?\b/gi, 'workspace copy'],
+  [/\bmerged?\b/gi, 'combined'],
+  [/\bPRs?\b/g, 'update review'],
+  [/\b(JSON|DOM|SDK|HTML|CSS|JSX|TSX)\b/g, 'internal format'],
+  [/\bhooks?\b/gi, 'automatic behavior'],
+  [/\bprops?\b/gi, 'options'],
   [/`([^`]+)`/g, '$1'],
   [/\s*\(#\d+\)\s*$/g, ''],
   [/\s*#\d+\b/g, ''],
@@ -361,14 +378,14 @@ function buildArabicSummary(change, { primary, impact, area, symptom, size, mean
   return {
     headline,
     bullets: [what, whySentenceAr(impact, areaAr, symptom), statusSentenceAr(change, size)],
-    detailedBreakdown: buildDetailedBreakdownAr(change, { areaAr, symptom, size }),
+    detailedBreakdown: buildDetailedBreakdownAr(change, { areaAr, impact, symptom, size }),
   };
 }
 
-function buildDetailedBreakdown(change, { area, symptom, size }) {
+function buildDetailedBreakdown(change, { area, impact, symptom, size }) {
   const meaningful = (change.commits || []).filter((c) => !parseCommitMessage(c.message).isMerge);
   const items = [];
-  for (const c of meaningful.slice(0, 8)) {
+  for (const c of meaningful) {
     const p = parseCommitMessage(c.message);
     const cImpact = impactOf(p);
     const cArea = detectArea(p.scope || p.subject) || area;
@@ -384,14 +401,15 @@ function buildDetailedBreakdown(change, { area, symptom, size }) {
   if (!items.length) {
     items.push(symptom ? `Resolved an issue in ${area} where ${symptom}.` : `Updated ${area} to improve reliability and customer experience.`);
   }
+  items.push(whySentence(impact, area, symptom));
   if (change.stats?.filesChanged) {
-    items.push(`Scope: ${change.stats.filesChanged} part${change.stats.filesChanged === 1 ? '' : 's'} of the product touched (${size} change).`);
+    items.push(`Scope: ${change.stats.filesChanged} part${change.stats.filesChanged === 1 ? '' : 's'} of the product updated (${size} change).`);
   }
   items.push(statusSentence(change, size));
   return items;
 }
 
-function buildDetailedBreakdownAr(change, { areaAr, symptom, size }) {
+function buildDetailedBreakdownAr(change, { areaAr, impact, symptom, size }) {
   const meaningful = (change.commits || []).filter((c) => !parseCommitMessage(c.message).isMerge);
   const items = [];
   const prefixAr = {
@@ -401,7 +419,7 @@ function buildDetailedBreakdownAr(change, { areaAr, symptom, size }) {
     security: 'تعزيز الأمان',
     maintenance: 'تحديث داخلي',
   };
-  for (const c of meaningful.slice(0, 8)) {
+  for (const c of meaningful) {
     const p = parseCommitMessage(c.message);
     const cImpact = impactOf(p);
     const cAreaEn = detectArea(p.scope || p.subject);
@@ -428,6 +446,7 @@ function buildDetailedBreakdownAr(change, { areaAr, symptom, size }) {
         : `تم تحديث ${areaAr} لتحسين الموثوقية وتجربة العملاء.`,
     );
   }
+  items.push(whySentenceAr(impact, areaAr, symptom));
   if (change.stats?.filesChanged) {
     const sizeAr = { small: 'حجم صغير', medium: 'حجم متوسط', large: 'حجم كبير' }[size] || 'حجم صغير';
     items.push(`نطاق التغيير: شمل ${change.stats.filesChanged} جزءاً من المنتج (${sizeAr}).`);
@@ -476,7 +495,7 @@ export function heuristicTranslate(change) {
   return {
     headline,
     bullets: [what, whySentence(impact, area, symptom), statusSentence(change, size)],
-    detailedBreakdown: buildDetailedBreakdown(change, { area, symptom, size }),
+    detailedBreakdown: buildDetailedBreakdown(change, { area, impact, symptom, size }),
     ar,
     impact,
     area,
@@ -491,10 +510,10 @@ export const TRANSLATION_SCHEMA = {
   properties: {
     headline: { type: 'STRING', description: 'One friendly English sentence (max 20 words) describing the change for a non-technical business owner.' },
     bullets: { type: 'ARRAY', items: { type: 'STRING' }, minItems: 3, maxItems: 3, description: 'Exactly three short plain-English bullets: what changed, why it matters to customers, and whether it is live / any action needed.' },
-    detailedBreakdown: { type: 'ARRAY', items: { type: 'STRING' }, minItems: 3, maxItems: 6, description: 'Detailed, informative, jargon-free English breakdown (3 to 6 points) explaining step-by-step everything that was done in this update, what changed for users/business, and any edge cases or rollout notes.' },
+    detailedBreakdown: { type: 'ARRAY', items: { type: 'STRING' }, minItems: 4, maxItems: 20, description: 'Extended, thorough, jargon-free English breakdown covering every single change made in this update in full detail (do not limit to 3 points — include as many points as needed to explain every change clearly for a non-technical owner).' },
     headlineAr: { type: 'STRING', description: 'Natural, non-technical Arabic translation of the headline (max 20 words) for an Arabic-speaking business owner.' },
     bulletsAr: { type: 'ARRAY', items: { type: 'STRING' }, minItems: 3, maxItems: 3, description: 'Exactly three short, natural, non-technical Arabic bullets matching the 3 points: what changed, why it matters to customers, and whether it is live / any action needed.' },
-    detailedBreakdownAr: { type: 'ARRAY', items: { type: 'STRING' }, minItems: 3, maxItems: 6, description: 'Detailed, informative, jargon-free Modern Standard Arabic breakdown (3 to 6 points) explaining step-by-step everything that was done in this update for an Arabic-speaking business owner.' },
+    detailedBreakdownAr: { type: 'ARRAY', items: { type: 'STRING' }, minItems: 4, maxItems: 20, description: 'Extended, thorough, jargon-free Modern Standard Arabic breakdown covering every single change made in this update in full detail (do not limit to 3 points — include as many points as needed to explain every change clearly for an Arabic-speaking business owner).' },
     impact: { type: 'STRING', enum: ['feature', 'fix', 'improvement', 'security', 'maintenance'] },
     area: { type: 'STRING', description: 'Short product area in plain language, e.g. "sign-in", "checkout".' },
     risk: { type: 'STRING', enum: ['low', 'medium', 'high'] },
@@ -518,7 +537,7 @@ Rules:
 - Use "we" (and "نحن" / plural first person in Arabic) to refer to the development team. Keep it warm, clear, and concise.
 - Provide BOTH English (headline, bullets, detailedBreakdown) AND natural Modern Standard Arabic (headlineAr, bulletsAr, detailedBreakdownAr) so Arabic-speaking business owners can read everything in Arabic.
 - Return exactly 3 short bullets in each language: (1) what changed, (2) why it matters to customers, (3) whether it is live yet and any action the owner should take.
-- Also return detailedBreakdown (3–6 informative plain-English points) and detailedBreakdownAr (3–6 informative plain-Arabic points) that go deeper into every specific change made, how each part of the product was affected, and what customers or staff will notice — still in simple, jargon-free language.
+- Also return detailedBreakdown (extended English points, 4–20 items) and detailedBreakdownAr (extended Arabic points, 4–20 items): do NOT limit this to 3 points! Break down ALL of the changes in full, clear, informative detail so a non-technical business owner understands everything that was done, why it was done, and what changed for customers or staff — with ZERO programming jargon or file/code names.
 - Event status: ${describeKind(change)}.
 
 Example:
@@ -559,11 +578,11 @@ export function coerceTranslation(raw, change) {
   return {
     headline: str(raw.headline, 200) || fallback.headline,
     bullets: bullets.slice(0, 3),
-    detailedBreakdown: detailed.length ? detailed.slice(0, 6) : fallback.detailedBreakdown,
+    detailedBreakdown: detailed.length ? detailed.slice(0, 20) : fallback.detailedBreakdown,
     ar: {
       headline: str(raw.headlineAr, 240) || fallback.ar.headline,
       bullets: bulletsAr.slice(0, 3),
-      detailedBreakdown: detailedAr.length ? detailedAr.slice(0, 6) : fallback.ar.detailedBreakdown,
+      detailedBreakdown: detailedAr.length ? detailedAr.slice(0, 20) : fallback.ar.detailedBreakdown,
     },
     impact: IMPACT_LABELS[raw.impact] ? raw.impact : fallback.impact,
     area: str(raw.area, 60) || fallback.area,
