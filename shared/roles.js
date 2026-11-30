@@ -19,9 +19,10 @@ export const countLeadDevs = (members = {}) => Object.values(members || {}).filt
 /** Role given to the creator of a new workspace. Developers become Lead Dev so they control the repo. */
 export const creatorRoleFor = (requested) => (requested === 'developer' || requested === 'lead_dev' ? 'lead_dev' : 'owner');
 
-/** Roles `actorRole` may put on an invite. */
+/** Roles `actorRole` may put on an invite. Only Lead Devs can invite Business Owners. */
 export function invitableRoles(actorRole) {
-  if (ADMIN_ROLES.includes(actorRole)) return ALL_ROLES;
+  if (actorRole === 'lead_dev') return ALL_ROLES;
+  if (actorRole === 'owner') return ['lead_dev', 'developer', 'team_member', 'investor'];
   if (actorRole === 'developer') return SELF_ASSIGNABLE_ROLES;
   return [];
 }

@@ -4,7 +4,7 @@ import crypto from 'node:crypto';
 import { verifyWebhookSignature, signState, verifyState, createAppJwt, toRepoMeta } from '../src/github.js';
 import { normalizeGithubEvent } from '../src/shared/github-events.js';
 import { getMasterRepo, isFromMasterRepo, masterRepoFields, matchesMasterRepo } from '../src/shared/master-repo.js';
-import { ALL_ROLES, MAX_LEAD_DEVS, countLeadDevs, creatorRoleFor, validateRoleAssignment, validateSelfRoleChange } from '../src/shared/roles.js';
+import { ALL_ROLES, MAX_LEAD_DEVS, countLeadDevs, creatorRoleFor, invitableRoles, validateRoleAssignment, validateSelfRoleChange } from '../src/shared/roles.js';
 import { createSampleEvent } from '../src/shared/sample-events.js';
 import { heuristicTranslate, coerceTranslation, localizedSummary } from '../src/shared/translator-core.js';
 
@@ -71,9 +71,12 @@ test('translator: spec example and model-output coercion', () => {
   assert.equal(coerced.source, 'gemini');
   assert.ok(/[\u0600-\u06FF]/.test(out.ar.headline));
   assert.equal(out.ar.bullets.length, 3);
+  assert.ok(out.detailedBreakdown.length >= 1);
+  assert.ok(out.ar.detailedBreakdown.length >= 1);
   const arView = localizedSummary(coerced, change, 'ar');
   assert.ok(/[\u0600-\u06FF]/.test(arView.headline));
   assert.equal(arView.bullets.length, 3);
+  assert.ok(arView.detailedBreakdown.length >= 1);
 });
 
 test('5-role RBAC: creator role, self-role escalation block, and max 3 lead_dev cap', () => {
@@ -97,6 +100,13 @@ test('5-role RBAC: creator role, self-role escalation block, and max 3 lead_dev 
   assert.equal(validateRoleAssignment({ members, actorUid: 'uLead1', targetUid: 'uDev', newRole: 'investor' }), null);
   assert.ok(validateRoleAssignment({ members, actorUid: 'uLead1', targetUid: 'uOwner', newRole: 'developer' }));
   assert.ok(validateRoleAssignment({ members, actorUid: 'uLead1', targetUid: 'uDev', newRole: 'owner' }));
+
+  // Invite permissions: only lead_dev can invite owner; normal developer can invite developer, team_member, investor
+  assert.deepEqual(invitableRoles('lead_dev'), ALL_ROLES);
+  assert.deepEqual(invitableRoles('owner'), ['lead_dev', 'developer', 'team_member', 'investor']);
+  assert.deepEqual(invitableRoles('developer'), ['developer', 'team_member', 'investor']);
+  assert.deepEqual(invitableRoles('team_member'), []);
+  assert.deepEqual(invitableRoles('investor'), []);
 });
 
 test('strict single master repo lock & private repository metadata', () => {

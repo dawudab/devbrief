@@ -361,7 +361,79 @@ function buildArabicSummary(change, { primary, impact, area, symptom, size, mean
   return {
     headline,
     bullets: [what, whySentenceAr(impact, areaAr, symptom), statusSentenceAr(change, size)],
+    detailedBreakdown: buildDetailedBreakdownAr(change, { areaAr, symptom, size }),
   };
+}
+
+function buildDetailedBreakdown(change, { area, symptom, size }) {
+  const meaningful = (change.commits || []).filter((c) => !parseCommitMessage(c.message).isMerge);
+  const items = [];
+  for (const c of meaningful.slice(0, 8)) {
+    const p = parseCommitMessage(c.message);
+    const cImpact = impactOf(p);
+    const cArea = detectArea(p.scope || p.subject) || area;
+    const cleaned = cleanSubject(p.subject);
+    const prefix = { feature: 'Added', fix: 'Fixed', improvement: 'Improved', security: 'Secured', maintenance: 'Updated' }[cImpact] || 'Updated';
+    const bodyNote = firstSentence(p.body);
+    items.push(
+      bodyNote
+        ? `${prefix} (${cArea}): ${cleaned}. ${bodyNote}`
+        : `${prefix} (${cArea}): ${cleaned}.`,
+    );
+  }
+  if (!items.length) {
+    items.push(symptom ? `Resolved an issue in ${area} where ${symptom}.` : `Updated ${area} to improve reliability and customer experience.`);
+  }
+  if (change.stats?.filesChanged) {
+    items.push(`Scope: ${change.stats.filesChanged} part${change.stats.filesChanged === 1 ? '' : 's'} of the product touched (${size} change).`);
+  }
+  items.push(statusSentence(change, size));
+  return items;
+}
+
+function buildDetailedBreakdownAr(change, { areaAr, symptom, size }) {
+  const meaningful = (change.commits || []).filter((c) => !parseCommitMessage(c.message).isMerge);
+  const items = [];
+  const prefixAr = {
+    feature: 'إضافة جديدة',
+    fix: 'إصلاح مشكلة',
+    improvement: 'تحسين',
+    security: 'تعزيز الأمان',
+    maintenance: 'تحديث داخلي',
+  };
+  for (const c of meaningful.slice(0, 8)) {
+    const p = parseCommitMessage(c.message);
+    const cImpact = impactOf(p);
+    const cAreaEn = detectArea(p.scope || p.subject);
+    const cAreaAr = AREA_AR[cAreaEn] || areaAr;
+    const cSymptom = cImpact === 'fix' ? findSymptom(cAreaEn, `${p.scope} ${p.subject} ${p.body}`) : null;
+    if (cSymptom && SYMPTOMS_AR[cSymptom]) {
+      items.push(`${prefixAr[cImpact]} (${cAreaAr}): ${SYMPTOMS_AR[cSymptom]}.`);
+    } else if (cImpact === 'feature') {
+      items.push(`${prefixAr[cImpact]} (${cAreaAr}): تمت إضافة وظيفة جديدة لتوسيع تجربة المستخدم في ${cAreaAr}.`);
+    } else if (cImpact === 'fix') {
+      items.push(`${prefixAr[cImpact]} (${cAreaAr}): تم حل مشكلة كانت تؤثر على عمل ${cAreaAr}.`);
+    } else if (cImpact === 'improvement') {
+      items.push(`${prefixAr[cImpact]} (${cAreaAr}): تم تحسين الأداء وسهولة الاستخدام في ${cAreaAr}.`);
+    } else if (cImpact === 'security') {
+      items.push(`${prefixAr[cImpact]} (${cAreaAr}): تم تقوية إجراءات الحماية والأمان في ${cAreaAr}.`);
+    } else {
+      items.push(`${prefixAr[cImpact]} (${cAreaAr}): تم تنظيم وتحديث البنية الداخلية لقسم ${cAreaAr}.`);
+    }
+  }
+  if (!items.length) {
+    items.push(
+      symptom && SYMPTOMS_AR[symptom]
+        ? `تم حل مشكلة في ${areaAr}: ${SYMPTOMS_AR[symptom]}.`
+        : `تم تحديث ${areaAr} لتحسين الموثوقية وتجربة العملاء.`,
+    );
+  }
+  if (change.stats?.filesChanged) {
+    const sizeAr = { small: 'حجم صغير', medium: 'حجم متوسط', large: 'حجم كبير' }[size] || 'حجم صغير';
+    items.push(`نطاق التغيير: شمل ${change.stats.filesChanged} جزءاً من المنتج (${sizeAr}).`);
+  }
+  items.push(statusSentenceAr(change, size));
+  return items;
 }
 
 /** Deterministic, offline translation. Always returns English + Arabic (3 bullets each). */
@@ -404,6 +476,7 @@ export function heuristicTranslate(change) {
   return {
     headline,
     bullets: [what, whySentence(impact, area, symptom), statusSentence(change, size)],
+    detailedBreakdown: buildDetailedBreakdown(change, { area, symptom, size }),
     ar,
     impact,
     area,
@@ -418,13 +491,15 @@ export const TRANSLATION_SCHEMA = {
   properties: {
     headline: { type: 'STRING', description: 'One friendly English sentence (max 20 words) describing the change for a non-technical business owner.' },
     bullets: { type: 'ARRAY', items: { type: 'STRING' }, minItems: 3, maxItems: 3, description: 'Exactly three short plain-English bullets: what changed, why it matters to customers, and whether it is live / any action needed.' },
+    detailedBreakdown: { type: 'ARRAY', items: { type: 'STRING' }, minItems: 3, maxItems: 6, description: 'Detailed, informative, jargon-free English breakdown (3 to 6 points) explaining step-by-step everything that was done in this update, what changed for users/business, and any edge cases or rollout notes.' },
     headlineAr: { type: 'STRING', description: 'Natural, non-technical Arabic translation of the headline (max 20 words) for an Arabic-speaking business owner.' },
     bulletsAr: { type: 'ARRAY', items: { type: 'STRING' }, minItems: 3, maxItems: 3, description: 'Exactly three short, natural, non-technical Arabic bullets matching the 3 points: what changed, why it matters to customers, and whether it is live / any action needed.' },
+    detailedBreakdownAr: { type: 'ARRAY', items: { type: 'STRING' }, minItems: 3, maxItems: 6, description: 'Detailed, informative, jargon-free Modern Standard Arabic breakdown (3 to 6 points) explaining step-by-step everything that was done in this update for an Arabic-speaking business owner.' },
     impact: { type: 'STRING', enum: ['feature', 'fix', 'improvement', 'security', 'maintenance'] },
     area: { type: 'STRING', description: 'Short product area in plain language, e.g. "sign-in", "checkout".' },
     risk: { type: 'STRING', enum: ['low', 'medium', 'high'] },
   },
-  required: ['headline', 'bullets', 'headlineAr', 'bulletsAr', 'impact', 'area', 'risk'],
+  required: ['headline', 'bullets', 'detailedBreakdown', 'headlineAr', 'bulletsAr', 'detailedBreakdownAr', 'impact', 'area', 'risk'],
 };
 
 export function buildTranslationPrompt(change, { maxDiffChars = 12000 } = {}) {
@@ -441,8 +516,9 @@ Rules:
 - Focus on the effect on the business and its customers.
 - Be honest and specific; do not invent features that are not supported by the input.
 - Use "we" (and "نحن" / plural first person in Arabic) to refer to the development team. Keep it warm, clear, and concise.
-- Provide BOTH English (headline, bullets) AND natural Modern Standard Arabic (headlineAr, bulletsAr) so Arabic-speaking business owners can read everything in Arabic.
-- Return exactly 3 bullets in each language: (1) what changed, (2) why it matters to customers, (3) whether it is live yet and any action the owner should take.
+- Provide BOTH English (headline, bullets, detailedBreakdown) AND natural Modern Standard Arabic (headlineAr, bulletsAr, detailedBreakdownAr) so Arabic-speaking business owners can read everything in Arabic.
+- Return exactly 3 short bullets in each language: (1) what changed, (2) why it matters to customers, (3) whether it is live yet and any action the owner should take.
+- Also return detailedBreakdown (3–6 informative plain-English points) and detailedBreakdownAr (3–6 informative plain-Arabic points) that go deeper into every specific change made, how each part of the product was affected, and what customers or staff will notice — still in simple, jargon-free language.
 - Event status: ${describeKind(change)}.
 
 Example:
@@ -478,12 +554,16 @@ export function coerceTranslation(raw, change) {
   while (bullets.length < 3) bullets.push(fallback.bullets[bullets.length]);
   const bulletsAr = Array.isArray(raw.bulletsAr) ? raw.bulletsAr.map((b) => str(b, 320)).filter(Boolean) : [];
   while (bulletsAr.length < 3) bulletsAr.push(fallback.ar.bullets[bulletsAr.length]);
+  const detailed = Array.isArray(raw.detailedBreakdown) ? raw.detailedBreakdown.map((b) => str(b, 400)).filter(Boolean) : [];
+  const detailedAr = Array.isArray(raw.detailedBreakdownAr) ? raw.detailedBreakdownAr.map((b) => str(b, 450)).filter(Boolean) : [];
   return {
     headline: str(raw.headline, 200) || fallback.headline,
     bullets: bullets.slice(0, 3),
+    detailedBreakdown: detailed.length ? detailed.slice(0, 6) : fallback.detailedBreakdown,
     ar: {
       headline: str(raw.headlineAr, 240) || fallback.ar.headline,
       bullets: bulletsAr.slice(0, 3),
+      detailedBreakdown: detailedAr.length ? detailedAr.slice(0, 6) : fallback.ar.detailedBreakdown,
     },
     impact: IMPACT_LABELS[raw.impact] ? raw.impact : fallback.impact,
     area: str(raw.area, 60) || fallback.area,
@@ -493,16 +573,37 @@ export function coerceTranslation(raw, change) {
   };
 }
 
-/** Returns `{ headline, bullets, ... }` in the requested UI language (`'ar'` or `'en'`). */
+/** Returns `{ headline, bullets, detailedBreakdown, ... }` in the requested UI language (`'ar'` or `'en'`). */
 export function localizedSummary(summary, changeOrUpdate, lang = 'en') {
   if (!summary) return null;
-  if (lang !== 'ar') return summary;
-  if (summary.ar?.headline && Array.isArray(summary.ar?.bullets) && summary.ar.bullets.length) {
-    return { ...summary, headline: summary.ar.headline, bullets: summary.ar.bullets };
+  const fallback = changeOrUpdate ? heuristicTranslate(changeOrUpdate) : null;
+  if (lang === 'ar') {
+    if (summary.ar?.headline && Array.isArray(summary.ar?.bullets) && summary.ar.bullets.length) {
+      return {
+        ...summary,
+        headline: summary.ar.headline,
+        bullets: summary.ar.bullets,
+        detailedBreakdown:
+          Array.isArray(summary.ar.detailedBreakdown) && summary.ar.detailedBreakdown.length
+            ? summary.ar.detailedBreakdown
+            : fallback?.ar?.detailedBreakdown || summary.ar.bullets,
+      };
+    }
+    if (fallback) {
+      return {
+        ...summary,
+        headline: fallback.ar.headline,
+        bullets: fallback.ar.bullets,
+        detailedBreakdown: fallback.ar.detailedBreakdown,
+      };
+    }
+    return summary;
   }
-  if (changeOrUpdate) {
-    const ar = heuristicTranslate(changeOrUpdate).ar;
-    return { ...summary, headline: ar.headline, bullets: ar.bullets };
-  }
-  return summary;
+  return {
+    ...summary,
+    detailedBreakdown:
+      Array.isArray(summary.detailedBreakdown) && summary.detailedBreakdown.length
+        ? summary.detailedBreakdown
+        : fallback?.detailedBreakdown || summary.bullets || [],
+  };
 }

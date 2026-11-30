@@ -1,5 +1,5 @@
 import { memo, useState } from 'react';
-import { MessageCircle, CheckCircle2, RotateCcw, Trash2 } from 'lucide-react';
+import { MessageCircle, CheckCircle2, RotateCcw, Trash2, ChevronRight } from 'lucide-react';
 import { backend } from '@/lib/data';
 import { useWorkspace } from '@/context/WorkspaceContext';
 import { useLanguage } from '@/context/LanguageContext';
@@ -15,12 +15,14 @@ import { AISummary, AISourceTag } from './AISummary';
 import { TechnicalDetails } from './TechnicalDetails';
 import { ReactionBar } from './ReactionBar';
 import { CommentThread } from './CommentThread';
+import { UpdateDetailSheet } from './UpdateDetailSheet';
 
 export const FeedCard = memo(function FeedCard({ update, highlighted = false, style }) {
   const { workspaceId, workspace, isDeveloper, isLeadDev, isOwner, author } = useWorkspace();
   const { t, lang } = useLanguage();
   const toast = useToast();
   const [showComments, setShowComments] = useState(false);
+  const [showDetail, setShowDetail] = useState(false);
   const [tweaking, setTweaking] = useState(false);
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
@@ -99,6 +101,17 @@ export const FeedCard = memo(function FeedCard({ update, highlighted = false, st
       </header>
 
       {isDeveloper ? <TechnicalDetails update={update} /> : <AISummary summary={update.summary} update={update} />}
+
+      <div className="mt-3">
+        <button
+          type="button"
+          onClick={() => setShowDetail(true)}
+          className="inline-flex items-center gap-1 rounded-full bg-ink-50 px-3 py-1.5 text-xs font-semibold text-brand-700 ring-1 ring-inset ring-ink-200 transition hover:bg-brand-50 hover:ring-brand-200"
+        >
+          <span>{t('feed.viewBreakdown')}</span>
+          <ChevronRight className="h-3.5 w-3.5 rtl:rotate-180" />
+        </button>
+      </div>
 
       {update.approvalStatus === 'changes_requested' && update.approvalNote && (
         <div className="mt-3 rounded-2xl bg-rose-50 px-3.5 py-2.5 text-xs text-rose-800 ring-1 ring-inset ring-rose-200">
@@ -192,6 +205,8 @@ export const FeedCard = memo(function FeedCard({ update, highlighted = false, st
           <CommentThread update={update} />
         </div>
       )}
+
+      <UpdateDetailSheet update={update} open={showDetail} onClose={() => setShowDetail(false)} />
     </article>
   );
 });

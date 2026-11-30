@@ -93,7 +93,9 @@ service cloud.firestore {
         && request.resource.data.createdBy == request.auth.uid
         && request.resource.data.usedBy == null
         && request.resource.data.createdAt == request.time
-        && roleIn(request.resource.data.workspaceId) in ['owner', 'lead_dev', 'developer'];
+        && roleIn(request.resource.data.workspaceId) in ['owner', 'lead_dev', 'developer']
+        && (request.resource.data.role != 'owner' || roleIn(request.resource.data.workspaceId) == 'lead_dev')
+        && (request.resource.data.role != 'lead_dev' || roleIn(request.resource.data.workspaceId) in adminRoles());
       allow delete: if isMember(resource.data.workspaceId)
         && (roleIn(resource.data.workspaceId) in adminRoles() || resource.data.createdBy == request.auth.uid);
       allow update: if false;

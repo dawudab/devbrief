@@ -14,6 +14,7 @@ import { useWorkspacePresence, PresenceBadge } from '@/hooks/usePresence';
 import { PageHeader } from '@/components/layout/AppShell';
 import { GitHubConnection } from '@/components/settings/GitHubConnection';
 import { DeleteProjectSheet, DeletionRequestBanner } from '@/components/settings/DeleteProjectSheet';
+import { MemberProfileSheet } from '@/components/settings/MemberProfileSheet';
 import { Avatar } from '@/components/ui/Avatar';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -54,6 +55,7 @@ export function SettingsPage() {
   const [inviteRole, setInviteRole] = useState('developer');
   const [savingKey, setSavingKey] = useState(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [selectedMemberUid, setSelectedMemberUid] = useState(null);
 
   const myProfile = workspace?.profiles?.[user?.uid] || {};
   const [profile, setProfile] = useState({
@@ -497,21 +499,27 @@ export function SettingsPage() {
             const canEditThisMember = isAdmin && !isSelf && (isOwner || memberRole !== 'owner');
 
             return (
-              <li key={uid} className="rounded-2xl bg-ink-50/60 p-3 ring-1 ring-inset ring-ink-100">
+              <li key={uid} className="rounded-2xl bg-ink-50/60 p-3 ring-1 ring-inset ring-ink-100 transition hover:ring-brand-200">
                 <div className="flex flex-wrap items-center gap-3">
-                  <Avatar name={memberProfile.name || 'Member'} size="md" />
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <p className="truncate text-sm font-semibold text-ink-900">
-                        {memberProfile.name || 'Member'} {isSelf && <span className="font-normal text-ink-400">{t('settings.you')}</span>}
-                      </p>
-                      <PresenceBadge presence={memberPresence} />
+                  <button
+                    type="button"
+                    onClick={() => setSelectedMemberUid(uid)}
+                    className="flex min-w-0 flex-1 items-center gap-3 text-start focus:outline-none"
+                  >
+                    <Avatar name={memberProfile.name || 'Member'} size="md" />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="truncate text-sm font-semibold text-ink-900 hover:text-brand-700">
+                          {memberProfile.name || 'Member'} {isSelf && <span className="font-normal text-ink-400">{t('settings.you')}</span>}
+                        </p>
+                        <PresenceBadge presence={memberPresence} />
+                      </div>
+                      <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
+                        <Badge tone={meta.tone}>{t(`role.${memberRole}`)}</Badge>
+                        {memberProfile.title && <span className="truncate text-xs text-ink-500">· {memberProfile.title}</span>}
+                      </div>
                     </div>
-                    <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
-                      <Badge tone={meta.tone}>{t(`role.${memberRole}`)}</Badge>
-                      {memberProfile.title && <span className="truncate text-xs text-ink-500">· {memberProfile.title}</span>}
-                    </div>
-                  </div>
+                  </button>
                   {canEditThisMember && (
                     <div className="flex items-center gap-1.5">
                       <select
@@ -579,6 +587,25 @@ export function SettingsPage() {
         <p className="mt-4 flex items-center gap-1.5 text-xs text-ink-400">
           <Users className="h-3.5 w-3.5" /> {t('settings.yourLockedRole')} <span className="font-semibold text-ink-600">{t(`role.${role}`)}</span>
         </p>
+
+        <MemberProfileSheet
+          open={Boolean(selectedMemberUid)}
+          onClose={() => setSelectedMemberUid(null)}
+          member={
+            selectedMemberUid && workspace?.members?.[selectedMemberUid]
+              ? {
+                  uid: selectedMemberUid,
+                  role: workspace.members[selectedMemberUid],
+                  name: workspace.profiles?.[selectedMemberUid]?.name || 'Member',
+                  title: workspace.profiles?.[selectedMemberUid]?.title || '',
+                  whatsapp: workspace.profiles?.[selectedMemberUid]?.whatsapp || '',
+                  email: workspace.profiles?.[selectedMemberUid]?.email || '',
+                  presence: presenceByUid[selectedMemberUid] || null,
+                  isSelf: selectedMemberUid === user?.uid,
+                }
+              : null
+          }
+        />
       </Section>
 
       {(isOwner || isDeveloper) && (

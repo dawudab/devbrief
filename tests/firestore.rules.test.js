@@ -223,16 +223,20 @@ describe('workspace documents, 5-role RBAC & invites', () => {
     );
   });
 
-  test('invites enforce role creation permissions across 5 roles', async () => {
+  test('invites enforce role creation permissions across 5 roles (only lead_dev can invite owner)', async () => {
     const base = { code: 'AB12CD', workspaceId: 'A', workspaceName: 'Workspace', role: 'team_member', createdBy: OWNER_A, usedBy: null, createdAt: serverTimestamp() };
     await assertSucceeds(setDoc(doc(as(OWNER_A), 'invites/AB12CD'), base));
+    await assertFails(setDoc(doc(as(OWNER_A), 'invites/OW9999'), { ...base, code: 'OW9999', role: 'owner', createdBy: OWNER_A }));
     await assertSucceeds(setDoc(doc(as(LEAD_A), 'invites/LD1234'), { ...base, code: 'LD1234', role: 'lead_dev', createdBy: LEAD_A }));
     await assertSucceeds(setDoc(doc(as(LEAD_A), 'invites/IN1234'), { ...base, code: 'IN1234', role: 'investor', createdBy: LEAD_A }));
+    await assertSucceeds(setDoc(doc(as(LEAD_A), 'invites/OW1234'), { ...base, code: 'OW1234', role: 'owner', createdBy: LEAD_A }));
     await assertFails(setDoc(doc(as(TEAM_A), 'invites/TM1234'), { ...base, code: 'TM1234', createdBy: TEAM_A }));
     await assertFails(setDoc(doc(as(INVESTOR_A), 'invites/IV1234'), { ...base, code: 'IV1234', createdBy: INVESTOR_A }));
     await assertSucceeds(setDoc(doc(as(DEV_A), 'invites/DV1234'), { ...base, code: 'DV1234', role: 'developer', createdBy: DEV_A }));
     await assertSucceeds(setDoc(doc(as(DEV_A), 'invites/TM5678'), { ...base, code: 'TM5678', role: 'team_member', createdBy: DEV_A }));
-    await assertSucceeds(setDoc(doc(as(DEV_A), 'invites/OW1234'), { ...base, code: 'OW1234', role: 'owner', createdBy: DEV_A }));
+    await assertSucceeds(setDoc(doc(as(DEV_A), 'invites/IN5678'), { ...base, code: 'IN5678', role: 'investor', createdBy: DEV_A }));
+    await assertFails(setDoc(doc(as(DEV_A), 'invites/OW5678'), { ...base, code: 'OW5678', role: 'owner', createdBy: DEV_A }));
+    await assertFails(setDoc(doc(as(DEV_A), 'invites/LD5678'), { ...base, code: 'LD5678', role: 'lead_dev', createdBy: DEV_A }));
   });
 
   test('project deletion is owner-gated once an owner exists', async () => {
