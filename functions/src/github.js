@@ -8,7 +8,7 @@
 import crypto from 'node:crypto';
 
 const API = 'https://api.github.com';
-const HEADERS = { 'X-GitHub-Api-Version': '2022-11-28', 'User-Agent': 'DevSync-GitHub-App' };
+const HEADERS = { 'X-GitHub-Api-Version': '2022-11-28', 'User-Agent': 'DevBrief-GitHub-App' };
 
 export function verifyWebhookSignature(rawBody, signatureHeader, secret) {
   if (!rawBody || !secret || typeof signatureHeader !== 'string' || !signatureHeader.startsWith('sha256=')) return false;

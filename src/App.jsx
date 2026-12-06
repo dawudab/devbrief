@@ -5,6 +5,7 @@ import { AuthProvider, useAuth } from '@/context/AuthContext';
 import { WorkspaceProvider, useWorkspace } from '@/context/WorkspaceContext';
 import { ToastProvider } from '@/context/ToastContext';
 import { LanguageProvider, useLanguage } from '@/context/LanguageContext';
+import { ThemeProvider } from '@/context/ThemeContext';
 import { AppShell } from '@/components/layout/AppShell';
 import { Button } from '@/components/ui/Button';
 import { FullScreenLoader } from '@/components/ui/Feedback';
@@ -31,29 +32,29 @@ function SuspendedAccountScreen() {
   const { t, lang, setLang } = useLanguage();
 
   return (
-    <div className="flex min-h-dvh flex-col items-center justify-center bg-ink-50 px-5 py-12">
-      <div className="w-full max-w-md rounded-3xl bg-white p-7 text-center shadow-elevated ring-1 ring-ink-200/80">
+    <div className="flex min-h-dvh flex-col items-center justify-center bg-ink-50 px-5 py-12 dark:bg-slate-950">
+      <div className="w-full max-w-md rounded-3xl bg-white p-7 text-center shadow-elevated ring-1 ring-ink-200/80 dark:bg-slate-900 dark:ring-slate-800">
         <div className="flex justify-end">
           <button
             type="button"
             onClick={() => setLang(lang === 'ar' ? 'en' : 'ar')}
-            className="inline-flex h-8 items-center gap-1 rounded-full bg-ink-100 px-2.5 text-xs font-semibold text-ink-700 hover:bg-ink-200"
+            className="inline-flex h-8 items-center gap-1 rounded-full bg-ink-100 px-2.5 text-xs font-semibold text-ink-700 hover:bg-ink-200 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
           >
-            <Languages className="h-3.5 w-3.5 text-ink-500" />
+            <Languages className="h-3.5 w-3.5 text-ink-500 dark:text-slate-400" />
             <span>{lang === 'ar' ? 'EN' : 'عربي'}</span>
           </button>
         </div>
 
-        <span className="mx-auto mt-2 flex h-14 w-14 items-center justify-center rounded-2xl bg-rose-50 text-rose-600 ring-1 ring-rose-200">
+        <span className="mx-auto mt-2 flex h-14 w-14 items-center justify-center rounded-2xl bg-rose-50 text-rose-600 ring-1 ring-rose-200 dark:bg-rose-950/60 dark:text-rose-400 dark:ring-rose-800/60">
           <Ban className="h-7 w-7" />
         </span>
 
-        <h1 className="mt-4 font-display text-2xl font-bold text-ink-950">{t('suspended.title')}</h1>
-        <p className="mt-2 text-sm leading-relaxed text-ink-600">{t('suspended.desc')}</p>
-        <p className="mt-2 text-xs text-ink-400">{t('suspended.hint')}</p>
+        <h1 className="mt-4 font-display text-2xl font-bold text-ink-950 dark:text-slate-100">{t('suspended.title')}</h1>
+        <p className="mt-2 text-sm leading-relaxed text-ink-600 dark:text-slate-300">{t('suspended.desc')}</p>
+        <p className="mt-2 text-xs text-ink-400 dark:text-slate-400">{t('suspended.hint')}</p>
 
         {user?.email && (
-          <p className="mt-4 rounded-xl bg-ink-50 px-3 py-2 font-mono text-xs text-ink-600 ring-1 ring-inset ring-ink-200">
+          <p className="mt-4 rounded-xl bg-ink-50 px-3 py-2 font-mono text-xs text-ink-600 ring-1 ring-inset ring-ink-200 dark:bg-slate-800/80 dark:text-slate-300 dark:ring-slate-700">
             {user.email}
           </p>
         )}
@@ -78,12 +79,13 @@ function AppRoutes() {
   const location = useLocation();
   const params = new URLSearchParams(location.search);
   const inviteParam = params.get('invite') || params.get('code');
+  const isGithubCallback = Boolean(params.get('installation_id') || params.get('github'));
 
   if (authLoading) return <FullScreenLoader />;
 
   // 1. Unauthenticated visitors: Public Landing Page at /, Sign-In at /signin, Full Sandbox at /demo
   if (!user) {
-    if (inviteParam && location.pathname !== '/signin') {
+    if (inviteParam && !isGithubCallback && location.pathname !== '/signin') {
       return <Navigate to={`/signin?invite=${encodeURIComponent(inviteParam)}`} replace />;
     }
     return (
@@ -118,7 +120,10 @@ function AppRoutes() {
   }
   if (workspaces === null) return <FullScreenLoader label="Loading your workspaces…" />;
   if (workspaces.length === 0) return <OnboardingPage />;
-  if ((inviteParam && location.pathname !== '/onboarding') || location.pathname === '/join') {
+  if (isGithubCallback && location.pathname !== '/settings') {
+    return <Navigate to={`/settings${location.search}`} replace />;
+  }
+  if (!isGithubCallback && ((inviteParam && location.pathname !== '/onboarding') || location.pathname === '/join')) {
     const target = inviteParam ? `/onboarding?invite=${encodeURIComponent(inviteParam)}` : '/onboarding';
     return <Navigate to={target} replace />;
   }
@@ -143,15 +148,17 @@ function AppRoutes() {
 export default function App() {
   return (
     <BrowserRouter>
-      <LanguageProvider>
-        <ToastProvider>
-          <AuthProvider>
-            <WorkspaceProvider>
-              <AppRoutes />
-            </WorkspaceProvider>
-          </AuthProvider>
-        </ToastProvider>
-      </LanguageProvider>
+      <ThemeProvider>
+        <LanguageProvider>
+          <ToastProvider>
+            <AuthProvider>
+              <WorkspaceProvider>
+                <AppRoutes />
+              </WorkspaceProvider>
+            </AuthProvider>
+          </ToastProvider>
+        </LanguageProvider>
+      </ThemeProvider>
     </BrowserRouter>
   );
 }

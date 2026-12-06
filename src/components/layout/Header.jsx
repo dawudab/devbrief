@@ -8,6 +8,7 @@ import { useTickets } from '@/hooks/useWorkspaceData';
 import { useWorkspacePresence, PresenceBadge } from '@/hooks/usePresence';
 import { roleMeta } from '@/lib/constants';
 import { Badge } from '@/components/ui/Badge';
+import { ThemeToggle } from '@/components/ui/ThemeToggle';
 import { WorkspaceSwitcher } from './WorkspaceSwitcher';
 import { cn } from '@/lib/utils';
 
@@ -41,7 +42,7 @@ export function Header() {
   };
 
   return (
-    <header className="sticky top-0 z-30 border-b border-ink-200/70 bg-white/90 pt-[env(safe-area-inset-top)] backdrop-blur-lg">
+    <header className="sticky top-0 z-30 border-b border-ink-200/70 bg-white/90 pt-[env(safe-area-inset-top)] backdrop-blur-lg dark:border-slate-800 dark:bg-slate-900/90">
       {isSandbox ? (
         <div className="bg-gradient-to-r from-brand-700 via-brand-600 to-ink-900 px-3 py-2 text-white">
           <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-2 text-xs">
@@ -90,7 +91,9 @@ export function Header() {
               className={({ isActive }) =>
                 cn(
                   'relative inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl px-3 py-2 text-sm font-medium transition-colors',
-                  isActive ? 'bg-brand-50 text-brand-700' : 'text-ink-600 hover:bg-ink-100/70 hover:text-ink-900',
+                  isActive
+                    ? 'bg-brand-50 text-brand-700 dark:bg-brand-950/60 dark:text-brand-300'
+                    : 'text-ink-600 hover:bg-ink-100/70 hover:text-ink-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100',
                 )
               }
             >
@@ -106,14 +109,15 @@ export function Header() {
         </nav>
 
         <div className="flex shrink-0 items-center gap-2">
+          <ThemeToggle />
           <button
             type="button"
             onClick={() => setLang(lang === 'ar' ? 'en' : 'ar')}
             aria-label={t('settings.language')}
             title={lang === 'ar' ? 'Switch to English' : 'التبديل إلى العربية'}
-            className="inline-flex h-8 items-center gap-1 rounded-full bg-ink-100 px-2.5 text-xs font-semibold text-ink-700 transition hover:bg-ink-200"
+            className="inline-flex h-8 items-center gap-1 rounded-full bg-ink-100 px-2.5 text-xs font-semibold text-ink-700 transition hover:bg-ink-200 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
           >
-            <Languages className="h-3.5 w-3.5 shrink-0 text-ink-500" />
+            <Languages className="h-3.5 w-3.5 shrink-0 text-ink-500 dark:text-slate-400" />
             <span>{lang === 'ar' ? 'EN' : 'عربي'}</span>
           </button>
           {user && <PresenceBadge presence={myPresence} showLastSeen={false} className="hidden sm:inline-flex" />}

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Copy, Check, LogOut, RotateCcw, Users, Trash2, Link as LinkIcon, Building2, UserPlus, Share2, Languages, User, Phone, Mail, MessageCircle, ShieldCheck, Sparkles, Eye, EyeOff, Lock } from 'lucide-react';
+import { Copy, Check, LogOut, RotateCcw, Users, Trash2, Link as LinkIcon, Building2, UserPlus, Share2, Languages, User, Phone, Mail, MessageCircle, ShieldCheck, Sparkles, Eye, EyeOff, Lock, Sun, Moon, Monitor } from 'lucide-react';
 import { backend } from '@/lib/data';
 import { ROLES, SELF_ASSIGNABLE_ROLES, MAX_LEAD_DEVS, countLeadDevs, roleMeta } from '@/lib/constants';
 import { invitableRoles } from '@shared/roles.js';
@@ -8,6 +8,7 @@ import { isValidEmail, isValidWhatsapp, mailtoLink, normalizeEmail, normalizeWha
 import { useAuth } from '@/context/AuthContext';
 import { useWorkspace } from '@/context/WorkspaceContext';
 import { useLanguage } from '@/context/LanguageContext';
+import { useTheme } from '@/context/ThemeContext';
 import { useToast } from '@/context/ToastContext';
 import { usePlan } from '@/hooks/usePlan';
 import { useInvites } from '@/hooks/useWorkspaceData';
@@ -24,9 +25,9 @@ import { cn, formatInviteMessage, shareInvite } from '@/lib/utils';
 
 function Section({ title, description, children }) {
   return (
-    <section className="rounded-3xl bg-white p-5 shadow-card ring-1 ring-ink-100">
-      {title && <h2 className="text-base font-semibold text-ink-900">{title}</h2>}
-      {description && <p className="mb-4 mt-0.5 text-sm text-ink-500">{description}</p>}
+    <section className="rounded-3xl bg-white p-5 shadow-card ring-1 ring-ink-100 dark:bg-slate-900 dark:ring-slate-800">
+      {title && <h2 className="text-base font-semibold text-ink-900 dark:text-slate-100">{title}</h2>}
+      {description && <p className="mb-4 mt-0.5 text-sm text-ink-500 dark:text-slate-400">{description}</p>}
       {!description && title && <div className="mb-4" />}
       {children}
     </section>
@@ -34,7 +35,7 @@ function Section({ title, description, children }) {
 }
 
 const inputCls =
-  'h-11 w-full rounded-xl border-0 bg-ink-50 px-3.5 text-sm text-ink-900 ring-1 ring-inset ring-ink-200 placeholder:text-ink-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500';
+  'h-11 w-full rounded-xl border-0 bg-ink-50 px-3.5 text-sm text-ink-900 ring-1 ring-inset ring-ink-200 placeholder:text-ink-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500 dark:bg-slate-800/80 dark:text-slate-100 dark:ring-slate-700 dark:placeholder:text-slate-500 dark:focus:bg-slate-800';
 
 const GITHUB_ERRORS = {
   state: 'The connection link expired. Please try again.',
@@ -49,6 +50,7 @@ export function SettingsPage() {
   const { workspaces, workspace, workspaceId, role, isOwner, isLeadDev, isAdmin, isDeveloper, switchWorkspace } = useWorkspace();
   const { effectivePlan, canInviteMoreMembers } = usePlan();
   const { lang, setLang, t } = useLanguage();
+  const { theme, setTheme } = useTheme();
   const toast = useToast();
   const [params, setParams] = useSearchParams();
   const { invites } = useInvites(isAdmin || isDeveloper);
@@ -121,25 +123,47 @@ export function SettingsPage() {
     const status = params.get('github');
     const wsParam = params.get('ws');
     const instParam = params.get('installation_id');
+    const codeParam = params.get('code');
     if (!status && !instParam) return;
-    if (wsParam && wsParam !== workspaceId) {
-      switchWorkspace(wsParam);
+
+    let pendingWs = null;
+    try {
+      pendingWs = localStorage.getItem('pendingGithubWorkspaceId');
+    } catch {
+      // ignore storage errors
     }
-    if (instParam && workspaceId && isLeadDev) {
+    const targetWsId = wsParam || pendingWs || workspaceId;
+
+    // If the callback belongs to another workspace, switch to it first and let the next render finish handling
+    if (targetWsId && targetWsId !== workspaceId && workspaces?.some((w) => w.id === targetWsId)) {
+      switchWorkspace(targetWsId);
+      return;
+    }
+
+    try {
+      localStorage.removeItem('pendingGithubWorkspaceId');
+    } catch {
+      // ignore storage errors
+    }
+
+    if (status === 'error') {
+      toast.error(GITHUB_ERRORS[params.get('reason')] || 'GitHub connection failed');
+    } else if (instParam && workspaceId && isLeadDev) {
       backend
-        .syncGithubInstallation?.(wsParam || workspaceId, instParam)
+        .syncGithubInstallation?.(workspaceId, instParam, codeParam || undefined)
         .then((res) => {
-          if (res?.linked) toast.success('GitHub App installed — choose your repository below');
+          if (res?.linked) {
+            toast.success('GitHub connected — choose your repository below');
+          } else if (res?.reason) {
+            toast.error(res.reason);
+          }
         })
         .catch(toast.error);
     } else if (status === 'connected' && isLeadDev) {
-      toast.success('GitHub App installed — choose your repository below');
-      backend.syncGithubInstallation?.(wsParam || workspaceId).catch(() => {});
-    } else if (status) {
-      toast.error(GITHUB_ERRORS[params.get('reason')] || 'GitHub connection failed');
+      toast.success('GitHub connected — choose your repository below');
     }
     setParams({}, { replace: true });
-  }, [params, setParams, toast, workspaceId, switchWorkspace, isLeadDev]);
+  }, [params, setParams, toast, workspaceId, workspaces, switchWorkspace, isLeadDev]);
 
   const copyMessage = async (inv) => {
     const msg = formatInviteMessage({
@@ -359,10 +383,24 @@ export function SettingsPage() {
         )}
       </Section>
 
+      <Section title={t('settings.appearance')} description={t('settings.appearanceDesc')}>
+        <SegmentedControl
+          ariaLabel={t('settings.appearance')}
+          value={theme}
+          onChange={setTheme}
+          className="w-full"
+          options={[
+            { value: 'light', label: t('theme.light'), icon: Sun },
+            { value: 'dark', label: t('theme.dark'), icon: Moon },
+            { value: 'system', label: t('theme.system'), icon: Monitor },
+          ]}
+        />
+      </Section>
+
       <Section title={t('settings.language')} description={t('settings.languageDesc')}>
         <div className="flex items-center justify-between gap-3">
-          <span className="flex items-center gap-2 text-sm text-ink-600">
-            <Languages className="h-4 w-4 text-ink-400" />
+          <span className="flex items-center gap-2 text-sm text-ink-600 dark:text-slate-300">
+            <Languages className="h-4 w-4 text-ink-400 dark:text-slate-400" />
             {lang === 'ar' ? 'العربية' : 'English'}
           </span>
           <SegmentedControl

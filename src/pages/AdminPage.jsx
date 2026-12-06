@@ -29,6 +29,7 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Sheet } from '@/components/ui/Sheet';
 import { CardSkeleton } from '@/components/ui/Feedback';
+import { ThemeToggle } from '@/components/ui/ThemeToggle';
 import { cn } from '@/lib/utils';
 
 const PLAN_TONE = {
@@ -247,15 +248,15 @@ export function AdminPage() {
   ];
 
   return (
-    <div className="min-h-dvh bg-ink-50 pb-16">
+    <div className="min-h-dvh bg-ink-50 pb-16 dark:bg-slate-950">
       {/* Admin Top Bar (NO global announcement banner) */}
-      <header className="sticky top-0 z-30 border-b border-ink-200/80 bg-white/90 backdrop-blur-lg">
+      <header className="sticky top-0 z-30 border-b border-ink-200/80 bg-white/90 backdrop-blur-lg dark:border-slate-800 dark:bg-slate-900/90">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4 sm:px-6">
           <div className="flex min-w-0 items-center gap-2.5">
             <img src="/favicon.svg" alt="DevBrief" className="h-9 w-9 rounded-xl shadow-sm" />
             <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <span className="font-display text-base font-bold text-ink-900">DevBrief</span>
+                <span className="font-display text-base font-bold text-ink-900 dark:text-slate-100">DevBrief</span>
                 <Badge tone="brand" icon={ShieldCheck}>
                   {t('admin.badge')}
                 </Badge>
@@ -264,10 +265,11 @@ export function AdminPage() {
           </div>
 
           <div className="flex items-center gap-2">
+            <ThemeToggle className="h-9 w-9" />
             <button
               type="button"
               onClick={() => setLang(lang === 'ar' ? 'en' : 'ar')}
-              className="inline-flex h-9 items-center gap-1.5 rounded-full bg-ink-100 px-3 text-xs font-semibold text-ink-700 transition hover:bg-ink-200"
+              className="inline-flex h-9 items-center gap-1.5 rounded-full bg-ink-100 px-3 text-xs font-semibold text-ink-700 transition hover:bg-ink-200 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
             >
               <Languages className="h-3.5 w-3.5 text-ink-500" />
               <span>{lang === 'ar' ? 'EN' : 'عربي'}</span>

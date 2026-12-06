@@ -19,6 +19,7 @@ import { useLanguage } from '@/context/LanguageContext';
 import { useToast } from '@/context/ToastContext';
 import { Button } from '@/components/ui/Button';
 import { Sheet } from '@/components/ui/Sheet';
+import { ThemeToggle } from '@/components/ui/ThemeToggle';
 import { isAuthPopupDismissed } from '@/lib/utils';
 
 const FEATURES = [
@@ -112,14 +113,17 @@ export function SignInPage() {
           <ArrowLeft className="h-3.5 w-3.5 rtl:rotate-180" />
           <span>{t('landing.backHome')}</span>
         </Link>
-        <button
-          type="button"
-          onClick={() => setLang(lang === 'ar' ? 'en' : 'ar')}
-          className="inline-flex h-8 items-center gap-1 rounded-full bg-white/15 px-3 text-xs font-semibold text-white ring-1 ring-inset ring-white/20 transition hover:bg-white/25"
-        >
-          <Languages className="h-3.5 w-3.5" />
-          <span>{lang === 'ar' ? 'EN' : 'عربي'}</span>
-        </button>
+        <div className="flex items-center gap-2">
+          <ThemeToggle variant="glass" />
+          <button
+            type="button"
+            onClick={() => setLang(lang === 'ar' ? 'en' : 'ar')}
+            className="inline-flex h-8 items-center gap-1 rounded-full bg-white/15 px-3 text-xs font-semibold text-white ring-1 ring-inset ring-white/20 transition hover:bg-white/25"
+          >
+            <Languages className="h-3.5 w-3.5" />
+            <span>{lang === 'ar' ? 'EN' : 'عربي'}</span>
+          </button>
+        </div>
       </div>
 
       <div className="mx-auto flex w-full max-w-sm flex-1 flex-col md:max-w-md md:flex-initial md:rounded-3xl md:bg-white/10 md:p-8 md:shadow-2xl md:ring-1 md:ring-white/15 md:backdrop-blur-md">
@@ -158,7 +162,7 @@ export function SignInPage() {
           <Button
             size="lg"
             variant="secondary"
-            className="w-full !text-ink-900"
+            className="w-full !bg-white !text-ink-900 hover:!bg-ink-50"
             loading={busy === 'google'}
             onClick={run('google', signInWithGoogle)}
           >
@@ -228,7 +232,7 @@ export function SignInPage() {
           )}
 
           <label className="block">
-            <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-ink-600">
+            <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-ink-600 dark:text-slate-300">
               {t('admin.username')}
             </span>
             <input
@@ -238,12 +242,12 @@ export function SignInPage() {
               value={adminUsername}
               onChange={(e) => setAdminUsername(e.target.value)}
               placeholder={t('admin.usernamePlaceholder')}
-              className="h-12 w-full rounded-xl border-0 bg-ink-50 px-4 text-sm text-ink-900 ring-1 ring-inset ring-ink-200 placeholder:text-ink-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500"
+              className="h-12 w-full rounded-xl border-0 bg-ink-50 px-4 text-sm text-ink-900 ring-1 ring-inset ring-ink-200 placeholder:text-ink-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500 dark:bg-slate-800/80 dark:text-slate-100 dark:ring-slate-700 dark:placeholder:text-slate-500 dark:focus:bg-slate-800"
             />
           </label>
 
           <label className="block">
-            <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-ink-600">
+            <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-ink-600 dark:text-slate-300">
               {t('admin.password')}
             </span>
             <div className="relative">
@@ -254,13 +258,13 @@ export function SignInPage() {
                 value={adminPassword}
                 onChange={(e) => setAdminPassword(e.target.value)}
                 placeholder={t('admin.passwordPlaceholder')}
-                className="h-12 w-full rounded-xl border-0 bg-ink-50 pe-11 ps-4 text-sm text-ink-900 ring-1 ring-inset ring-ink-200 placeholder:text-ink-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500"
+                className="h-12 w-full rounded-xl border-0 bg-ink-50 pe-11 ps-4 text-sm text-ink-900 ring-1 ring-inset ring-ink-200 placeholder:text-ink-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500 dark:bg-slate-800/80 dark:text-slate-100 dark:ring-slate-700 dark:placeholder:text-slate-500 dark:focus:bg-slate-800"
               />
               <button
                 type="button"
                 onClick={() => setShowAdminPassword((v) => !v)}
                 aria-label={showAdminPassword ? 'Hide password' : 'Show password'}
-                className="absolute inset-y-0 end-0 flex items-center px-3.5 text-ink-400 hover:text-ink-700"
+                className="absolute inset-y-0 end-0 flex items-center px-3.5 text-ink-400 hover:text-ink-700 dark:text-slate-400 dark:hover:text-slate-200"
               >
                 {showAdminPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
               </button>

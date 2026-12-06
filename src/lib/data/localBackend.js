@@ -299,6 +299,8 @@ export function createLocalBackend() {
           workspaceIds: doc?.workspaceIds || [],
           displayName: doc?.displayName || null,
           email: doc?.email || null,
+          githubInstallationId: doc?.githubInstallationId ?? null,
+          githubAccountLogin: doc?.githubAccountLogin ?? null,
         };
       }, cb);
     },
@@ -423,6 +425,11 @@ export function createLocalBackend() {
       const hasOwner = Boolean(ws.ownerId) || Object.values(ws.members || {}).includes('owner');
       if (role === 'lead_dev' && hasOwner) {
         throw new Error('Owner approval is required to delete this project');
+      }
+      const prevMaster = getMasterRepo(ws);
+      if (prevMaster?.id) {
+        const lock = store.get(`repoLocks/${prevMaster.id}`);
+        if (lock?.workspaceId === wsId) store.remove(`repoLocks/${prevMaster.id}`);
       }
       for (const uid of Object.keys(ws.members || {})) {
         const uDoc = store.get(`users/${uid}`);
@@ -748,60 +755,135 @@ export function createLocalBackend() {
 
     async startGithubInstall(wsId) {
       const { ws } = assertMember(wsId, ['lead_dev']);
-      await delay(1200);
-      const login = ws.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'my-company';
-      const lockedIds = new Set(
-        store
-          .list('workspaces')
-          .filter((w) => w.id !== wsId && getMasterRepo(w))
-          .map((w) => getMasterRepo(w).id),
-      );
-      const repos = ['web-app', 'mobile-app', 'marketing-site']
-        .map((name, i) => ({
-          id: 1000 + i + Math.floor(Math.random() * 1000),
-          fullName: `${login}/${name}`,
-          private: i < 2,
-          defaultBranch: 'main',
-          htmlUrl: `https://github.com/${login}/${name}`,
-        }))
-        .filter((r) => !lockedIds.has(String(r.id)));
-      store.update(wsPath(wsId), {
-        github: { installationId: `demo-${Math.floor(Math.random() * 1e6)}`, account: { login, type: 'Organization' }, repos, selectedRepo: null, status: 'pending_selection', connectedAt: Date.now() },
-      });
-      log(wsId, { event: 'installation', action: 'created', deliveryId: crypto.randomUUID(), status: 'processed', message: `App installed on ${login} with access to ${repos.length} repositories`, repo: null, durationMs: 140 });
+      await delay(600);
+      const me = persona();
+      const userDoc = store.get(`users/${me.uid}`) || {};
+      const login = userDoc.githubAccountLogin || ws.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'devbrief-org';
+      const installationId = userDoc.githubInstallationId || Math.floor(100000 + Math.random() * 900000);
+      const existingInst = store.get(`githubInstallations/${installationId}`);
+      const repos = existingInst?.repos || [
+        { id: 1001, fullName: `${login}/web-app`, private: true, defaultBranch: 'main', htmlUrl: `https://github.com/${login}/web-app` },
+        { id: 1002, fullName: `${login}/mobile-app`, private: true, defaultBranch: 'main', htmlUrl: `https://github.com/${login}/mobile-app` },
+        { id: 1003, fullName: `${login}/marketing-site`, private: false, defaultBranch: 'main', htmlUrl: `https://github.com/${login}/marketing-site` },
+      ];
+      store.set(`githubInstallations/${installationId}`, { id: installationId, accountLogin: login, repos });
+      store.update(`users/${me.uid}`, { githubInstallationId: installationId, githubAccountLogin: login });
+      log(wsId, { event: 'installation', action: 'created', deliveryId: crypto.randomUUID(), status: 'processed', message: `GitHub App connected on ${login} (${repos.length} repositories accessible)`, repo: null, durationMs: 140 });
       return { redirected: false };
+    },
+
+    async listGithubRepos(wsId) {
+      const { ws } = assertMember(wsId, ['lead_dev']);
+      const me = persona();
+      const userDoc = store.get(`users/${me.uid}`) || {};
+      const installationId = userDoc.githubInstallationId || ws.githubInstallationId || ws.github?.installationId || null;
+      if (!installationId) {
+        return { connected: false, installationId: null, accountLogin: null, manageUrl: null, repos: [] };
+      }
+      const inst = store.get(`githubInstallations/${installationId}`);
+      const rawRepos = inst?.repos || ws.github?.repos || [];
+      const activeByRepoId = new Map();
+      for (const w of store.list('workspaces')) {
+        const m = getMasterRepo(w);
+        if (m?.id) activeByRepoId.set(String(m.id), w.id);
+      }
+      for (const lock of store.list('repoLocks')) {
+        if (lock.workspaceId && store.get(`workspaces/${lock.workspaceId}`)) {
+          activeByRepoId.set(String(lock.id), lock.workspaceId);
+        }
+      }
+      const repos = rawRepos.map((r) => {
+        const lockedByWorkspaceId = activeByRepoId.get(String(r.id)) || null;
+        return {
+          ...r,
+          lockedByWorkspaceId,
+          inUseByOtherWorkspace: Boolean(lockedByWorkspaceId && lockedByWorkspaceId !== wsId),
+        };
+      });
+      return {
+        connected: true,
+        installationId,
+        accountLogin: inst?.accountLogin || userDoc.githubAccountLogin || ws.github?.account?.login || null,
+        manageUrl: `https://github.com/settings/installations/${installationId}`,
+        repos,
+      };
     },
 
     async selectRepository(wsId, repoId) {
       const { ws } = assertMember(wsId, ['lead_dev']);
-      const repo = ws.github?.repos?.find((r) => String(r.id) === String(repoId));
-      if (!repo) throw new Error('Repository not found in this installation');
-      const takenByOther = store
-        .list('workspaces')
-        .some((w) => w.id !== wsId && getMasterRepo(w)?.id === String(repo.id));
-      if (takenByOther) throw new Error('This repository is already locked to another business workspace');
+      const me = persona();
+      const userDoc = store.get(`users/${me.uid}`) || {};
+      const installationId = userDoc.githubInstallationId || ws.githubInstallationId || ws.github?.installationId || null;
+      const inst = installationId ? store.get(`githubInstallations/${installationId}`) : null;
+      const pool = inst?.repos || ws.github?.repos || [];
+      const repo = pool.find((r) => String(r.id) === String(repoId));
+      if (!repo) throw new Error('Repository is not accessible under your GitHub installation');
+      const lockDoc = store.get(`repoLocks/${repo.id}`);
+      const takenByOther =
+        (lockDoc?.workspaceId && lockDoc.workspaceId !== wsId && Boolean(store.get(`workspaces/${lockDoc.workspaceId}`))) ||
+        store.list('workspaces').some((w) => w.id !== wsId && getMasterRepo(w)?.id === String(repo.id));
+      if (takenByOther) {
+        throw new Error('This repository is already connected to another workspace. Each repository can only be linked to one workspace at a time.');
+      }
       const previous = getMasterRepo(ws);
       const switched = Boolean(previous) && previous.id !== String(repo.id);
-      if (switched) wipeFeed(wsId);
+      if (previous?.id && switched) {
+        const oldLock = store.get(`repoLocks/${previous.id}`);
+        if (oldLock?.workspaceId === wsId) store.remove(`repoLocks/${previous.id}`);
+        wipeFeed(wsId);
+      }
+      store.set(`repoLocks/${repo.id}`, {
+        workspaceId: wsId,
+        repoFullName: repo.fullName,
+        lockedByUid: me.uid,
+        lockedAt: Date.now(),
+        installationId,
+      });
+      const accountLogin = inst?.accountLogin || userDoc.githubAccountLogin || ws.github?.account?.login || 'demo-org';
       store.update(wsPath(wsId), {
-        github: { ...ws.github, repos: [repo], selectedRepo: repo, status: 'connected', connectedAt: Date.now() },
-        ...masterRepoFields(repo),
+        github: {
+          installationId,
+          account: { login: accountLogin, type: 'Organization' },
+          repos: [repo],
+          selectedRepo: repo,
+          status: 'connected',
+          connectedAt: Date.now(),
+        },
+        ...masterRepoFields(repo, installationId),
       });
       const hasFeed = store.list(`${wsPath(wsId)}/updates`).length > 0;
       const imported = hasFeed ? 0 : backfill(wsId, repo);
-      return { ok: true, imported, wiped: switched };
+      return { ok: true, imported, wiped: switched, repo };
     },
 
     async syncGithubInstallation(wsId) {
       const { ws } = assertMember(wsId, ['lead_dev']);
-      if (!ws.github) return { linked: false };
-      return { linked: true, status: ws.github.status, selectedRepo: ws.github.selectedRepo };
+      const me = persona();
+      const userDoc = store.get(`users/${me.uid}`) || {};
+      const installationId = userDoc.githubInstallationId || ws.githubInstallationId || ws.github?.installationId || null;
+      if (!installationId) return { linked: false, repos: [] };
+      const res = await this.listGithubRepos(wsId);
+      return {
+        linked: res.connected,
+        installationId: res.installationId,
+        accountLogin: res.accountLogin,
+        manageUrl: res.manageUrl,
+        status: ws.github?.selectedRepo ? 'connected' : 'pending_selection',
+        selectedRepo: ws.github?.selectedRepo || null,
+        repos: res.repos,
+        imported: 0,
+      };
     },
 
     async disconnectGithub(wsId) {
-      assertMember(wsId, ['lead_dev']);
+      const { ws } = assertMember(wsId, ['lead_dev']);
+      const prevMaster = getMasterRepo(ws);
+      if (prevMaster?.id) {
+        const lock = store.get(`repoLocks/${prevMaster.id}`);
+        if (lock?.workspaceId === wsId) store.remove(`repoLocks/${prevMaster.id}`);
+      }
       wipeFeed(wsId);
-      store.update(wsPath(wsId), { github: null, ...masterRepoFields(null) });
+      store.update(wsPath(wsId), { github: null, ...masterRepoFields(null, null) });
       return { ok: true, wiped: true };
     },
 
@@ -988,6 +1070,11 @@ export function createLocalBackend() {
       assertSuperAdmin();
       const ws = store.get(wsPath(wsId));
       if (!ws) throw new Error('Workspace not found');
+      const prevMaster = getMasterRepo(ws);
+      if (prevMaster?.id) {
+        const lock = store.get(`repoLocks/${prevMaster.id}`);
+        if (lock?.workspaceId === wsId) store.remove(`repoLocks/${prevMaster.id}`);
+      }
       for (const uid of Object.keys(ws.members || {})) {
         const uDoc = store.get(`users/${uid}`);
         if (uDoc) {

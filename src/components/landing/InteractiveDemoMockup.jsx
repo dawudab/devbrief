@@ -100,16 +100,18 @@ export function InteractiveDemoMockup({ onOpenSandbox }) {
     <div className="flex flex-col items-center">
       {/* Top interactive control bar outside the phone */}
       <div className="mb-5 flex flex-wrap items-center justify-center gap-2.5">
-        <div className="inline-flex rounded-2xl bg-ink-100 p-1 ring-1 ring-inset ring-ink-200/80">
+        <div className="inline-flex rounded-2xl bg-ink-100 p-1 ring-1 ring-inset ring-ink-200/80 dark:bg-slate-800 dark:ring-slate-700">
           <button
             type="button"
             onClick={() => setViewRole('owner')}
             className={cn(
               'inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition-all',
-              viewRole === 'owner' ? 'bg-white text-ink-900 shadow-sm ring-1 ring-ink-200/70' : 'text-ink-600 hover:text-ink-900',
+              viewRole === 'owner'
+                ? 'bg-white text-ink-900 shadow-sm ring-1 ring-ink-200/70 dark:bg-slate-900 dark:text-slate-100 dark:ring-slate-700'
+                : 'text-ink-600 hover:text-ink-900 dark:text-slate-400 dark:hover:text-slate-200',
             )}
           >
-            <Building2 className="h-3.5 w-3.5 text-brand-600" />
+            <Building2 className="h-3.5 w-3.5 text-brand-600 dark:text-brand-400" />
             {t('landing.mockup.ownerView')}
           </button>
           <button
@@ -117,7 +119,9 @@ export function InteractiveDemoMockup({ onOpenSandbox }) {
             onClick={() => setViewRole('lead_dev')}
             className={cn(
               'inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition-all',
-              viewRole === 'lead_dev' ? 'bg-white text-ink-900 shadow-sm ring-1 ring-ink-200/70' : 'text-ink-600 hover:text-ink-900',
+              viewRole === 'lead_dev'
+                ? 'bg-white text-ink-900 shadow-sm ring-1 ring-ink-200/70 dark:bg-slate-900 dark:text-slate-100 dark:ring-slate-700'
+                : 'text-ink-600 hover:text-ink-900 dark:text-slate-400 dark:hover:text-slate-200',
             )}
           >
             <Code2 className="h-3.5 w-3.5 text-sky-600" />

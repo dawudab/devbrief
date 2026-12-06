@@ -115,6 +115,7 @@ test('firestoreBackend.js and localBackend.js implement matching method contract
     'deleteMilestone',
     'subscribeWeeklyDigests',
     'startGithubInstall',
+    'listGithubRepos',
     'selectRepository',
     'syncGithubInstallation',
     'disconnectGithub',
@@ -131,4 +132,26 @@ test('firestoreBackend.js and localBackend.js implement matching method contract
     assert.ok(fsSrc.includes(m), `firestoreBackend.js missing method: ${m}`);
     assert.ok(localSrc.includes(m), `localBackend.js missing method: ${m}`);
   }
+});
+
+test('multi-workspace isolation & strict repoLocks invariants across backend and frontend', () => {
+  const rules = readFileSync(join(ROOT, 'firestore.rules'), 'utf8');
+  const webhookSrc = readFileSync(join(ROOT, 'functions/src/webhook.js'), 'utf8');
+  const callablesSrc = readFileSync(join(ROOT, 'functions/src/callables.js'), 'utf8');
+  const wsCtxSrc = readFileSync(join(ROOT, 'src/context/WorkspaceContext.jsx'), 'utf8');
+  const subSrc = readFileSync(join(ROOT, 'src/hooks/useSubscription.js'), 'utf8');
+
+  // repoLocks collection is locked server-only in Firestore rules
+  assert.match(rules, /match\s+\/repoLocks\/\{repoId\}\s*\{\s*allow\s+read,\s*write:\s*if\s+false;\s*\}/);
+
+  // Webhook routes strictly by repoLocks/{repoId} with zero fallback to installations/{installationId}
+  assert.ok(webhookSrc.includes('db.doc(`repoLocks/${repoId}`)'));
+  assert.equal(webhookSrc.includes('installations/${installationId}'), false);
+
+  // syncGithubInstallation never falls back to listing all app installations across accounts
+  assert.equal(callablesSrc.includes('listAppInstallations'), false);
+
+  // WorkspaceContext guards activeWorkspace by resolvedId and useSubscription resets state on dep changes
+  assert.ok(wsCtxSrc.includes('workspace?.id === resolvedId'));
+  assert.ok(subSrc.includes('setState({ data: null, loading: true })'));
 });

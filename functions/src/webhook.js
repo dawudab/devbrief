@@ -4,63 +4,114 @@ import { FieldValue } from 'firebase-admin/firestore';
 import { db } from './admin.js';
 import { normalizeGithubEvent } from './shared/github-events.js';
 import { getMasterRepo, masterRepoFields, matchesMasterRepo } from './shared/master-repo.js';
-import { createGitHubApp, verifyWebhookSignature } from './github.js';
-import { filterAvailableRepos, wipeWorkspaceFeed } from './repoLock.js';
-import { GITHUB_APP_ID, GITHUB_PRIVATE_KEY, GITHUB_WEBHOOK_SECRET } from './config.js';
+import { verifyWebhookSignature } from './github.js';
+import { releaseRepoLock, wipeWorkspaceFeed } from './repoLock.js';
+import { GITHUB_WEBHOOK_SECRET } from './config.js';
 
-async function refreshRepos(workspaceId, installationId) {
-  const github = createGitHubApp({ appId: GITHUB_APP_ID.value(), privateKey: GITHUB_PRIVATE_KEY.value() });
-  const allRepos = await github.listInstallationRepos(installationId);
-  const availableRepos = await filterAvailableRepos(allRepos, workspaceId);
-  const wsRef = db.doc(`workspaces/${workspaceId}`);
-  await db.runTransaction(async (tx) => {
-    const wsData = (await tx.get(wsRef)).data();
-    const gh = wsData?.github;
-    if (!gh || String(gh.installationId) !== String(installationId)) return;
-    const prevMaster = getMasterRepo(wsData);
-    const selectedRepo = (prevMaster && availableRepos.find((r) => String(r.id) === String(prevMaster.id))) || null;
-    tx.update(wsRef, {
-      'github.repos': selectedRepo ? [selectedRepo] : availableRepos,
-      'github.selectedRepo': selectedRepo,
-      'github.status': selectedRepo ? gh.status : 'pending_selection',
-      ...masterRepoFields(selectedRepo),
-    });
-  });
-}
-
-async function handleInstallationLifecycle(event, payload, workspaceId, installationId) {
-  const wsRef = db.doc(`workspaces/${workspaceId}`);
-  if (event === 'installation') {
-    if (payload.action === 'deleted') {
-      const ws = (await wsRef.get()).data();
-      const prevMaster = getMasterRepo(ws);
-      const batch = db.batch();
-      batch.delete(db.doc(`installations/${installationId}`));
-      if (prevMaster?.id) {
-        batch.delete(db.doc(`repoLinks/${prevMaster.id}`));
-      }
-      batch.update(wsRef, { 'github.status': 'removed', 'github.selectedRepo': null, ...masterRepoFields(null) });
-      await batch.commit();
-      await wipeWorkspaceFeed(workspaceId);
-      return 'Installation removed on GitHub — workspace unlinked';
-    }
-    if (payload.action === 'suspend' || payload.action === 'unsuspend') {
-      await wsRef.update({ 'github.status': payload.action === 'suspend' ? 'suspended' : 'connected' });
-      return `Installation ${payload.action}ed`;
-    }
-    return `installation.${payload.action} acknowledged`;
+async function handleInstallationLifecycle(event, payload, installationId) {
+  // Find all workspaces currently bound to this installationId (either top-level or nested under github)
+  const [byTopLevel, byNested] = await Promise.all([
+    db.collection('workspaces').where('githubInstallationId', '==', installationId).get(),
+    db.collection('workspaces').where('github.installationId', '==', installationId).get(),
+  ]);
+  const wsMap = new Map();
+  for (const d of [...byTopLevel.docs, ...byNested.docs]) {
+    wsMap.set(d.id, d);
   }
-  await refreshRepos(workspaceId, installationId);
-  return `Repository access updated (${payload.repositories_added?.length || 0} added, ${payload.repositories_removed?.length || 0} removed)`;
+
+  if (event === 'installation' && payload.action === 'deleted') {
+    // Clear user-level installation references
+    const usersSnap = await db.collection('users').where('githubInstallationId', '==', installationId).get();
+    if (!usersSnap.empty) {
+      const userBatch = db.batch();
+      for (const u of usersSnap.docs) {
+        userBatch.update(u.ref, {
+          githubInstallationId: null,
+          githubAccountLogin: null,
+          updatedAt: FieldValue.serverTimestamp(),
+        });
+      }
+      await userBatch.commit();
+    }
+
+    for (const [wsId, wsDoc] of wsMap.entries()) {
+      const prevMaster = getMasterRepo(wsDoc.data());
+      if (prevMaster?.id) {
+        await releaseRepoLock(prevMaster.id, wsId);
+      }
+      await wsDoc.ref.update({
+        github: null,
+        ...masterRepoFields(null, null),
+      });
+      await wipeWorkspaceFeed(wsId);
+      await wsDoc.ref.collection('webhookLogs').add({
+        event,
+        action: payload.action,
+        deliveryId: `install-deleted-${installationId}`,
+        repo: prevMaster?.fullName || null,
+        receivedAt: FieldValue.serverTimestamp(),
+        status: 'processed',
+        message: 'GitHub App installation removed — workspace disconnected and lock released',
+      });
+    }
+    return wsMap.size;
+  }
+
+  if (event === 'installation' && (payload.action === 'suspend' || payload.action === 'unsuspend')) {
+    const status = payload.action === 'suspend' ? 'suspended' : 'connected';
+    for (const wsDoc of wsMap.values()) {
+      await wsDoc.ref.update({ 'github.status': status });
+      await wsDoc.ref.collection('webhookLogs').add({
+        event,
+        action: payload.action,
+        deliveryId: `install-${payload.action}-${installationId}`,
+        repo: getMasterRepo(wsDoc.data())?.fullName || null,
+        receivedAt: FieldValue.serverTimestamp(),
+        status: 'processed',
+        message: `Installation ${payload.action}ed`,
+      });
+    }
+    return wsMap.size;
+  }
+
+  if (event === 'installation_repositories') {
+    const removedIds = new Set((payload.repositories_removed || []).map((r) => String(r.id)));
+    if (removedIds.size > 0) {
+      for (const [wsId, wsDoc] of wsMap.entries()) {
+        const prevMaster = getMasterRepo(wsDoc.data());
+        if (prevMaster?.id && removedIds.has(String(prevMaster.id))) {
+          await releaseRepoLock(prevMaster.id, wsId);
+          await wsDoc.ref.update({
+            'github.selectedRepo': null,
+            'github.status': 'pending_selection',
+            ...masterRepoFields(null, installationId),
+          });
+          await wsDoc.ref.collection('webhookLogs').add({
+            event,
+            action: payload.action || 'removed',
+            deliveryId: `install-repo-removed-${prevMaster.id}`,
+            repo: prevMaster.fullName,
+            receivedAt: FieldValue.serverTimestamp(),
+            status: 'processed',
+            message: `Repository access for ${prevMaster.fullName} was removed on GitHub — lock released`,
+          });
+        }
+      }
+    }
+    return wsMap.size;
+  }
+
+  return 0;
 }
 
 /**
  * POST /api/github/webhook
- * Verifies the HMAC signature against the raw body, routes repository events via `repoLinks/{repoId}`
+ * Verifies the HMAC signature against the raw body, routes repository events STRICTLY via `repoLocks/{repoId}`
  * (1 repo = 1 business workspace), and queues push / pull_request deliveries for AI translation.
+ * Any webhook for a repo without an active lock in `repoLocks/{repoId}` is immediately ignored.
  */
 export const githubWebhook = onRequest(
-  { secrets: [GITHUB_WEBHOOK_SECRET, GITHUB_PRIVATE_KEY], maxInstances: 20, timeoutSeconds: 30 },
+  { secrets: [GITHUB_WEBHOOK_SECRET], maxInstances: 20, timeoutSeconds: 30 },
   async (req, res) => {
     if (req.method !== 'POST') return res.status(405).send('Method Not Allowed');
 
@@ -79,45 +130,35 @@ export const githubWebhook = onRequest(
 
     try {
       if (event === 'installation' || event === 'installation_repositories') {
-        const wsQuery = await db.collection('workspaces').where('github.installationId', '==', installationId).get();
-        const wsIds = wsQuery.docs.map((d) => d.id);
-        if (!wsIds.length) {
-          const link = await db.doc(`installations/${installationId}`).get();
-          if (link.exists && link.data()?.workspaceId) wsIds.push(link.data().workspaceId);
-        }
-        if (!wsIds.length) return res.status(202).json({ ignored: 'Installation is not linked to any workspace' });
-        for (const wsId of wsIds) {
-          const message = await handleInstallationLifecycle(event, payload, wsId, installationId);
-          await db.collection(`workspaces/${wsId}/webhookLogs`).add({
-            event,
-            action: payload.action || null,
-            deliveryId,
-            repo: null,
-            receivedAt: FieldValue.serverTimestamp(),
-            status: 'processed',
-            message,
-          });
-        }
+        await handleInstallationLifecycle(event, payload, installationId);
         return res.status(200).json({ ok: true });
       }
 
-      // Route push / pull_request strictly to the single workspace that locked this repository
+      // Strict routing: ONLY look up `repoLocks/{payload.repository.id}`. Never fall back to installationId.
       const repoId = payload.repository?.id;
       const repoFullName = payload.repository?.full_name || null;
-      let workspaceId = null;
-      if (repoId != null) {
-        const repoLink = await db.doc(`repoLinks/${repoId}`).get();
-        if (repoLink.exists) workspaceId = repoLink.data()?.workspaceId || null;
+      if (repoId == null) {
+        return res.status(202).json({ ignored: 'Missing repository id on payload' });
       }
-      if (!workspaceId) {
-        const link = await db.doc(`installations/${installationId}`).get();
-        if (link.exists) workspaceId = link.data()?.workspaceId || null;
-      }
-      if (!workspaceId) return res.status(202).json({ ignored: 'Repository is not linked to a workspace' });
 
-      const ws = (await db.doc(`workspaces/${workspaceId}`).get()).data();
-      // Strict single master repo lock: BOTH repository.id and repository.full_name must match.
-      // Drop any event from any other repository on the same GitHub App installation without writing to Firestore.
+      const lockSnap = await db.doc(`repoLocks/${repoId}`).get();
+      if (!lockSnap.exists) {
+        return res.status(202).json({ ignored: 'Repository does not have an active workspace lock' });
+      }
+
+      const workspaceId = lockSnap.data()?.workspaceId || null;
+      if (!workspaceId) {
+        return res.status(202).json({ ignored: 'Repository lock is missing workspaceId' });
+      }
+
+      const wsSnap = await db.doc(`workspaces/${workspaceId}`).get();
+      if (!wsSnap.exists) {
+        await lockSnap.ref.delete().catch(() => {});
+        return res.status(202).json({ ignored: 'Owning workspace no longer exists' });
+      }
+
+      const ws = wsSnap.data();
+      // Strict single master repo verification: BOTH repository.id and repository.full_name must match.
       if (!matchesMasterRepo(ws, repoId, repoFullName)) {
         return res.status(202).json({ ignored: 'Repository does not match workspace master repo' });
       }

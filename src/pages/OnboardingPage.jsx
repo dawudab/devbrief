@@ -11,10 +11,11 @@ import { usePlan } from '@/hooks/usePlan';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
+import { ThemeToggle } from '@/components/ui/ThemeToggle';
 import { cn } from '@/lib/utils';
 
 const inputCls =
-  'h-12 w-full rounded-xl border-0 bg-ink-50 px-4 text-[15px] text-ink-900 ring-1 ring-inset ring-ink-200 placeholder:text-ink-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500';
+  'h-12 w-full rounded-xl border-0 bg-ink-50 px-4 text-[15px] text-ink-900 ring-1 ring-inset ring-ink-200 placeholder:text-ink-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500 dark:bg-slate-800/80 dark:text-slate-100 dark:ring-slate-700 dark:placeholder:text-slate-500 dark:focus:bg-slate-800';
 
 export function OnboardingPage() {
   const { user, signOut } = useAuth();
@@ -83,10 +84,11 @@ export function OnboardingPage() {
           <img src="/favicon.svg" alt="DevBrief" className="h-9 w-9 rounded-xl" />
         )}
         <div className="flex items-center gap-2">
+          <ThemeToggle />
           <button
             type="button"
             onClick={() => setLang(lang === 'ar' ? 'en' : 'ar')}
-            className="inline-flex h-8 items-center gap-1 rounded-full bg-ink-100 px-2.5 text-xs font-semibold text-ink-700 transition hover:bg-ink-200"
+            className="inline-flex h-8 items-center gap-1 rounded-full bg-ink-100 px-2.5 text-xs font-semibold text-ink-700 transition hover:bg-ink-200 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
           >
             <Languages className="h-3.5 w-3.5 text-ink-500" />
             <span>{lang === 'ar' ? 'EN' : 'عربي'}</span>

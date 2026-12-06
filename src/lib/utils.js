@@ -70,7 +70,7 @@ export function buildInviteLink(inviteCode) {
 export function formatInviteMessage({ inviterName, role, businessName, inviteCode }) {
   const roleLabel = { developer: 'dev', lead_dev: 'lead developer', owner: 'owner', investor: 'investor' }[role] || 'team member';
   const inviteLink = buildInviteLink(inviteCode);
-  return `${inviterName || 'Someone'} is inviting you as ${roleLabel} to ${businessName || 'a workspace'}. Join here: ${inviteLink} | Invite Code: ${inviteCode}`;
+  return `${inviterName || 'Someone'} is inviting you as ${roleLabel} to ${businessName || 'a workspace'} on DevBrief. Join here: ${inviteLink} | Invite Code: ${inviteCode}`;
 }
 
 export async function shareInvite({ inviterName, role, businessName, inviteCode }) {

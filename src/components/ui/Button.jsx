@@ -2,11 +2,14 @@ import { Loader2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 const VARIANTS = {
-  primary: 'bg-brand-600 text-white shadow-sm hover:bg-brand-700 active:bg-brand-800 disabled:bg-brand-300',
-  secondary: 'bg-white text-ink-800 ring-1 ring-inset ring-ink-200 hover:bg-ink-50 active:bg-ink-100 disabled:text-ink-400',
-  ghost: 'text-ink-600 hover:bg-ink-100 active:bg-ink-200 disabled:text-ink-300',
-  danger: 'bg-white text-rose-600 ring-1 ring-inset ring-rose-200 hover:bg-rose-50 active:bg-rose-100',
-  dark: 'bg-ink-900 text-white hover:bg-ink-800 active:bg-ink-950 disabled:bg-ink-400',
+  primary: 'bg-brand-600 text-white shadow-sm hover:bg-brand-700 active:bg-brand-800 disabled:bg-brand-300 dark:disabled:bg-brand-900/50',
+  secondary:
+    'bg-white text-ink-800 ring-1 ring-inset ring-ink-200 hover:bg-ink-50 active:bg-ink-100 disabled:text-ink-400 dark:bg-slate-800 dark:text-slate-100 dark:ring-slate-700 dark:hover:bg-slate-700 dark:active:bg-slate-600 dark:disabled:text-slate-500',
+  ghost:
+    'text-ink-600 hover:bg-ink-100 active:bg-ink-200 disabled:text-ink-300 dark:text-slate-300 dark:hover:bg-slate-800 dark:active:bg-slate-700 dark:disabled:text-slate-600',
+  danger:
+    'bg-white text-rose-600 ring-1 ring-inset ring-rose-200 hover:bg-rose-50 active:bg-rose-100 dark:bg-rose-950/40 dark:text-rose-400 dark:ring-rose-800/60 dark:hover:bg-rose-950/70',
+  dark: 'bg-ink-900 text-white hover:bg-ink-800 active:bg-ink-950 disabled:bg-ink-400 dark:bg-brand-600 dark:hover:bg-brand-500 dark:active:bg-brand-700 dark:disabled:bg-slate-700',
 };
 
 const SIZES = {

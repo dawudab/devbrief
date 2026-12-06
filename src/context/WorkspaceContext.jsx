@@ -104,8 +104,10 @@ export function WorkspaceProvider({ children }) {
         deletionRequest: null,
         ticketCounter: 0,
         github: null,
+        githubInstallationId: null,
         masterRepoId: null,
         masterRepoFullName: null,
+        masterRepoPrivate: null,
         createdAt: Date.now(),
       };
       setOptimisticWorkspaces((prev) => ({ ...prev, [id]: wsDoc }));
@@ -117,7 +119,7 @@ export function WorkspaceProvider({ children }) {
   );
 
   const value = useMemo(() => {
-    const activeWorkspace = workspace === undefined ? optimisticWorkspaces[resolvedId] : workspace;
+    const activeWorkspace = workspace?.id === resolvedId ? workspace : optimisticWorkspaces[resolvedId];
     const role = activeWorkspace?.members?.[user?.uid] || mergedWorkspaces?.find((w) => w.id === resolvedId)?.role || null;
     return {
       workspaces: mergedWorkspaces,

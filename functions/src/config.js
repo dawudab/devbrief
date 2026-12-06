@@ -7,7 +7,7 @@ setGlobalOptions({ region: 'us-central1', maxInstances: 20 });
 export const GITHUB_APP_ID = defineString('GITHUB_APP_ID', { description: 'Numeric GitHub App ID' });
 export const GITHUB_APP_SLUG = defineString('GITHUB_APP_SLUG', { description: 'GitHub App slug, as in github.com/apps/<slug>' });
 export const GITHUB_CLIENT_ID = defineString('GITHUB_CLIENT_ID', { description: 'GitHub App OAuth client ID' });
-export const APP_URL = defineString('APP_URL', { default: 'http://localhost:5173', description: 'Public URL of the DevSync web app' });
+export const APP_URL = defineString('APP_URL', { default: 'https://devbrief.app', description: 'Public URL of the DevBrief web app' });
 export const GEMINI_MODEL = defineString('GEMINI_MODEL', { default: 'gemini-2.5-flash' });
 export const ALLOW_SIMULATION = defineBoolean('ALLOW_SIMULATION', { default: false });
 export const AI_INCLUDE_DIFFS = defineBoolean('AI_INCLUDE_DIFFS', { default: true });

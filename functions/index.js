@@ -3,9 +3,11 @@ export { githubSetup } from './src/setup.js';
 export { processWebhookLog } from './src/pipeline.js';
 export {
   createInstallUrl,
+  listGithubRepos,
   selectRepository,
   syncGithubInstallation,
   disconnectGithub,
+  deleteWorkspace,
   joinWorkspace,
   updateMemberRole,
   removeMember,

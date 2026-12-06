@@ -1,5 +1,5 @@
 /**
- * DevSync 3-tier subscription model & entitlement helpers.
+ * DevBrief 3-tier subscription model & entitlement helpers.
  * Shared single source of truth between frontend (`src/lib/plans.js`) and Cloud Functions (`functions/src/shared/plans.js`).
  */
 

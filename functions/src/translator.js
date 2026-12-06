@@ -107,7 +107,7 @@ async function translateAndReview(change, providerCfg, defaultModel) {
 /**
  * Translates a normalized change into an owner-friendly summary (with a second AI review pass).
  * Uses the workspace's custom AI key/provider if configured, otherwise falls back to the default
- * DevSync Gemini AI, and finally to the offline heuristic translator if no AI is available.
+ * DevBrief Gemini AI, and finally to the offline heuristic translator if no AI is available.
  */
 export async function translateChange(change, { apiKey, model, customAi = null }) {
   const hasCustom = Boolean(customAi?.provider && customAi.provider !== 'default' && customAi?.apiKey?.trim());

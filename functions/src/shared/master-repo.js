@@ -40,9 +40,14 @@ export function isFromMasterRepo(ws, doc) {
 }
 
 /** Workspace fields that record the master repo lock (written server-side only). */
-export function masterRepoFields(repo) {
-  return {
+export function masterRepoFields(repo, installationId = undefined) {
+  const fields = {
     masterRepoId: repo?.id != null ? String(repo.id) : null,
     masterRepoFullName: repo?.fullName || null,
+    masterRepoPrivate: repo ? Boolean(repo.private) : null,
   };
+  if (installationId !== undefined) {
+    fields.githubInstallationId = installationId != null ? Number(installationId) || installationId : null;
+  }
+  return fields;
 }

@@ -120,11 +120,90 @@ test('strict single master repo lock & private repository metadata', () => {
   assert.equal(privateRepo.private, true);
   assert.equal(privateRepo.id, 42);
 
-  const ws = { ...masterRepoFields(privateRepo), github: { selectedRepo: privateRepo } };
+  const ws = { ...masterRepoFields(privateRepo, 777), github: { selectedRepo: privateRepo } };
   assert.deepEqual(getMasterRepo(ws), { id: '42', fullName: 'Acme-Corp/Private-App' });
+  assert.equal(ws.masterRepoPrivate, true);
+  assert.equal(ws.githubInstallationId, 777);
   assert.equal(matchesMasterRepo(ws, 42, 'acme-corp/private-app'), true);
   assert.equal(matchesMasterRepo(ws, 99, 'Acme-Corp/Private-App'), false);
   assert.equal(matchesMasterRepo(ws, 42, 'Acme-Corp/Other-Repo'), false);
   assert.equal(isFromMasterRepo(ws, { repoId: 42, repo: 'Acme-Corp/Private-App' }), true);
   assert.equal(isFromMasterRepo(ws, { repoId: 99, repo: 'Acme-Corp/Private-App' }), false);
+});
+
+test('global 1-repo-per-workspace lock, release on disconnect/delete, and strict webhook routing', () => {
+  const repoLocks = new Map();
+  const workspaces = new Map([
+    ['wsA', { id: 'wsA', ...masterRepoFields(null, null) }],
+    ['wsB', { id: 'wsB', ...masterRepoFields(null, null) }],
+  ]);
+  const feeds = new Map([
+    ['wsA', []],
+    ['wsB', []],
+  ]);
+
+  const claimRepo = (wsId, repo, installationId, uid) => {
+    const repoId = String(repo.id);
+    const existing = repoLocks.get(repoId);
+    if (existing && existing.workspaceId !== wsId && workspaces.has(existing.workspaceId)) {
+      throw new Error('This repository is already connected to another workspace. Each repository can only be linked to one workspace at a time.');
+    }
+    const ws = workspaces.get(wsId);
+    const prev = getMasterRepo(ws);
+    if (prev && prev.id !== repoId) {
+      if (repoLocks.get(prev.id)?.workspaceId === wsId) repoLocks.delete(prev.id);
+      feeds.set(wsId, []);
+    }
+    repoLocks.set(repoId, { workspaceId: wsId, repoFullName: repo.fullName, lockedByUid: uid });
+    workspaces.set(wsId, { ...ws, ...masterRepoFields(repo, installationId) });
+  };
+
+  const releaseRepo = (wsId, deleteWs = false) => {
+    const ws = workspaces.get(wsId);
+    const prev = getMasterRepo(ws);
+    if (prev && repoLocks.get(prev.id)?.workspaceId === wsId) repoLocks.delete(prev.id);
+    if (deleteWs) {
+      workspaces.delete(wsId);
+      feeds.delete(wsId);
+    } else {
+      workspaces.set(wsId, { ...ws, ...masterRepoFields(null, null) });
+      feeds.set(wsId, []);
+    }
+  };
+
+  const routeWebhook = (repoId, repoFullName, eventId) => {
+    const lock = repoLocks.get(String(repoId));
+    if (!lock) return null;
+    const ws = workspaces.get(lock.workspaceId);
+    if (!ws || !matchesMasterRepo(ws, repoId, repoFullName)) return null;
+    feeds.get(lock.workspaceId).push({ id: eventId, repoId, repo: repoFullName });
+    return lock.workspaceId;
+  };
+
+  const repo1 = toRepoMeta({ id: 501, full_name: 'org/alpha', private: true, default_branch: 'main', html_url: 'https://github.com/org/alpha' });
+  const repo2 = toRepoMeta({ id: 502, full_name: 'org/beta', private: false, default_branch: 'main', html_url: 'https://github.com/org/beta' });
+
+  // 1. Workspace A claims repo1; Workspace B trying to claim repo1 must fail
+  claimRepo('wsA', repo1, 9001, 'lead-1');
+  assert.throws(() => claimRepo('wsB', repo1, 9001, 'lead-1'), /already connected to another workspace/);
+
+  // 2. Webhook for repo1 routes ONLY to wsA; unlocked repo2 is ignored (never writes to wsA or wsB)
+  assert.equal(routeWebhook(repo1.id, repo1.fullName, 'ev-1'), 'wsA');
+  assert.equal(routeWebhook(repo2.id, repo2.fullName, 'ev-2'), null);
+  assert.equal(feeds.get('wsA').length, 1);
+  assert.equal(feeds.get('wsB').length, 0);
+
+  // 3. Disconnecting wsA releases repo1 lock so wsB can claim it
+  releaseRepo('wsA', false);
+  assert.equal(repoLocks.has('501'), false);
+  claimRepo('wsB', repo1, 9001, 'lead-1');
+  assert.equal(routeWebhook(501, 'org/alpha', 'ev-3'), 'wsB');
+  assert.equal(feeds.get('wsA').length, 0);
+  assert.equal(feeds.get('wsB').length, 1);
+
+  // 4. Deleting wsB releases repo1 lock so another workspace can claim it
+  releaseRepo('wsB', true);
+  assert.equal(repoLocks.has('501'), false);
+  claimRepo('wsA', repo1, 9001, 'lead-1');
+  assert.equal(repoLocks.get('501')?.workspaceId, 'wsA');
 });

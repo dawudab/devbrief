@@ -1,15 +1,24 @@
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
 import { FieldValue } from 'firebase-admin/firestore';
 import { db } from './admin.js';
-import { createGitHubApp, signState } from './github.js';
+import { createGitHubApp, exchangeOAuthCode, signState, userCanAccessInstallation } from './github.js';
 import { backfillRepositoryActivity, getCustomAiConfig, translate } from './pipeline.js';
-import { filterAvailableRepos, lockRepoInTx, wipeWorkspaceFeed } from './repoLock.js';
+import { annotateReposWithLocks, lockRepoInTx, releaseRepoLock, wipeWorkspaceFeed } from './repoLock.js';
 import { normalizeGithubEvent } from './shared/github-events.js';
 import { getMasterRepo, masterRepoFields } from './shared/master-repo.js';
 import { ADMIN_ROLES, ALL_ROLES, MAX_LEAD_DEVS, TECH_ROLES, countLeadDevs, validateRoleAssignment } from './shared/roles.js';
 import { canAddWorkspaceMember, normalizeAccountStatus, resolveEffectivePlan } from './shared/plans.js';
 import { createSampleEvent } from './shared/sample-events.js';
-import { ALLOW_SIMULATION, GEMINI_API_KEY, GITHUB_APP_ID, GITHUB_APP_SLUG, GITHUB_PRIVATE_KEY, STATE_SECRET } from './config.js';
+import {
+  ALLOW_SIMULATION,
+  GEMINI_API_KEY,
+  GITHUB_APP_ID,
+  GITHUB_APP_SLUG,
+  GITHUB_CLIENT_ID,
+  GITHUB_CLIENT_SECRET,
+  GITHUB_PRIVATE_KEY,
+  STATE_SECRET,
+} from './config.js';
 
 const ID = /^[A-Za-z0-9_-]{1,128}$/;
 
@@ -24,28 +33,90 @@ async function assertCallerActive(uid) {
 async function requireMember(request, workspaceId, roles) {
   if (!request.auth) throw new HttpsError('unauthenticated', 'Sign in first');
   if (typeof workspaceId !== 'string' || !ID.test(workspaceId)) throw new HttpsError('invalid-argument', 'Invalid workspace');
-  await assertCallerActive(request.auth.uid);
+  const userSnap = await assertCallerActive(request.auth.uid);
   const ref = db.doc(`workspaces/${workspaceId}`);
   const snap = await ref.get();
   const role = snap.data()?.members?.[request.auth.uid];
   if (!role || (roles && !roles.includes(role))) throw new HttpsError('permission-denied', 'You do not have access to this workspace');
-  return { ref, ws: snap.data(), role };
+  return { ref, ws: snap.data(), role, userData: userSnap.exists ? userSnap.data() : {} };
 }
 
 const opts = { maxInstances: 10, enforceAppCheck: false };
 
 export const createInstallUrl = onCall({ ...opts, secrets: [STATE_SECRET] }, async (request) => {
-  const { workspaceId } = request.data || {};
+  const { workspaceId, returnUrl } = request.data || {};
   await requireMember(request, workspaceId, ['lead_dev']);
-  const state = signState({ ws: workspaceId, uid: request.auth.uid }, STATE_SECRET.value());
+  const payload = { ws: workspaceId, uid: request.auth.uid };
+  if (typeof returnUrl === 'string' && returnUrl) payload.returnUrl = returnUrl;
+  const state = signState(payload, STATE_SECRET.value());
   return { url: `https://github.com/apps/${GITHUB_APP_SLUG.value()}/installations/new?state=${encodeURIComponent(state)}` };
+});
+
+export const listGithubRepos = onCall({ ...opts, secrets: [GITHUB_PRIVATE_KEY] }, async (request) => {
+  const { workspaceId } = request.data || {};
+  const { ws, userData } = await requireMember(request, workspaceId, ['lead_dev']);
+  const installationId = Number(userData?.githubInstallationId || ws.githubInstallationId || ws.github?.installationId || 0);
+  if (!Number.isSafeInteger(installationId) || installationId <= 0) {
+    return { connected: false, installationId: null, accountLogin: null, manageUrl: null, repos: [] };
+  }
+
+  const github = createGitHubApp({ appId: GITHUB_APP_ID.value(), privateKey: GITHUB_PRIVATE_KEY.value() });
+  const installation = await github.getInstallation(installationId).catch((err) => {
+    if (err?.status === 404) return null;
+    throw err;
+  });
+
+  if (!installation || installation.suspended_at) {
+    if (!installation && Number(userData?.githubInstallationId) === installationId) {
+      await db.doc(`users/${request.auth.uid}`).set(
+        { githubInstallationId: null, githubAccountLogin: null, updatedAt: FieldValue.serverTimestamp() },
+        { merge: true },
+      );
+    }
+    return { connected: false, installationId: null, accountLogin: null, manageUrl: null, repos: [] };
+  }
+
+  const accountLogin = installation.account?.login || userData?.githubAccountLogin || null;
+  if (Number(userData?.githubInstallationId) !== installationId || userData?.githubAccountLogin !== accountLogin) {
+    await db.doc(`users/${request.auth.uid}`).set(
+      { githubInstallationId: installationId, githubAccountLogin: accountLogin, updatedAt: FieldValue.serverTimestamp() },
+      { merge: true },
+    );
+  }
+
+  const allRepos = await github.listInstallationRepos(installationId);
+  const repos = await annotateReposWithLocks(allRepos, workspaceId);
+  return {
+    connected: true,
+    installationId,
+    accountLogin,
+    manageUrl: installation.html_url || `https://github.com/settings/installations/${installationId}`,
+    repos,
+  };
 });
 
 export const selectRepository = onCall({ ...opts, secrets: [GITHUB_PRIVATE_KEY] }, async (request) => {
   const { workspaceId, repoId } = request.data || {};
-  const { ref, ws } = await requireMember(request, workspaceId, ['lead_dev']);
-  const repo = ws.github?.repos?.find((r) => String(r.id) === String(repoId));
-  if (!repo) throw new HttpsError('not-found', 'Repository is not part of this installation');
+  const { ref, ws, userData } = await requireMember(request, workspaceId, ['lead_dev']);
+  const installationId = Number(userData?.githubInstallationId || ws.githubInstallationId || ws.github?.installationId || 0);
+  if (!Number.isSafeInteger(installationId) || installationId <= 0) {
+    throw new HttpsError('failed-precondition', 'Connect your GitHub account first');
+  }
+
+  const github = createGitHubApp({ appId: GITHUB_APP_ID.value(), privateKey: GITHUB_PRIVATE_KEY.value() });
+  const [installation, allRepos] = await Promise.all([
+    github.getInstallation(installationId).catch(() => null),
+    github.listInstallationRepos(installationId),
+  ]);
+  if (!installation) {
+    throw new HttpsError('failed-precondition', 'GitHub App installation is no longer active. Please reconnect GitHub.');
+  }
+
+  const repo = allRepos.find((r) => String(r.id) === String(repoId));
+  if (!repo) throw new HttpsError('not-found', 'Repository is not accessible under your GitHub installation');
+
+  const accountLogin = installation.account?.login || userData?.githubAccountLogin || null;
+  const accountType = installation.account?.type || null;
 
   let switched = false;
   await db.runTransaction(async (tx) => {
@@ -57,106 +128,105 @@ export const selectRepository = onCall({ ...opts, secrets: [GITHUB_PRIVATE_KEY] 
       workspaceId,
       repo,
       previousRepoId: prevMaster?.id,
-      installationId: ws.github?.installationId,
+      installationId,
       uid: request.auth.uid,
     });
     tx.update(ref, {
-      'github.repos': [repo],
-      'github.selectedRepo': repo,
-      'github.status': 'connected',
-      'github.connectedAt': FieldValue.serverTimestamp(),
-      ...masterRepoFields(repo),
+      github: {
+        installationId,
+        account: { login: accountLogin, type: accountType },
+        repos: [repo],
+        selectedRepo: repo,
+        status: 'connected',
+        connectedAt: FieldValue.serverTimestamp(),
+      },
+      ...masterRepoFields(repo, installationId),
     });
+    tx.set(
+      db.doc(`users/${request.auth.uid}`),
+      {
+        githubInstallationId: installationId,
+        githubAccountLogin: accountLogin,
+        updatedAt: FieldValue.serverTimestamp(),
+      },
+      { merge: true },
+    );
   });
 
   if (switched) {
     await wipeWorkspaceFeed(workspaceId);
   }
-  const { imported } = await backfillRepositoryActivity(workspaceId, ws.github.installationId, repo);
-  return { ok: true, imported, wiped: switched };
+  const { imported } = await backfillRepositoryActivity(workspaceId, installationId, repo);
+  return { ok: true, imported, wiped: switched, repo };
 });
 
-export const syncGithubInstallation = onCall({ ...opts, secrets: [GITHUB_PRIVATE_KEY] }, async (request) => {
-  const { workspaceId, installationId: requestedInstId } = request.data || {};
-  const { ref, ws } = await requireMember(request, workspaceId, ['lead_dev']);
+export const syncGithubInstallation = onCall({ ...opts, secrets: [GITHUB_PRIVATE_KEY, GITHUB_CLIENT_SECRET] }, async (request) => {
+  const { workspaceId, installationId: requestedInstId, code } = request.data || {};
+  const { ws, userData } = await requireMember(request, workspaceId, ['lead_dev']);
   try {
     const github = createGitHubApp({ appId: GITHUB_APP_ID.value(), privateKey: GITHUB_PRIVATE_KEY.value() });
 
-    let installationId = requestedInstId ? Number(requestedInstId) : ws.github?.installationId;
-    let installation = null;
-
-    if (installationId) {
-      installation = await github.getInstallation(installationId).catch(() => null);
+    const installationId = Number(requestedInstId || userData?.githubInstallationId || ws.githubInstallationId || ws.github?.installationId || 0);
+    if (!Number.isSafeInteger(installationId) || installationId <= 0) {
+      return { linked: false, repos: [] };
     }
 
-    if (!installation) {
-      const all = await github.listAppInstallations().catch(() => []);
-      for (const candidate of all || []) {
-        if (candidate.suspended_at) continue;
-        installation = candidate;
-        installationId = candidate.id;
-        break;
+    if (typeof code === 'string' && code) {
+      try {
+        const userToken = await exchangeOAuthCode({
+          clientId: GITHUB_CLIENT_ID.value(),
+          clientSecret: GITHUB_CLIENT_SECRET.value(),
+          code,
+        });
+        if (!(await userCanAccessInstallation(userToken, installationId))) {
+          throw new HttpsError('permission-denied', 'Your GitHub account does not have access to this installation');
+        }
+      } catch (oauthErr) {
+        if (oauthErr instanceof HttpsError) throw oauthErr;
       }
     }
 
-    if (!installation || !installationId) {
-      return { linked: false };
+    const installation = await github.getInstallation(installationId).catch(() => null);
+    if (!installation || installation.suspended_at) {
+      return { linked: false, repos: [] };
     }
+
+    const accountLogin = installation.account?.login || null;
+    await db.doc(`users/${request.auth.uid}`).set(
+      {
+        githubInstallationId: installationId,
+        githubAccountLogin: accountLogin,
+        updatedAt: FieldValue.serverTimestamp(),
+      },
+      { merge: true },
+    );
 
     const allRepos = await github.listInstallationRepos(installationId);
-    const availableRepos = await filterAvailableRepos(allRepos, workspaceId);
+    const repos = await annotateReposWithLocks(allRepos, workspaceId);
     const prevMaster = getMasterRepo(ws);
-    const existingSelected = prevMaster && availableRepos.find((r) => String(r.id) === String(prevMaster.id));
-    const selectedRepo = existingSelected || (availableRepos.length === 1 ? availableRepos[0] : null);
-    const status = selectedRepo ? 'connected' : 'pending_selection';
-    const switched = Boolean(prevMaster) && (!selectedRepo || String(prevMaster.id) !== String(selectedRepo.id));
+    const selectedRepo = prevMaster ? allRepos.find((r) => String(r.id) === String(prevMaster.id)) || null : null;
 
-    const linkRef = db.doc(`installations/${installationId}`);
-    await db.runTransaction(async (tx) => {
-      if (selectedRepo) {
-        await lockRepoInTx(tx, {
-          workspaceId,
-          repo: selectedRepo,
-          previousRepoId: prevMaster?.id,
-          installationId,
-          uid: request.auth.uid,
-        });
-      }
-      tx.set(
-        linkRef,
-        {
-          workspaceId,
-          account: installation.account?.login || null,
-          linkedBy: request.auth.uid,
-          linkedAt: FieldValue.serverTimestamp(),
-        },
-        { merge: true },
-      );
-      tx.update(ref, {
-        github: {
-          installationId,
-          account: { login: installation.account?.login || null, type: installation.account?.type || null },
-          repos: availableRepos,
-          selectedRepo,
-          status,
-          connectedAt: FieldValue.serverTimestamp(),
-        },
-        ...masterRepoFields(selectedRepo),
-      });
-    });
-
-    if (switched) {
-      await wipeWorkspaceFeed(workspaceId);
-    }
     let imported = 0;
     if (selectedRepo) {
       const res = await backfillRepositoryActivity(workspaceId, installationId, selectedRepo);
       imported = res.imported;
     }
-    return { linked: true, status, selectedRepo, repoCount: availableRepos.length, imported, wiped: switched };
+
+    return {
+      linked: true,
+      installationId,
+      accountLogin,
+      manageUrl: installation.html_url || `https://github.com/settings/installations/${installationId}`,
+      status: selectedRepo ? 'connected' : 'pending_selection',
+      selectedRepo,
+      repos,
+      repoCount: repos.length,
+      imported,
+      wiped: false,
+    };
   } catch (err) {
     if (err instanceof HttpsError) throw err;
-    return { linked: false, reason: err.message };
+    return { linked: false, reason: err.message, repos: [] };
   }
 });
 
@@ -164,14 +234,40 @@ export const disconnectGithub = onCall(opts, async (request) => {
   const { workspaceId } = request.data || {};
   const { ref, ws } = await requireMember(request, workspaceId, ['lead_dev']);
   const prevMaster = getMasterRepo(ws);
-  const batch = db.batch();
   if (prevMaster?.id) {
-    batch.delete(db.doc(`repoLinks/${prevMaster.id}`));
+    await releaseRepoLock(prevMaster.id, workspaceId);
   }
-  batch.update(ref, { github: null, ...masterRepoFields(null) });
-  await batch.commit();
+  await ref.update({ github: null, ...masterRepoFields(null, null) });
   await wipeWorkspaceFeed(workspaceId);
   return { ok: true, wiped: true };
+});
+
+export const deleteWorkspace = onCall({ ...opts, timeoutSeconds: 120 }, async (request) => {
+  const { workspaceId } = request.data || {};
+  const { ref, ws, role } = await requireMember(request, workspaceId);
+  const canDelete = role === 'owner' || (TECH_ROLES.includes(role) && !ws.ownerId);
+  if (!canDelete) {
+    throw new HttpsError('permission-denied', 'Only the Business Owner can delete this workspace');
+  }
+
+  const prevMaster = getMasterRepo(ws);
+  if (prevMaster?.id) {
+    await releaseRepoLock(prevMaster.id, workspaceId);
+  }
+
+  const cleanupBatch = db.batch();
+  const invitesSnap = await db.collection('invites').where('workspaceId', '==', workspaceId).get();
+  invitesSnap.docs.forEach((d) => cleanupBatch.delete(d.ref));
+  for (const memberUid of Object.keys(ws.members || {})) {
+    cleanupBatch.set(
+      db.doc(`users/${memberUid}`),
+      { workspaceIds: FieldValue.arrayRemove(workspaceId) },
+      { merge: true },
+    );
+  }
+  await cleanupBatch.commit();
+  await db.recursiveDelete(ref);
+  return { ok: true, workspaceId };
 });
 
 export const joinWorkspace = onCall(opts, async (request) => {

@@ -5,13 +5,31 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#2245ed" />
+    <meta name="application-name" content="DevBrief" />
+    <meta name="apple-mobile-web-app-title" content="DevBrief" />
     <meta name="description" content="DevBrief — turn raw GitHub commits into plain-English business updates in a private workspace." />
+    <meta property="og:site_name" content="DevBrief" />
+    <meta property="og:title" content="DevBrief — Plain-English GitHub Updates for Clients & Founders" />
+    <meta property="og:description" content="Turn raw GitHub commits into plain-English business updates in a private workspace." />
+    <meta property="og:url" content="https://devbrief.app" />
+    <meta property="og:type" content="website" />
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem('devbrief_theme');
+          var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+          var isDark = saved === 'dark' || ((!saved || saved === 'system') && prefersDark);
+          if (isDark) document.documentElement.classList.add('dark');
+          else document.documentElement.classList.remove('dark');
+        } catch (e) {}
+      })();
+    </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
     <title>DevBrief — Plain-English GitHub Updates for Clients & Founders</title>
   </head>
-  <body class="bg-ink-50 text-ink-900 antialiased">
+  <body class="bg-ink-50 text-ink-900 antialiased dark:bg-slate-950 dark:text-slate-100">
     <div id="root"></div>
     <script type="module" src="/src/main.jsx"></script>
   </body>

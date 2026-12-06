@@ -3,9 +3,6 @@ import { onRequest } from 'firebase-functions/v2/https';
 import { FieldValue } from 'firebase-admin/firestore';
 import { db } from './admin.js';
 import { createGitHubApp, exchangeOAuthCode, userCanAccessInstallation, verifyState } from './github.js';
-import { backfillRepositoryActivity } from './pipeline.js';
-import { filterAvailableRepos, lockRepoInTx, wipeWorkspaceFeed } from './repoLock.js';
-import { getMasterRepo, masterRepoFields } from './shared/master-repo.js';
 import { APP_URL, GITHUB_APP_ID, GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET, GITHUB_PRIVATE_KEY, STATE_SECRET } from './config.js';
 
 class SetupError extends Error {
@@ -15,28 +12,69 @@ class SetupError extends Error {
   }
 }
 
+function resolveReturnBase(candidate, fallback) {
+  const defaultBase = (fallback || 'https://devbrief.app').replace(/\/$/, '');
+  if (typeof candidate !== 'string' || !candidate) return defaultBase;
+  try {
+    const parsed = new URL(candidate);
+    const isAllowed =
+      parsed.origin === defaultBase ||
+      parsed.hostname === 'devbrief.app' ||
+      parsed.hostname.endsWith('.devbrief.app') ||
+      parsed.hostname === 'localhost' ||
+      parsed.hostname === '127.0.0.1';
+    return isAllowed ? parsed.origin : defaultBase;
+  } catch {
+    return defaultBase;
+  }
+}
+
 /**
- * GET /api/github/setup  (GitHub App "Callback URL")
+ * GET /api/github/setup  (GitHub App "Callback URL" / "Setup URL")
  *
- * Each GitHub App installation can serve multiple DevSync workspaces,
- * while each individual repository is strictly locked 1-to-1 to a single business workspace (`repoLinks/{repoId}`).
+ * Decoupled architecture:
+ * - Saves the GitHub App `githubInstallationId` + `githubAccountLogin` on the Lead Dev's user profile (`users/{uid}`).
+ * - Redirects back to `https://devbrief.app/settings` with workspace context preserved so the Lead Dev can
+ *   choose the exact 1 master repository for that workspace from the in-app dropdown without touching any other workspace.
  */
 export const githubSetup = onRequest({ secrets: [GITHUB_PRIVATE_KEY, GITHUB_CLIENT_SECRET, STATE_SECRET], maxInstances: 10 }, async (req, res) => {
-  const appUrl = APP_URL.value().replace(/\/$/, '');
-  const redirect = (query) => res.redirect(303, `${appUrl}/settings?${new URLSearchParams(query)}`);
+  const defaultAppUrl = (APP_URL.value() || 'https://devbrief.app').replace(/\/$/, '');
+
+  const { installation_id: installationIdRaw, state: stateToken, code, setup_action: setupAction } = req.query;
+  const state = stateToken ? verifyState(String(stateToken), STATE_SECRET.value()) : null;
+  const returnBase = resolveReturnBase(state?.returnUrl, defaultAppUrl);
+  const redirect = (query) => res.redirect(303, `${returnBase}/settings?${new URLSearchParams(query)}`);
 
   try {
-    const { installation_id: installationIdRaw, state: stateToken, code, setup_action: setupAction } = req.query;
-    const state = verifyState(stateToken, STATE_SECRET.value());
-    if (!state?.ws || !state?.uid) throw new SetupError('state');
     if (setupAction === 'request') return redirect({ github: 'error', reason: 'installation' });
+
     const installationId = Number(installationIdRaw);
-    if (!Number.isSafeInteger(installationId) || installationId <= 0) throw new SetupError('installation');
+    if (!Number.isSafeInteger(installationId) || installationId <= 0) {
+      throw new SetupError('installation');
+    }
+
+    // When GitHub redirects after "Manage GitHub Access" (setup_action=update) without a signed state token,
+    // pass the callback params to the authenticated frontend so it restores `pendingGithubWorkspaceId` and saves the link.
+    if (!state?.uid) {
+      const params = {
+        github: 'callback',
+        installation_id: String(installationId),
+        setup_action: typeof setupAction === 'string' && setupAction ? setupAction : 'update',
+      };
+      if (typeof code === 'string' && code) params.code = code;
+      return redirect(params);
+    }
 
     if (typeof code === 'string' && code) {
       try {
-        const userToken = await exchangeOAuthCode({ clientId: GITHUB_CLIENT_ID.value(), clientSecret: GITHUB_CLIENT_SECRET.value(), code });
-        if (!(await userCanAccessInstallation(userToken, installationId))) throw new SetupError('forbidden');
+        const userToken = await exchangeOAuthCode({
+          clientId: GITHUB_CLIENT_ID.value(),
+          clientSecret: GITHUB_CLIENT_SECRET.value(),
+          code,
+        });
+        if (!(await userCanAccessInstallation(userToken, installationId))) {
+          throw new SetupError('forbidden');
+        }
       } catch (oauthErr) {
         if (oauthErr instanceof SetupError) throw oauthErr;
         logger.warn('OAuth code verification skipped or failed; falling back to App JWT verification', { error: oauthErr.message });
@@ -47,69 +85,31 @@ export const githubSetup = onRequest({ secrets: [GITHUB_PRIVATE_KEY, GITHUB_CLIE
     const installation = await github.getInstallation(installationId).catch(() => {
       throw new SetupError('installation');
     });
-    const allRepos = await github.listInstallationRepos(installationId);
-    const availableRepos = await filterAvailableRepos(allRepos, state.ws);
-    const autoSelectedRepo = availableRepos.length === 1 ? availableRepos[0] : null;
 
-    const wsRef = db.doc(`workspaces/${state.ws}`);
-    const linkRef = db.doc(`installations/${installationId}`);
-    let switched = false;
-    await db.runTransaction(async (tx) => {
-      const wsSnap = await tx.get(wsRef);
-      const wsData = wsSnap.data();
-      const role = wsData?.members?.[state.uid];
+    // Verify caller is still a Lead Dev on the target workspace if workspaceId was included in state
+    if (state.ws) {
+      const wsSnap = await db.doc(`workspaces/${state.ws}`).get();
+      const role = wsSnap.data()?.members?.[state.uid];
       if (role !== 'lead_dev') throw new SetupError('forbidden');
-
-      const prevMaster = getMasterRepo(wsData);
-      switched = Boolean(prevMaster) && (!autoSelectedRepo || String(prevMaster.id) !== String(autoSelectedRepo.id));
-
-      if (autoSelectedRepo) {
-        await lockRepoInTx(tx, {
-          workspaceId: state.ws,
-          repo: autoSelectedRepo,
-          previousRepoId: prevMaster?.id,
-          installationId,
-          uid: state.uid,
-        });
-      } else if (prevMaster?.id) {
-        tx.delete(db.doc(`repoLinks/${prevMaster.id}`));
-      }
-
-      tx.set(
-        linkRef,
-        { workspaceId: state.ws, account: installation.account?.login || null, linkedBy: state.uid, linkedAt: FieldValue.serverTimestamp() },
-        { merge: true },
-      );
-      tx.update(wsRef, {
-        github: {
-          installationId,
-          account: { login: installation.account?.login || null, type: installation.account?.type || null },
-          repos: autoSelectedRepo ? [autoSelectedRepo] : availableRepos,
-          selectedRepo: autoSelectedRepo,
-          status: autoSelectedRepo ? 'connected' : 'pending_selection',
-          connectedAt: FieldValue.serverTimestamp(),
-        },
-        ...masterRepoFields(autoSelectedRepo),
-      });
-      tx.set(wsRef.collection('webhookLogs').doc(), {
-        event: 'installation',
-        action: 'linked',
-        deliveryId: `setup-${installationId}`,
-        status: 'processed',
-        message: `GitHub App linked on ${installation.account?.login} (${availableRepos.length} available repositories)`,
-        repo: autoSelectedRepo?.fullName || null,
-        receivedAt: FieldValue.serverTimestamp(),
-      });
-    });
-
-    if (switched) {
-      await wipeWorkspaceFeed(state.ws);
-    }
-    if (autoSelectedRepo) {
-      await backfillRepositoryActivity(state.ws, installationId, autoSelectedRepo);
     }
 
-    return redirect({ github: 'connected', ws: state.ws });
+    // Store GitHub installation strictly at the User level (`users/{uid}`) so it can be reused across workspaces
+    // without inheriting or colliding with any other workspace's master repository.
+    await db.doc(`users/${state.uid}`).set(
+      {
+        githubInstallationId: installationId,
+        githubAccountLogin: installation.account?.login || null,
+        updatedAt: FieldValue.serverTimestamp(),
+      },
+      { merge: true },
+    );
+
+    const query = {
+      github: 'connected',
+      installation_id: String(installationId),
+    };
+    if (state.ws) query.ws = state.ws;
+    return redirect(query);
   } catch (err) {
     const reason = err instanceof SetupError ? err.reason : 'installation';
     logger.warn('GitHub setup failed', { reason, error: err.message });

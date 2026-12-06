@@ -44,11 +44,11 @@ export function ToastProvider({ children }) {
             <div
               key={t.id}
               role="status"
-              className="pointer-events-auto flex w-full max-w-sm animate-card-in items-start gap-3 rounded-2xl bg-white px-4 py-3 text-sm shadow-card ring-1 ring-ink-200"
+              className="pointer-events-auto flex w-full max-w-sm animate-card-in items-start gap-3 rounded-2xl bg-white px-4 py-3 text-sm shadow-card ring-1 ring-ink-200 dark:bg-slate-900 dark:ring-slate-700"
             >
               <Icon className={cn('mt-0.5 h-5 w-5 shrink-0', STYLES[t.type])} />
-              <p className="flex-1 text-ink-800">{t.message}</p>
-              <button onClick={() => dismiss(t.id)} className="-m-1 p-1 text-ink-400 hover:text-ink-600" aria-label="Dismiss">
+              <p className="flex-1 text-ink-800 dark:text-slate-100">{t.message}</p>
+              <button onClick={() => dismiss(t.id)} className="-m-1 p-1 text-ink-400 hover:text-ink-600 dark:text-slate-400 dark:hover:text-slate-200" aria-label="Dismiss">
                 <X className="h-4 w-4" />
               </button>
             </div>

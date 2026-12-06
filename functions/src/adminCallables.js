@@ -298,13 +298,11 @@ export const adminDeleteWorkspace = onCall({ ...opts, timeoutSeconds: 120 }, asy
   const ws = wsSnap.data();
   const masterRepo = getMasterRepo(ws);
 
-  // Release master repo lock, installation mapping, invites, and user workspaceIds
+  // Release master repo lock (both repoLocks and legacy repoLinks), invites, and user workspaceIds
   const cleanupBatch = db.batch();
   if (masterRepo?.id) {
+    cleanupBatch.delete(db.doc(`repoLocks/${masterRepo.id}`));
     cleanupBatch.delete(db.doc(`repoLinks/${masterRepo.id}`));
-  }
-  if (ws.github?.installationId) {
-    cleanupBatch.delete(db.doc(`installations/${ws.github.installationId}`));
   }
   const invitesSnap = await db.collection('invites').where('workspaceId', '==', workspaceId).get();
   invitesSnap.docs.forEach((d) => cleanupBatch.delete(d.ref));

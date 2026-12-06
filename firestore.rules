@@ -66,6 +66,7 @@ service cloud.firestore {
       return [
         'workspaceIds', 'plan', 'status',
         'displayName', 'email', 'photoURL',
+        'githubInstallationId', 'githubAccountLogin',
         'createdAt', 'updatedAt', 'lastLoginAt'
       ];
     }
@@ -97,6 +98,8 @@ service cloud.firestore {
         && validWorkspaceIdsField(request.resource.data)
         && (!('plan' in request.resource.data) || request.resource.data.plan == 'free')
         && (!('status' in request.resource.data) || request.resource.data.status == 'active')
+        && !('githubInstallationId' in request.resource.data)
+        && !('githubAccountLogin' in request.resource.data)
       );
 
       allow update: if isSuperAdmin() || (
@@ -115,6 +118,16 @@ service cloud.firestore {
             ? ('status' in request.resource.data && request.resource.data.status == resource.data.status)
             : (!('status' in request.resource.data) || request.resource.data.status == 'active')
         )
+        && (
+          ('githubInstallationId' in resource.data)
+            ? ('githubInstallationId' in request.resource.data && request.resource.data.githubInstallationId == resource.data.githubInstallationId)
+            : !('githubInstallationId' in request.resource.data)
+        )
+        && (
+          ('githubAccountLogin' in resource.data)
+            ? ('githubAccountLogin' in request.resource.data && request.resource.data.githubAccountLogin == resource.data.githubAccountLogin)
+            : !('githubAccountLogin' in request.resource.data)
+        )
       );
 
       allow delete: if isSuperAdmin();
@@ -130,7 +143,12 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
-    // repoId -> workspaceId lock (1 repo = 1 business). Server only.
+    // Global 1-repo-per-workspace lock (`repoLocks/{repoId}`). Server only.
+    match /repoLocks/{repoId} {
+      allow read, write: if false;
+    }
+
+    // Legacy repoId -> workspaceId lock collection. Server only.
     match /repoLinks/{repoId} {
       allow read, write: if false;
     }
@@ -165,7 +183,7 @@ service cloud.firestore {
         && isNotSuspended()
         && request.resource.data.keys().hasOnly([
           'name', 'ownerId', 'plan', 'members', 'profiles', 'inviteCode', 'ticketCounter',
-          'github', 'masterRepoId', 'masterRepoFullName',
+          'github', 'githubInstallationId', 'masterRepoId', 'masterRepoFullName', 'masterRepoPrivate',
           'businessProfile', 'workspaceLinks', 'deletionRequest', 'createdAt'
         ])
         && (!('plan' in request.resource.data) || request.resource.data.plan == 'free')
@@ -178,8 +196,10 @@ service cloud.firestore {
         && isStr(request.resource.data.name, 2, 60)
         && request.resource.data.ticketCounter == 0
         && request.resource.data.github == null
+        && (!('githubInstallationId' in request.resource.data) || request.resource.data.githubInstallationId == null)
         && (!('masterRepoId' in request.resource.data) || request.resource.data.masterRepoId == null)
         && (!('masterRepoFullName' in request.resource.data) || request.resource.data.masterRepoFullName == null)
+        && (!('masterRepoPrivate' in request.resource.data) || request.resource.data.masterRepoPrivate == null)
         && request.resource.data.createdAt == request.time;
 
       allow update: if isSuperAdmin() || (signedIn() && isNotSuspended() && request.auth.uid in resource.data.members && (
@@ -189,7 +209,7 @@ service cloud.firestore {
           && isStr(request.resource.data.name, 2, 60))
         // lead_dev exclusively controls the master repository connection, plus links & deletion requests
         || (resource.data.members[request.auth.uid] == 'lead_dev'
-          && onlyChanges(['github', 'masterRepoId', 'masterRepoFullName', 'workspaceLinks', 'deletionRequest']))
+          && onlyChanges(['github', 'githubInstallationId', 'masterRepoId', 'masterRepoFullName', 'masterRepoPrivate', 'workspaceLinks', 'deletionRequest']))
         // developer can manage live/preview links and submit/clear a deletion request (never master repo)
         || (resource.data.members[request.auth.uid] == 'developer'
           && onlyChanges(['workspaceLinks', 'deletionRequest']))

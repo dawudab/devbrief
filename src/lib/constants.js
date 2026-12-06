@@ -5,21 +5,21 @@ export const STATUS_ICONS = { todo: Circle, in_progress: CircleDashed, completed
 export const REACTIONS = ['👍', '🚀', '❤️', '👀'];
 
 export const IMPACT_META = {
-  feature: { label: 'New feature', icon: Sparkles, chip: 'bg-violet-50 text-violet-700 ring-violet-200', dot: 'bg-violet-500' },
-  fix: { label: 'Fix', icon: Wrench, chip: 'bg-emerald-50 text-emerald-700 ring-emerald-200', dot: 'bg-emerald-500' },
-  improvement: { label: 'Improvement', icon: Zap, chip: 'bg-sky-50 text-sky-700 ring-sky-200', dot: 'bg-sky-500' },
-  security: { label: 'Security', icon: ShieldCheck, chip: 'bg-amber-50 text-amber-700 ring-amber-200', dot: 'bg-amber-500' },
-  maintenance: { label: 'Behind the scenes', icon: Cog, chip: 'bg-ink-100 text-ink-600 ring-ink-200', dot: 'bg-ink-400' },
+  feature: { label: 'New feature', icon: Sparkles, chip: 'bg-violet-50 text-violet-700 ring-violet-200 dark:bg-violet-950/50 dark:text-violet-300 dark:ring-violet-800/60', dot: 'bg-violet-500' },
+  fix: { label: 'Fix', icon: Wrench, chip: 'bg-emerald-50 text-emerald-700 ring-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:ring-emerald-800/60', dot: 'bg-emerald-500' },
+  improvement: { label: 'Improvement', icon: Zap, chip: 'bg-sky-50 text-sky-700 ring-sky-200 dark:bg-sky-950/50 dark:text-sky-300 dark:ring-sky-800/60', dot: 'bg-sky-500' },
+  security: { label: 'Security', icon: ShieldCheck, chip: 'bg-amber-50 text-amber-700 ring-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:ring-amber-800/60', dot: 'bg-amber-500' },
+  maintenance: { label: 'Behind the scenes', icon: Cog, chip: 'bg-ink-100 text-ink-600 ring-ink-200 dark:bg-slate-800 dark:text-slate-300 dark:ring-slate-700', dot: 'bg-ink-400' },
 };
 
 export const TONES = {
-  emerald: 'bg-emerald-50 text-emerald-700 ring-emerald-200',
-  amber: 'bg-amber-50 text-amber-700 ring-amber-200',
-  sky: 'bg-sky-50 text-sky-700 ring-sky-200',
-  rose: 'bg-rose-50 text-rose-700 ring-rose-200',
-  violet: 'bg-violet-50 text-violet-700 ring-violet-200',
-  ink: 'bg-ink-100 text-ink-600 ring-ink-200',
-  brand: 'bg-brand-50 text-brand-700 ring-brand-200',
+  emerald: 'bg-emerald-50 text-emerald-700 ring-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:ring-emerald-800/60',
+  amber: 'bg-amber-50 text-amber-700 ring-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:ring-amber-800/60',
+  sky: 'bg-sky-50 text-sky-700 ring-sky-200 dark:bg-sky-950/50 dark:text-sky-300 dark:ring-sky-800/60',
+  rose: 'bg-rose-50 text-rose-700 ring-rose-200 dark:bg-rose-950/50 dark:text-rose-300 dark:ring-rose-800/60',
+  violet: 'bg-violet-50 text-violet-700 ring-violet-200 dark:bg-violet-950/50 dark:text-violet-300 dark:ring-violet-800/60',
+  ink: 'bg-ink-100 text-ink-600 ring-ink-200 dark:bg-slate-800 dark:text-slate-300 dark:ring-slate-700',
+  brand: 'bg-brand-50 text-brand-700 ring-brand-200 dark:bg-brand-950/60 dark:text-brand-300 dark:ring-brand-800/60',
 };
 
 export const TICKET_STATUSES = [

@@ -1,5 +1,5 @@
 /**
- * DevSync 5-role RBAC. Pure module shared by the web app and Cloud Functions.
+ * DevBrief 5-role RBAC. Pure module shared by the web app and Cloud Functions.
  *
  * owner       Business Admin   — business settings, approvals, team & roles
  * lead_dev    Technical Admin  — GitHub master repo, feed moderation, team & roles (max 3 per workspace)

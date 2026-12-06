@@ -497,4 +497,49 @@ describe('3-tier plans, suspended accounts & super-admin security', () => {
     await assertSucceeds(deleteDoc(doc(adminDb, 'workspaces/B')));
     await assertSucceeds(deleteDoc(doc(adminDb, `users/${OWNER_A}`)));
   });
+
+  test('repoLocks is server-only and user githubInstallationId cannot be tampered with by clients', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore();
+      await setDoc(doc(db, 'repoLocks/501'), {
+        workspaceId: 'A',
+        repoFullName: 'acme/app',
+        lockedByUid: LEAD_A,
+      });
+      await setDoc(doc(db, `users/${LEAD_A}`), {
+        workspaceIds: ['A'],
+        plan: 'free',
+        status: 'active',
+        githubInstallationId: 9001,
+        githubAccountLogin: 'acme-dev',
+      });
+    });
+
+    // Clients cannot read or write repoLocks/{repoId}
+    await assertFails(getDoc(doc(as(LEAD_A), 'repoLocks/501')));
+    await assertFails(setDoc(doc(as(LEAD_A), 'repoLocks/502'), { workspaceId: 'A', repoFullName: 'acme/other' }));
+    await assertFails(deleteDoc(doc(as(LEAD_A), 'repoLocks/501')));
+
+    // Lead dev can still update their own displayName while preserving server-written githubInstallationId
+    await assertSucceeds(updateDoc(doc(as(LEAD_A), `users/${LEAD_A}`), { displayName: 'Lead Dev A' }));
+    // Client cannot spoof or overwrite githubInstallationId / githubAccountLogin
+    await assertFails(updateDoc(doc(as(LEAD_A), `users/${LEAD_A}`), { githubInstallationId: 999999 }));
+    await assertFails(updateDoc(doc(as(LEAD_A), `users/${LEAD_A}`), { githubAccountLogin: 'spoofed' }));
+
+    // Lead dev can update masterRepoPrivate & githubInstallationId on their workspace, while non-lead cannot
+    await assertSucceeds(
+      updateDoc(doc(as(LEAD_A), 'workspaces/A'), {
+        masterRepoId: '501',
+        masterRepoFullName: 'acme/app',
+        masterRepoPrivate: true,
+        githubInstallationId: 9001,
+      }),
+    );
+    await assertFails(
+      updateDoc(doc(as(DEV_A), 'workspaces/A'), {
+        masterRepoPrivate: true,
+        githubInstallationId: 9001,
+      }),
+    );
+  });
 });

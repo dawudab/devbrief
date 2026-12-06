@@ -84,8 +84,8 @@ function resolveActiveBackend() {
  * Tickets:    subscribeTickets(wsId, cb), createTicket(wsId, data, author), updateTicket(wsId, ticketId, patch, actor, activityEntry?)
  * Milestones: subscribeMilestones(wsId, cb), createMilestone(wsId, data, uid), updateMilestone(wsId, milestoneId, patch), deleteMilestone(wsId, milestoneId)
  * Digests:    subscribeWeeklyDigests(wsId, cb)
- * GitHub:     (lead_dev only) startGithubInstall(wsId), selectRepository(wsId, repoId), syncGithubInstallation(wsId, installationId?),
- *             disconnectGithub(wsId); subscribeWebhookLogs(wsId, cb).
+ * GitHub:     (lead_dev only) startGithubInstall(wsId), listGithubRepos(wsId), selectRepository(wsId, repoId),
+ *             syncGithubInstallation(wsId, installationId?, code?), disconnectGithub(wsId); subscribeWebhookLogs(wsId, cb).
  * Admin:      adminGetDashboard(), adminSetUserPlan(uid, plan), adminSetUserStatus(uid, status),
  *             adminDeleteUser(uid), adminDeleteWorkspace(wsId)
  * Testing:    simulateEvent(wsId)

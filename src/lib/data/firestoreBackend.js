@@ -71,7 +71,7 @@ function listen(q, cb, onError) {
     q,
     (snap) => cb(snap.docs.map(toPlain)),
     (err) => {
-      console.error('[DevSync] Firestore listener error', err);
+      console.error('[DevBrief] Firestore listener error', err);
       onError?.(err);
       cb([]);
     },
@@ -99,7 +99,7 @@ export function createFirestoreBackend() {
 
     onAuthChange(cb) {
       getRedirectResult(auth).catch((err) => {
-        console.warn('[DevSync] Google redirect sign-in failed', err);
+        console.warn('[DevBrief] Google redirect sign-in failed', err);
       });
       return onAuthStateChanged(auth, async (u) => {
         if (!u) {
@@ -207,9 +207,11 @@ export function createFirestoreBackend() {
             workspaceIds: d?.workspaceIds || [],
             displayName: d?.displayName || null,
             email: d?.email || null,
+            githubInstallationId: d?.githubInstallationId ?? null,
+            githubAccountLogin: d?.githubAccountLogin ?? null,
           });
         },
-        () => cb({ uid, plan: 'free', status: 'active', workspaceIds: [] }),
+        () => cb({ uid, plan: 'free', status: 'active', workspaceIds: [], githubInstallationId: null, githubAccountLogin: null }),
       );
     },
 
@@ -346,8 +348,10 @@ export function createFirestoreBackend() {
         inviteCode: generateInviteCode(),
         ticketCounter: 0,
         github: null,
+        githubInstallationId: null,
         masterRepoId: null,
         masterRepoFullName: null,
+        masterRepoPrivate: null,
         businessProfile: extras.businessProfile || { tagline: '', industry: '' },
         workspaceLinks: extras.workspaceLinks || { productionUrl: '', stagingUrl: '', designUrl: '' },
         deletionRequest: null,
@@ -379,11 +383,8 @@ export function createFirestoreBackend() {
       await updateDoc(ws(wsId), patch);
     },
 
-    async deleteWorkspace(wsId, uid) {
-      await deleteDoc(ws(wsId));
-      if (uid) {
-        await updateDoc(doc(db, 'users', uid), { workspaceIds: arrayRemove(wsId) }).catch(() => {});
-      }
+    async deleteWorkspace(wsId) {
+      await call('deleteWorkspace', { workspaceId: wsId });
     },
 
     async requestWorkspaceDeletion(wsId, reason, actor) {
@@ -582,12 +583,18 @@ export function createFirestoreBackend() {
     },
 
     async startGithubInstall(wsId) {
-      const { url } = await call('createInstallUrl', { workspaceId: wsId });
+      try {
+        localStorage.setItem('pendingGithubWorkspaceId', wsId);
+      } catch {
+        // ignore storage errors
+      }
+      const { url } = await call('createInstallUrl', { workspaceId: wsId, returnUrl: window.location.origin });
       window.location.assign(url);
       return { redirected: true };
     },
+    listGithubRepos: (wsId) => call('listGithubRepos', { workspaceId: wsId }),
     selectRepository: (wsId, repoId) => call('selectRepository', { workspaceId: wsId, repoId }),
-    syncGithubInstallation: (wsId, installationId) => call('syncGithubInstallation', { workspaceId: wsId, installationId }),
+    syncGithubInstallation: (wsId, installationId, code) => call('syncGithubInstallation', { workspaceId: wsId, installationId, code }),
     disconnectGithub: (wsId) => call('disconnectGithub', { workspaceId: wsId }),
 
     subscribeWebhookLogs(wsId, cb) {

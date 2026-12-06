@@ -1,5 +1,5 @@
 /**
- * Normalizes raw GitHub webhook payloads into DevSync "changes" and feed update documents.
+ * Normalizes raw GitHub webhook payloads into DevBrief "changes" and feed update documents.
  * Pure module shared by the web app (Demo Mode) and Cloud Functions.
  */
 

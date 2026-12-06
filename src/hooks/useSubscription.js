@@ -14,7 +14,7 @@ export function useSubscription(subscribe, deps) {
       return;
     }
     let settled = false;
-    setState((s) => ({ data: s.data, loading: s.data === null }));
+    setState({ data: null, loading: true });
     const timer = setTimeout(() => {
       if (!settled) setState((s) => ({ data: s.data ?? [], loading: false }));
     }, 4000);

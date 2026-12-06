@@ -1,5 +1,5 @@
 /**
- * DevSync translation core.
+ * DevBrief translation core.
  *
  * Pure, dependency-free module shared by the web app (Demo Mode) and Cloud Functions.
  * - `heuristicTranslate` turns a normalized change into a plain-English summary without any AI.
