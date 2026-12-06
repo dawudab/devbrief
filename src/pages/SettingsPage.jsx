@@ -21,6 +21,7 @@ import { Avatar } from '@/components/ui/Avatar';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
+import { Select } from '@/components/ui/Select';
 import { cn, formatInviteMessage, shareInvite } from '@/lib/utils';
 
 function Section({ title, description, children }) {
@@ -361,19 +362,20 @@ export function SettingsPage() {
               <span>{t('settings.yourLockedRole')}</span>
               <Badge tone={roleMeta(role).tone}>{t(`role.${role}`)}</Badge>
             </div>
-            <select
+            <Select
               value={role}
               disabled={savingKey === 'self-role'}
               onChange={(e) => handleSelfRoleChange(e.target.value)}
               aria-label={t('settings.myRole')}
-              className="h-10 rounded-xl border-0 bg-ink-50 px-3 text-sm font-medium text-ink-800 ring-1 ring-inset ring-ink-200 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500 dark:bg-slate-800/70 dark:text-slate-100 dark:ring-slate-800 dark:focus:bg-slate-800"
+              wrapperClassName="w-auto min-w-[160px]"
+              className="h-10 py-0 text-sm"
             >
               {SELF_ASSIGNABLE_ROLES.map((r) => (
-                <option key={r} value={r}>
+                <option key={r} value={r} className="bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100">
                   {t(`role.${r}`)}
                 </option>
               ))}
-            </select>
+            </Select>
           </div>
         ) : (
           <div className="flex items-center gap-2.5 rounded-2xl bg-ink-50 p-3 text-xs text-ink-600 ring-1 ring-inset ring-ink-200 dark:bg-slate-800/70 dark:text-slate-300 dark:ring-slate-800">
@@ -484,7 +486,7 @@ export function SettingsPage() {
                 <span className="mb-1 flex items-center gap-1.5 text-xs font-medium text-ink-600 dark:text-slate-300">
                   <Sparkles className="h-3.5 w-3.5" /> {t('settings.aiProvider')}
                 </span>
-                <select
+                <Select
                   value={customAi.provider}
                   onChange={(e) => {
                     const next = e.target.value;
@@ -497,14 +499,14 @@ export function SettingsPage() {
                     };
                     setCustomAi((c) => ({ ...c, provider: next, model: c.model || defaultModels[next] || '' }));
                   }}
-                  className={inputCls}
+                  className="h-11 py-0"
                 >
-                  <option value="default">{t('settings.aiDefaultOption')}</option>
-                  <option value="openai">{t('settings.aiOpenAiOption')}</option>
-                  <option value="anthropic">{t('settings.aiAnthropicOption')}</option>
-                  <option value="gemini">{t('settings.aiGeminiOption')}</option>
-                  <option value="custom">{t('settings.aiCustomOption')}</option>
-                </select>
+                  <option value="default" className="bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100">{t('settings.aiDefaultOption')}</option>
+                  <option value="openai" className="bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100">{t('settings.aiOpenAiOption')}</option>
+                  <option value="anthropic" className="bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100">{t('settings.aiAnthropicOption')}</option>
+                  <option value="gemini" className="bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100">{t('settings.aiGeminiOption')}</option>
+                  <option value="custom" className="bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100">{t('settings.aiCustomOption')}</option>
+                </Select>
               </label>
 
               {customAi.provider !== 'default' && (
@@ -644,23 +646,24 @@ export function SettingsPage() {
               </div>
             ) : (
               <div className="flex flex-wrap items-center gap-2">
-                <select
+                <Select
                   value={effectiveInviteRole}
                   onChange={(e) => setInviteRole(e.target.value)}
-                  className="h-10 min-w-0 max-w-full flex-1 rounded-xl border-0 bg-white px-3 text-sm font-medium text-slate-800 ring-1 ring-inset ring-slate-200 focus:outline-none focus:ring-2 focus:ring-brand-500 dark:bg-slate-900 dark:text-slate-100 dark:ring-slate-700"
+                  wrapperClassName="min-w-0 flex-1"
+                  className="h-10 bg-white py-0 dark:bg-slate-900"
                 >
-                  {allowedInviteRoles.includes('developer') && <option value="developer" className="dark:bg-slate-900 dark:text-slate-100">{t('settings.roleOptionDev')}</option>}
+                  {allowedInviteRoles.includes('developer') && <option value="developer" className="bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100">{t('settings.roleOptionDev')}</option>}
                   {allowedInviteRoles.includes('lead_dev') && (
-                    <option value="lead_dev" disabled={leadDevLimitReached} className="dark:bg-slate-900 dark:text-slate-100">
+                    <option value="lead_dev" disabled={leadDevLimitReached} className="bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100">
                       {t('settings.roleOptionLeadDev')} {leadDevLimitReached ? `(${t('settings.leadDevLimitReached')})` : ''}
                     </option>
                   )}
-                  {allowedInviteRoles.includes('team_member') && <option value="team_member" className="dark:bg-slate-900 dark:text-slate-100">{t('settings.roleOptionTeam')}</option>}
-                  {allowedInviteRoles.includes('investor') && <option value="investor" className="dark:bg-slate-900 dark:text-slate-100">{t('settings.roleOptionInvestor')}</option>}
+                  {allowedInviteRoles.includes('team_member') && <option value="team_member" className="bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100">{t('settings.roleOptionTeam')}</option>}
+                  {allowedInviteRoles.includes('investor') && <option value="investor" className="bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100">{t('settings.roleOptionInvestor')}</option>}
                   {allowedInviteRoles.includes('owner') && (
-                    <option value="owner" className="dark:bg-slate-900 dark:text-slate-100">{hasOwner ? t('settings.roleOptionCoOwner') : t('settings.roleOptionOwner')}</option>
+                    <option value="owner" className="bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100">{hasOwner ? t('settings.roleOptionCoOwner') : t('settings.roleOptionOwner')}</option>
                   )}
-                </select>
+                </Select>
                 <Button
                   size="sm"
                   icon={UserPlus}
@@ -757,7 +760,7 @@ export function SettingsPage() {
                   </button>
                   {canEditThisMember && (
                     <div className="flex items-center gap-1.5">
-                      <select
+                      <Select
                         value={memberRole}
                         onChange={(e) =>
                           backend
@@ -766,19 +769,20 @@ export function SettingsPage() {
                             .catch(toast.error)
                         }
                         aria-label={`Role for ${memberProfile.name}`}
-                        className="h-8 rounded-lg border-0 bg-slate-50 px-2 text-xs font-medium text-slate-700 ring-1 ring-inset ring-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:ring-slate-700"
+                        wrapperClassName="w-auto min-w-[110px]"
+                        className="h-8 rounded-lg py-0 pe-8 ps-2.5 text-xs"
                       >
                         {Object.values(ROLES).map((r) => {
                           const disableLeadDev = r.value === 'lead_dev' && memberRole !== 'lead_dev' && leadDevLimitReached;
                           const disableOwner = r.value === 'owner' && !isOwner;
                           return (
-                            <option key={r.value} value={r.value} disabled={disableLeadDev || disableOwner} className="dark:bg-slate-900 dark:text-slate-100">
+                            <option key={r.value} value={r.value} disabled={disableLeadDev || disableOwner} className="bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100">
                               {t(`role.${r.value}Short`)}
                               {disableLeadDev ? ' (max 3)' : ''}
                             </option>
                           );
                         })}
-                      </select>
+                      </Select>
                       <button
                         onClick={() => backend.removeMember(workspaceId, uid).then(() => toast.success('Member removed')).catch(toast.error)}
                         aria-label="Remove member"

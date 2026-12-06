@@ -41,9 +41,9 @@ function OwnerOverview({ updates, tickets }) {
   const inProgress = recent.length - shipped;
   const openRequests = tickets.filter((t) => t.status !== 'completed').length;
   const items = [
-    { label: t('feed.shippedWeek'), value: shipped, icon: Rocket, color: 'bg-emerald-50 text-emerald-600' },
-    { label: t('feed.inWorks'), value: inProgress, icon: Hammer, color: 'bg-sky-50 text-sky-600' },
-    { label: t('feed.openRequests'), value: openRequests, icon: ClipboardList, color: 'bg-amber-50 text-amber-600', to: '/requests' },
+    { label: t('feed.shippedWeek'), value: shipped, icon: Rocket, color: 'bg-emerald-50 text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-400' },
+    { label: t('feed.inWorks'), value: inProgress, icon: Hammer, color: 'bg-sky-50 text-sky-600 dark:bg-sky-500/15 dark:text-sky-400' },
+    { label: t('feed.openRequests'), value: openRequests, icon: ClipboardList, color: 'bg-amber-50 text-amber-600 dark:bg-amber-500/15 dark:text-amber-400', to: '/requests' },
   ];
   return (
     <div className="grid grid-cols-3 gap-2.5">
@@ -158,20 +158,19 @@ export function FeedPage() {
 
       <DeletionRequestBanner />
 
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12 lg:items-start">
-        {(repo || !isDeveloper) && (
-          <aside className="space-y-4 lg:sticky lg:top-24 lg:col-span-5">
-            {!isDeveloper && (
-              <>
-                <ExecutiveDigestCard updates={updates} milestones={milestones} digests={digests} />
-                <LiveLinksBar />
-              </>
-            )}
-            {repo && (isDeveloper ? <DevStats updates={updates} /> : <OwnerOverview updates={updates} tickets={tickets} />)}
-          </aside>
-        )}
+      {/* Top full-width overview / 4-column DevStats bar */}
+      {isDeveloper ? (
+        repo && <DevStats updates={updates} />
+      ) : (
+        <div className="space-y-4">
+          <ExecutiveDigestCard updates={updates} milestones={milestones} digests={digests} />
+          <LiveLinksBar />
+          {repo && <OwnerOverview updates={updates} tickets={tickets} />}
+        </div>
+      )}
 
-        <div className={cn('space-y-4', repo || !isDeveloper ? 'lg:col-span-7' : 'lg:col-span-12')}>
+      {/* Full-width feed stream */}
+      <div className="w-full space-y-4">
           {!repo && isLeadDev && (
             <EmptyState
               icon={Github}
@@ -233,7 +232,7 @@ export function FeedPage() {
                 {feedCap && (hiddenUpdatesCount > 0 || visible.length >= feedCap) && (
                   <div className="flex flex-wrap items-center justify-between gap-3 rounded-3xl bg-white p-5 shadow-card ring-1 ring-ink-200/80 dark:bg-slate-900 dark:ring-slate-800">
                     <div className="flex items-start gap-3">
-                      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-brand-50 text-brand-600 ring-1 ring-brand-200">
+                      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-brand-50 text-brand-600 ring-1 ring-brand-200 dark:bg-brand-500/15 dark:text-brand-400 dark:ring-brand-500/30">
                         <Lock className="h-4 w-4" />
                       </span>
                       <div>
@@ -253,7 +252,6 @@ export function FeedPage() {
               </>
             )}
           </section>
-        </div>
       </div>
     </div>
   );

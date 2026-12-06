@@ -7,6 +7,7 @@ import { useWorkspace } from '@/context/WorkspaceContext';
 import { useToast } from '@/context/ToastContext';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
+import { Select } from '@/components/ui/Select';
 import { formatDateTime } from '@/lib/utils';
 
 const PERMISSIONS = [
@@ -274,7 +275,7 @@ export function GitHubConnection() {
         </div>
 
         {changing && activeMasterRepoId && (
-          <p className="rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-800 ring-1 ring-inset ring-amber-200">
+          <p className="rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-800 ring-1 ring-inset ring-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:ring-amber-500/30">
             Switching the master repository will clear all existing feed posts from{' '}
             <span className="font-mono font-semibold">{workspace?.masterRepoFullName || gh?.selectedRepo?.fullName}</span> before importing the newly selected repository.
           </p>
@@ -282,7 +283,7 @@ export function GitHubConnection() {
 
         {loadingRepos && !catalog ? (
           <div className="flex items-center justify-center gap-2 rounded-2xl bg-ink-50 p-4 text-sm text-ink-500 ring-1 ring-inset ring-ink-200">
-            <RefreshCw className="h-4 w-4 animate-spin text-brand-600" />
+            <RefreshCw className="h-4 w-4 animate-spin text-brand-600 dark:text-brand-300" />
             <span>Loading your GitHub repositories…</span>
           </div>
         ) : (
@@ -291,24 +292,29 @@ export function GitHubConnection() {
               <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-ink-500">
                 Repository ({repos.length} total · {availableCount} available)
               </span>
-              <select
+              <Select
                 value={selectedRepoId}
                 onChange={(e) => setSelectedRepoId(e.target.value)}
                 disabled={selecting || loadingRepos || availableCount === 0}
-                className="h-11 w-full rounded-xl border-0 bg-ink-50 px-3.5 font-mono text-sm text-ink-900 ring-1 ring-inset ring-ink-200 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500 disabled:cursor-not-allowed disabled:opacity-60 dark:bg-slate-800/80 dark:text-slate-100 dark:ring-slate-700 dark:focus:bg-slate-800"
+                className="h-11 font-mono text-sm"
               >
-                <option value="">
+                <option value="" className="bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100">
                   {availableCount === 0
                     ? 'All repositories are already in use by other workspaces'
                     : 'Choose a repository…'}
                 </option>
                 {repos.map((r) => (
-                  <option key={r.id} value={String(r.id)} disabled={r.inUseByOtherWorkspace}>
+                  <option
+                    key={r.id}
+                    value={String(r.id)}
+                    disabled={r.inUseByOtherWorkspace}
+                    className="bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100"
+                  >
                     {r.fullName} ({r.private ? 'Private' : 'Public'})
                     {r.inUseByOtherWorkspace ? ' — In use by another workspace' : ''}
                   </option>
                 ))}
-              </select>
+              </Select>
             </label>
 
             {selectedRepoId && (() => {
@@ -316,7 +322,7 @@ export function GitHubConnection() {
               if (!chosen) return null;
               return (
                 <div className="flex items-center gap-2 rounded-xl bg-brand-50/70 px-3 py-2 text-xs text-brand-900 ring-1 ring-inset ring-brand-200/70 dark:bg-brand-950/50 dark:text-brand-200 dark:ring-brand-800/60">
-                  {chosen.private ? <Lock className="h-3.5 w-3.5 shrink-0 text-brand-600" /> : <Globe className="h-3.5 w-3.5 shrink-0 text-brand-600" />}
+                  {chosen.private ? <Lock className="h-3.5 w-3.5 shrink-0 text-brand-600 dark:text-brand-300" /> : <Globe className="h-3.5 w-3.5 shrink-0 text-brand-600 dark:text-brand-300" />}
                   <span className="min-w-0 flex-1 truncate font-mono">{chosen.fullName}</span>
                   <Badge tone={chosen.private ? 'ink' : 'sky'}>{chosen.private ? 'Private' : 'Public'}</Badge>
                 </div>
@@ -383,7 +389,7 @@ export function GitHubConnection() {
       <ul className="space-y-2 rounded-2xl bg-ink-50 p-3">
         {PERMISSIONS.map(({ icon: Icon, text }) => (
           <li key={text} className="flex items-center gap-2.5 text-sm text-ink-700">
-            <Icon className="h-4 w-4 shrink-0 text-emerald-600" /> {text}
+            <Icon className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-300" /> {text}
           </li>
         ))}
       </ul>

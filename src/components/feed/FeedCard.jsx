@@ -107,7 +107,7 @@ export const FeedCard = memo(function FeedCard({ update, highlighted = false, fo
         <button
           type="button"
           onClick={() => setShowDetail(true)}
-          className="inline-flex items-center gap-1 rounded-full bg-ink-50 px-3 py-1.5 text-xs font-semibold text-brand-700 ring-1 ring-inset ring-ink-200 transition hover:bg-brand-50 hover:ring-brand-200 dark:bg-slate-800/70 dark:ring-slate-800"
+          className="inline-flex items-center gap-1 rounded-full bg-slate-50 px-3 py-1.5 text-xs font-semibold text-blue-700 ring-1 ring-inset ring-slate-200 transition hover:bg-blue-50 hover:ring-blue-200 dark:bg-slate-800/70 dark:text-blue-400 dark:ring-slate-700 dark:hover:bg-blue-500/15 dark:hover:ring-blue-500/30"
         >
           <span>{t('feed.viewBreakdown')}</span>
           <ChevronRight className="h-3.5 w-3.5 rtl:rotate-180" />
@@ -115,7 +115,7 @@ export const FeedCard = memo(function FeedCard({ update, highlighted = false, fo
       </div>
 
       {update.approvalStatus === 'changes_requested' && update.approvalNote && (
-        <div className="mt-3 rounded-2xl bg-rose-50 px-3.5 py-2.5 text-xs text-rose-800 ring-1 ring-inset ring-rose-200">
+        <div className="mt-3 rounded-2xl bg-rose-50 px-3.5 py-2.5 text-xs text-rose-800 ring-1 ring-inset ring-rose-200 dark:bg-rose-500/15 dark:text-rose-200 dark:ring-rose-500/30">
           <span className="font-semibold">{t('feed.ownerTweaks')}</span> {update.approvalNote}
         </div>
       )}

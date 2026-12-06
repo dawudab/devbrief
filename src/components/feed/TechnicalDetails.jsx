@@ -41,8 +41,16 @@ export function TechnicalDetails({ update }) {
         <span className="inline-flex items-center gap-1 rounded-md bg-ink-100 px-1.5 py-0.5 text-ink-700 dark:bg-slate-800 dark:text-slate-300">
           <GitBranch className="h-3 w-3" /> {update.pr ? `${update.pr.headBranch} → ${update.pr.baseBranch}` : update.branch}
         </span>
-        {stats.additions != null && <span className="rounded-md bg-emerald-50 px-1.5 py-0.5 text-emerald-700">+{stats.additions}</span>}
-        {stats.deletions != null && <span className="rounded-md bg-rose-50 px-1.5 py-0.5 text-rose-700">−{stats.deletions}</span>}
+        {stats.additions != null && (
+          <span className="rounded-md border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300">
+            +{stats.additions}
+          </span>
+        )}
+        {stats.deletions != null && (
+          <span className="rounded-md border border-rose-200 bg-rose-50 px-1.5 py-0.5 text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/15 dark:text-rose-300">
+            −{stats.deletions}
+          </span>
+        )}
         {stats.filesChanged != null && (
           <span className="inline-flex items-center gap-1 rounded-md bg-ink-100 px-1.5 py-0.5 text-ink-600 dark:bg-slate-800 dark:text-slate-300">
             <FileCode2 className="h-3 w-3" /> {stats.filesChanged} files
@@ -85,18 +93,29 @@ export function TechnicalDetails({ update }) {
         </details>
       )}
 
-      <div className="rounded-2xl bg-gradient-to-br from-brand-50 to-violet-50 p-3 ring-1 ring-inset ring-brand-100">
+      <div className="rounded-2xl border border-slate-200 bg-slate-50 p-3 dark:border-slate-700/80 dark:bg-slate-800/60">
         <div className="flex items-center justify-between gap-2">
-          <button onClick={() => setShowSummary((s) => !s)} className="flex items-center gap-1.5 text-xs font-semibold text-brand-700">
+          <button
+            type="button"
+            onClick={() => setShowSummary((s) => !s)}
+            className="flex items-center gap-1.5 text-xs font-semibold text-blue-700 dark:text-blue-400"
+          >
             <ChevronDown className={cn('h-4 w-4 transition', showSummary && 'rotate-180')} />
             {t('tech.whatOwnerSees')}
           </button>
-          <Button variant="ghost" size="sm" icon={RefreshCw} loading={pending} onClick={onRegenerate} className="h-8 text-xs">
+          <Button
+            variant="ghost"
+            size="sm"
+            icon={RefreshCw}
+            loading={pending}
+            onClick={onRegenerate}
+            className="h-8 text-xs text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white"
+          >
             {t('tech.regenerate')}
           </Button>
         </div>
         {showSummary && (
-          <div className="mt-2 rounded-xl bg-white p-3 dark:bg-slate-900">
+          <div className="mt-2 rounded-xl border border-slate-200/70 bg-white p-3 dark:border-slate-800 dark:bg-slate-900">
             <AISummary summary={update.summary} update={update} compact />
           </div>
         )}

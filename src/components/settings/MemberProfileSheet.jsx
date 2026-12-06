@@ -61,13 +61,13 @@ export function MemberProfileSheet({ member, open, onClose }) {
                   href={whatsappLink(cleanPhone)}
                   target="_blank"
                   rel="noreferrer"
-                  className="flex items-center justify-between gap-3 rounded-2xl bg-emerald-50 p-3.5 text-emerald-800 ring-1 ring-inset ring-emerald-200 transition hover:bg-emerald-100"
+                  className="flex items-center justify-between gap-3 rounded-2xl bg-emerald-50 p-3.5 text-emerald-800 ring-1 ring-inset ring-emerald-200 transition hover:bg-emerald-100 dark:bg-emerald-500/15 dark:text-emerald-300 dark:ring-emerald-500/30"
                 >
                   <span className="flex items-center gap-2.5 text-sm font-semibold">
-                    <MessageCircle className="h-4 w-4 shrink-0 text-emerald-600" />
+                    <MessageCircle className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-300" />
                     {t('member.messageWhatsapp')}
                   </span>
-                  <span className="font-mono text-xs text-emerald-900">{cleanPhone}</span>
+                  <span className="font-mono text-xs text-emerald-900 dark:text-emerald-300">{cleanPhone}</span>
                 </a>
               )}
               {cleanMail && (

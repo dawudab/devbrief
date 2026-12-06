@@ -42,7 +42,7 @@ function CommitPicker({ onPick, onCancel }) {
         {commits.map((c) => (
           <li key={c.sha}>
             <button onClick={() => onPick(c)} className="flex w-full items-start gap-2 rounded-xl px-2 py-2 text-left hover:bg-white dark:hover:bg-slate-800">
-              <span className="mt-px rounded bg-white px-1.5 font-mono text-[11px] text-brand-700 ring-1 ring-ink-200 dark:bg-slate-900 dark:ring-slate-800">{shortSha(c.sha)}</span>
+              <span className="mt-px rounded bg-white px-1.5 font-mono text-[11px] text-brand-700 ring-1 ring-ink-200 dark:bg-slate-900 dark:ring-slate-800 dark:text-brand-300">{shortSha(c.sha)}</span>
               <span className="min-w-0 flex-1">
                 <span className="block truncate font-mono text-xs text-ink-800 dark:text-slate-100">{c.message.split('\n')[0]}</span>
                 <span className="text-[11px] text-ink-400 dark:text-slate-400">{timeAgo(c.createdAt)}</span>
@@ -127,17 +127,17 @@ export function TicketDetailSheet({ ticket, onClose }) {
         <section className="space-y-2">
           <h4 className="text-xs font-semibold uppercase tracking-wide text-ink-400 dark:text-slate-400">{isDeveloper ? t('requests.linkedCommit') : t('requests.deliveredIn')}</h4>
           {ticket.linkedCommit ? (
-            <div className="rounded-2xl bg-emerald-50/70 p-3 ring-1 ring-inset ring-emerald-100">
+            <div className="rounded-2xl bg-emerald-50/70 p-3 ring-1 ring-inset ring-emerald-100 dark:bg-emerald-500/15 dark:ring-emerald-500/30">
               <div className="flex items-start gap-2">
-                <GitCommitHorizontal className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
+                <GitCommitHorizontal className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-300" />
                 <div className="min-w-0 flex-1">
                   {isDeveloper ? (
                     <>
-                      <p className="font-mono text-xs font-semibold text-emerald-800">{shortSha(ticket.linkedCommit.sha)}</p>
+                      <p className="font-mono text-xs font-semibold text-emerald-800 dark:text-emerald-300">{shortSha(ticket.linkedCommit.sha)}</p>
                       <p className="break-words font-mono text-xs text-ink-700 dark:text-slate-300">{ticket.linkedCommit.message}</p>
                     </>
                   ) : (
-                    <p className="text-sm text-emerald-900">{t('requests.deliveredDesc')}</p>
+                    <p className="text-sm text-emerald-900 dark:text-emerald-300">{t('requests.deliveredDesc')}</p>
                   )}
                 </div>
               </div>

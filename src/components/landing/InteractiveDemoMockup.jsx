@@ -124,7 +124,7 @@ export function InteractiveDemoMockup({ onOpenSandbox }) {
                 : 'text-ink-600 hover:text-ink-900 dark:text-slate-400 dark:hover:text-slate-200',
             )}
           >
-            <Code2 className="h-3.5 w-3.5 text-sky-600" />
+            <Code2 className="h-3.5 w-3.5 text-sky-600 dark:text-sky-300" />
             {t('landing.mockup.leadDevView')}
           </button>
         </div>
@@ -219,7 +219,7 @@ export function InteractiveDemoMockup({ onOpenSandbox }) {
                 <span className="text-[11px] text-ink-400 dark:text-slate-400">{t('landing.mockup.justNow')}</span>
               </div>
 
-              <div className="mt-2.5 flex items-center gap-1.5 text-[11px] font-semibold text-brand-600">
+              <div className="mt-2.5 flex items-center gap-1.5 text-[11px] font-semibold text-brand-600 dark:text-brand-300">
                 <Sparkles className="h-3.5 w-3.5" />
                 <span>{t('landing.mockup.aiCardLabel')}</span>
               </div>
@@ -236,14 +236,14 @@ export function InteractiveDemoMockup({ onOpenSandbox }) {
               </ul>
 
               {approval === 'changes_requested' && (
-                <div className="mt-3 rounded-2xl bg-rose-50 px-3 py-2 text-xs text-rose-800 ring-1 ring-inset ring-rose-200">
+                <div className="mt-3 rounded-2xl bg-rose-50 px-3 py-2 text-xs text-rose-800 ring-1 ring-inset ring-rose-200 dark:bg-rose-500/15 dark:text-rose-300 dark:ring-rose-500/30">
                   <span className="font-semibold">{t('feed.ownerTweaks')}</span> {t('landing.mockup.tweakSample')}
                 </div>
               )}
 
               {approval === 'approved' && (
-                <div className="mt-3 flex items-center gap-1.5 rounded-2xl bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-800 ring-1 ring-inset ring-emerald-200">
-                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                <div className="mt-3 flex items-center gap-1.5 rounded-2xl bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-800 ring-1 ring-inset ring-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:ring-emerald-500/30">
+                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-300" />
                   <span>{t('feed.signedOffBy', { name: 'Sarah Lee' })}</span>
                 </div>
               )}
@@ -261,7 +261,7 @@ export function InteractiveDemoMockup({ onOpenSandbox }) {
                       className={cn(
                         'inline-flex h-7 items-center gap-1 rounded-full px-2.5 text-xs font-medium ring-1 ring-inset transition active:scale-95',
                         mine
-                          ? 'bg-brand-50 text-brand-700 ring-brand-300'
+                          ? 'bg-brand-50 text-brand-700 ring-brand-300 dark:bg-brand-500/15 dark:text-brand-300 dark:ring-brand-500/30'
                           : 'bg-ink-50 text-ink-600 ring-ink-200 hover:bg-ink-100 dark:bg-slate-800/70 dark:text-slate-300 dark:ring-slate-800 dark:hover:bg-slate-800',
                       )}
                     >
@@ -281,7 +281,7 @@ export function InteractiveDemoMockup({ onOpenSandbox }) {
                     'inline-flex h-9 items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-semibold transition',
                     approval === 'approved'
                       ? 'bg-emerald-600 text-white shadow-sm'
-                      : 'bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-200 hover:bg-emerald-100',
+                      : 'bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-200 hover:bg-emerald-100 dark:bg-emerald-500/15 dark:text-emerald-300 dark:ring-emerald-500/30',
                   )}
                 >
                   <CheckCircle2 className="h-3.5 w-3.5" />
@@ -310,7 +310,7 @@ export function InteractiveDemoMockup({ onOpenSandbox }) {
       <button
         type="button"
         onClick={onOpenSandbox}
-        className="group mt-6 inline-flex items-center gap-2 rounded-full bg-white px-5 py-2.5 text-sm font-semibold text-brand-700 shadow-card ring-1 ring-ink-200/80 transition hover:-translate-y-0.5 hover:bg-brand-50 hover:ring-brand-300 dark:bg-slate-900 dark:ring-slate-800"
+        className="group mt-6 inline-flex items-center gap-2 rounded-full bg-white px-5 py-2.5 text-sm font-semibold text-brand-700 shadow-card ring-1 ring-ink-200/80 transition hover:-translate-y-0.5 hover:bg-brand-50 hover:ring-brand-300 dark:bg-slate-900 dark:ring-slate-800 dark:text-brand-300"
       >
         <span>{t('landing.mockup.openSandbox')}</span>
         <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5 rtl:rotate-180 rtl:group-hover:-translate-x-0.5" />

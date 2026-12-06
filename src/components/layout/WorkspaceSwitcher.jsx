@@ -9,7 +9,7 @@ import { Badge } from '@/components/ui/Badge';
 import { Sheet } from '@/components/ui/Sheet';
 import { cn } from '@/lib/utils';
 
-export function WorkspaceSwitcher() {
+export function WorkspaceSwitcher({ fullWidth = false }) {
   const { workspaces, workspace, workspaceId, switchWorkspace } = useWorkspace();
   const { userPlan, userLimits, ownedWorkspaceCount, canCreateMoreWorkspaces } = usePlan();
   const { t } = useLanguage();
@@ -18,17 +18,24 @@ export function WorkspaceSwitcher() {
 
   return (
     <>
-      <button onClick={() => setOpen(true)} className="group flex min-w-0 items-center gap-2 rounded-xl py-1 pe-1 text-start">
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className={cn(
+          'group flex min-w-0 items-center gap-2.5 rounded-xl px-1.5 py-1 text-start transition hover:bg-slate-100/80 dark:hover:bg-slate-800/80',
+          fullWidth && 'w-full',
+        )}
+      >
         <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-brand-600 text-sm font-bold text-white shadow-sm">
           {(workspace?.name || 'D').charAt(0)}
         </span>
-        <span className="min-w-0">
-          <span className="flex items-center gap-1 text-[11px] font-medium uppercase tracking-wide text-ink-400 dark:text-slate-400">
-            <Lock className="h-3 w-3" /> {t('workspace.private')}
+        <span className="min-w-0 flex-1">
+          <span className="flex items-center gap-1 text-[10.5px] font-medium uppercase tracking-wide text-slate-500 dark:text-slate-400">
+            <Lock className="h-2.5 w-2.5 shrink-0" /> <span className="truncate">{t('workspace.private')}</span>
           </span>
-          <span className="flex items-center gap-1 truncate text-[15px] font-semibold leading-tight text-ink-900 dark:text-slate-100">
-            <span className="truncate">{workspace?.name || 'DevBrief'}</span>
-            <ChevronDown className="h-4 w-4 shrink-0 text-ink-400 transition group-hover:text-ink-600 dark:text-slate-400 dark:group-hover:text-slate-200" />
+          <span className="flex items-center gap-1 text-[14px] font-semibold leading-tight text-slate-900 dark:text-slate-100">
+            <span className="min-w-0 flex-1 truncate">{workspace?.name || 'DevBrief'}</span>
+            <ChevronDown className="h-4 w-4 shrink-0 text-slate-400 transition group-hover:text-slate-600 dark:text-slate-400 dark:group-hover:text-slate-200" />
           </span>
         </span>
       </button>

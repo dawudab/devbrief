@@ -83,7 +83,7 @@ export function LandingPage() {
       title: t('landing.how.s1Title'),
       desc: t('landing.how.s1Desc'),
       icon: GitBranch,
-      accent: 'bg-brand-50 text-brand-600 ring-brand-200',
+      accent: 'bg-brand-50 text-brand-600 ring-brand-200 dark:bg-brand-500/15 dark:text-brand-300 dark:ring-brand-500/30',
     },
     {
       num: '02',
@@ -91,7 +91,7 @@ export function LandingPage() {
       title: t('landing.how.s2Title'),
       desc: t('landing.how.s2Desc'),
       icon: Sparkles,
-      accent: 'bg-violet-50 text-violet-600 ring-violet-200',
+      accent: 'bg-violet-50 text-violet-600 ring-violet-200 dark:bg-violet-500/15 dark:text-violet-300 dark:ring-violet-500/30',
     },
     {
       num: '03',
@@ -99,7 +99,7 @@ export function LandingPage() {
       title: t('landing.how.s3Title'),
       desc: t('landing.how.s3Desc'),
       icon: Smartphone,
-      accent: 'bg-emerald-50 text-emerald-600 ring-emerald-200',
+      accent: 'bg-emerald-50 text-emerald-600 ring-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:ring-emerald-500/30',
     },
   ];
 
@@ -203,7 +203,7 @@ export function LandingPage() {
               onClick={handleOpenDemo}
               className="hidden sm:inline-flex"
             >
-              <Play className="h-3.5 w-3.5 fill-brand-600 text-brand-600" />
+              <Play className="h-3.5 w-3.5 fill-brand-600 text-brand-600 dark:text-brand-300" />
               {t('landing.nav.tryDemo')}
             </Button>
 
@@ -252,7 +252,7 @@ export function LandingPage() {
             </div>
             <div className="mt-3 grid grid-cols-1 gap-2 border-t border-ink-100 pt-3 dark:border-slate-800 sm:grid-cols-2">
               <Button size="md" variant="secondary" onClick={handleOpenDemo} className="w-full">
-                <Play className="h-4 w-4 fill-brand-600 text-brand-600" />
+                <Play className="h-4 w-4 fill-brand-600 text-brand-600 dark:text-brand-300" />
                 {t('landing.nav.tryDemo')}
               </Button>
               <Button size="md" variant="primary" loading={signingIn} onClick={handleGoogleStart} className="w-full">
@@ -308,9 +308,9 @@ export function LandingPage() {
                   size="lg"
                   variant="secondary"
                   onClick={handleOpenDemo}
-                  className="!ring-ink-300 hover:!ring-brand-300"
+                  className="!ring-ink-300 hover:!ring-brand-300 dark:ring-brand-500/30"
                 >
-                  <Play className="h-4 w-4 fill-brand-600 text-brand-600" />
+                  <Play className="h-4 w-4 fill-brand-600 text-brand-600 dark:text-brand-300" />
                   {t('landing.hero.ctaSecondary')}
                 </Button>
               </div>

@@ -47,7 +47,7 @@ export function TicketCard({ ticket, onOpen, technical = false }) {
               {ticket.createdBy?.name} · {timeAgo(ticket.createdAt, lang)}
             </span>
             {ticket.linkedCommit && (
-              <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-1.5 py-0.5 font-medium text-emerald-700">
+              <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-1.5 py-0.5 font-medium text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
                 <GitCommitHorizontal className="h-3 w-3" />
                 {technical ? <span className="font-mono">{shortSha(ticket.linkedCommit.sha)}</span> : t('requests.linkedUpdate')}
               </span>

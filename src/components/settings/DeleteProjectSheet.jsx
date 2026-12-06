@@ -58,8 +58,8 @@ export function DeleteProjectSheet({ open, onClose }) {
       }
     >
       <form id="delete-project-form" onSubmit={confirmDelete} className="space-y-4">
-        <div className="flex items-start gap-3 rounded-2xl bg-rose-50 p-3.5 text-sm text-rose-800 ring-1 ring-inset ring-rose-200">
-          <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-rose-600" />
+        <div className="flex items-start gap-3 rounded-2xl bg-rose-50 p-3.5 text-sm text-rose-800 ring-1 ring-inset ring-rose-200 dark:bg-rose-500/15 dark:text-rose-300 dark:ring-rose-500/30">
+          <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-rose-600 dark:text-rose-300" />
           <p>{needsOwnerApproval ? t('delete.requestWarn') : t('delete.confirmWarn', { name: workspace?.name || '' })}</p>
         </div>
 
@@ -106,15 +106,15 @@ export function DeletionRequestBanner() {
 
     return (
       <>
-        <section className="rounded-3xl bg-rose-50 p-4 ring-1 ring-inset ring-rose-200 sm:p-5">
+        <section className="rounded-3xl bg-rose-50 p-4 ring-1 ring-inset ring-rose-200 sm:p-5 dark:bg-rose-500/15 dark:ring-rose-500/30">
           <div className="flex items-start gap-3">
-            <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-rose-600" />
+            <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-rose-600 dark:text-rose-300" />
             <div className="min-w-0 flex-1">
-              <h3 className="text-sm font-semibold text-rose-900">{t('delete.bannerTitle')}</h3>
-              <p className="mt-0.5 text-xs text-rose-700">
+              <h3 className="text-sm font-semibold text-rose-900 dark:text-rose-300">{t('delete.bannerTitle')}</h3>
+              <p className="mt-0.5 text-xs text-rose-700 dark:text-rose-300">
                 {t('delete.bannerBy', { name: req.requestedBy?.name || 'Developer' })} {req.requestedAt ? `· ${timeAgo(req.requestedAt, lang)}` : ''}
               </p>
-              {req.reason && <p className="mt-2 rounded-xl bg-white/80 px-3 py-2 text-xs text-rose-900 ring-1 ring-rose-200">“{req.reason}”</p>}
+              {req.reason && <p className="mt-2 rounded-xl bg-white/80 px-3 py-2 text-xs text-rose-900 ring-1 ring-rose-200 dark:text-rose-300 dark:ring-rose-500/30">“{req.reason}”</p>}
               <div className="mt-3 flex flex-wrap gap-2">
                 <Button size="sm" variant="danger" icon={CheckCircle2} onClick={() => setConfirmOpen(true)} disabled={busy}>
                   {t('delete.approveDelete')}
@@ -133,7 +133,7 @@ export function DeletionRequestBanner() {
 
   if (req.status === 'pending' && isDeveloper) {
     return (
-      <section className="rounded-2xl bg-amber-50 p-3.5 text-xs text-amber-900 ring-1 ring-inset ring-amber-200">
+      <section className="rounded-2xl bg-amber-50 p-3.5 text-xs text-amber-900 ring-1 ring-inset ring-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:ring-amber-500/30">
         {t('delete.pendingBanner')}
       </section>
     );

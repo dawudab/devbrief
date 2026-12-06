@@ -3,9 +3,9 @@ import { useWorkspace } from '@/context/WorkspaceContext';
 import { useLanguage } from '@/context/LanguageContext';
 
 const LINK_DEFS = [
-  { key: 'productionUrl', labelKey: 'links.liveApp', subKey: 'links.production', icon: Globe, tone: 'bg-emerald-50 text-emerald-700 ring-emerald-200' },
-  { key: 'stagingUrl', labelKey: 'links.staging', subKey: 'links.testPreview', icon: FlaskConical, tone: 'bg-sky-50 text-sky-700 ring-sky-200' },
-  { key: 'designUrl', labelKey: 'links.prototype', subKey: 'links.design', icon: Palette, tone: 'bg-violet-50 text-violet-700 ring-violet-200' },
+  { key: 'productionUrl', labelKey: 'links.liveApp', subKey: 'links.production', icon: Globe, tone: 'bg-emerald-50 text-emerald-700 ring-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:ring-emerald-500/30' },
+  { key: 'stagingUrl', labelKey: 'links.staging', subKey: 'links.testPreview', icon: FlaskConical, tone: 'bg-sky-50 text-sky-700 ring-sky-200 dark:bg-sky-500/15 dark:text-sky-300 dark:ring-sky-500/30' },
+  { key: 'designUrl', labelKey: 'links.prototype', subKey: 'links.design', icon: Palette, tone: 'bg-violet-50 text-violet-700 ring-violet-200 dark:bg-violet-500/15 dark:text-violet-300 dark:ring-violet-500/30' },
 ];
 
 export function LiveLinksBar() {

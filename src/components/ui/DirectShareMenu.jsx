@@ -59,7 +59,7 @@ export function DirectShareActions({ subject, body, compact = false, className }
           compact ? 'h-7 px-2.5 text-xs' : 'h-8 px-3 text-xs',
           channel === 'whatsapp'
             ? 'bg-emerald-600 text-white'
-            : 'bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-200 hover:bg-emerald-100',
+            : 'bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-200 hover:bg-emerald-100 dark:bg-emerald-500/15 dark:text-emerald-300 dark:ring-emerald-500/30',
         )}
       >
         <MessageCircle className="h-3.5 w-3.5 shrink-0" />

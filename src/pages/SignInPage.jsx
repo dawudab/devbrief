@@ -226,7 +226,7 @@ export function SignInPage() {
       >
         <form id="super-admin-login-form" onSubmit={submitAdminLogin} className="space-y-4">
           {!isFirebaseConfigured && (
-            <div className="rounded-2xl bg-amber-50 p-3 text-xs text-amber-800 ring-1 ring-inset ring-amber-200">
+            <div className="rounded-2xl bg-amber-50 p-3 text-xs text-amber-800 ring-1 ring-inset ring-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:ring-amber-500/30">
               {t('admin.localHint')}
             </div>
           )}

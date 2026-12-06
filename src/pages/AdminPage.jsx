@@ -28,6 +28,7 @@ import { Avatar } from '@/components/ui/Avatar';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Sheet } from '@/components/ui/Sheet';
+import { Select } from '@/components/ui/Select';
 import { CardSkeleton } from '@/components/ui/Feedback';
 import { ThemeToggle } from '@/components/ui/ThemeToggle';
 import { cn } from '@/lib/utils';
@@ -204,14 +205,14 @@ export function AdminPage() {
       value: stats.totalUsers,
       sub: t('admin.statActiveLabel', { active: stats.activeUsers, suspended: stats.suspendedUsers }),
       icon: Users,
-      tone: 'bg-brand-50 text-brand-600',
+      tone: 'bg-brand-50 text-brand-600 dark:bg-brand-500/15 dark:text-brand-300',
     },
     {
       label: t('admin.statActiveUsers'),
       value: `${stats.activeUsers} / ${stats.suspendedUsers}`,
       sub: `${t('admin.statusActive')} · ${t('admin.statusSuspended')}`,
       icon: ShieldCheck,
-      tone: 'bg-emerald-50 text-emerald-600',
+      tone: 'bg-emerald-50 text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-300',
     },
     {
       label: t('admin.statPlanBreakdown'),
@@ -222,28 +223,28 @@ export function AdminPage() {
         agency: stats.planBreakdown?.agency || 0,
       }),
       icon: Layers,
-      tone: 'bg-violet-50 text-violet-600',
+      tone: 'bg-violet-50 text-violet-600 dark:bg-violet-500/15 dark:text-violet-300',
     },
     {
       label: t('admin.statWorkspaces'),
       value: stats.totalWorkspaces,
       sub: t('workspace.isolated'),
       icon: Building2,
-      tone: 'bg-sky-50 text-sky-600',
+      tone: 'bg-sky-50 text-sky-600 dark:bg-sky-500/15 dark:text-sky-300',
     },
     {
       label: t('admin.statFeedUpdates'),
       value: stats.totalUpdates,
       sub: t('nav.feed'),
       icon: Newspaper,
-      tone: 'bg-indigo-50 text-indigo-600',
+      tone: 'bg-indigo-50 text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-300',
     },
     {
       label: t('admin.statChangeRequests'),
       value: stats.totalChangeRequests,
       sub: t('nav.requests'),
       icon: ClipboardList,
-      tone: 'bg-amber-50 text-amber-600',
+      tone: 'bg-amber-50 text-amber-600 dark:bg-amber-500/15 dark:text-amber-300',
     },
   ];
 
@@ -347,30 +348,32 @@ export function AdminPage() {
                 />
               </div>
 
-              <select
+              <Select
                 value={planFilter}
                 onChange={(e) => setPlanFilter(e.target.value)}
                 aria-label="Filter by plan"
-                className="h-10 rounded-xl border-0 bg-ink-50 px-3 text-xs font-semibold text-ink-700 ring-1 ring-inset ring-ink-200 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500 dark:bg-slate-800/70 dark:text-slate-300 dark:ring-slate-800 dark:focus:bg-slate-800"
+                wrapperClassName="w-auto min-w-[130px]"
+                className="h-10 py-0 text-xs font-semibold"
               >
-                <option value="all">{t('admin.allPlans')}</option>
+                <option value="all" className="bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100">{t('admin.allPlans')}</option>
                 {PLAN_IDS.map((p) => (
-                  <option key={p} value={p}>
+                  <option key={p} value={p} className="bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100">
                     {t(`plan.${p}`)}
                   </option>
                 ))}
-              </select>
+              </Select>
 
-              <select
+              <Select
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value)}
                 aria-label="Filter by status"
-                className="h-10 rounded-xl border-0 bg-ink-50 px-3 text-xs font-semibold text-ink-700 ring-1 ring-inset ring-ink-200 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500 dark:bg-slate-800/70 dark:text-slate-300 dark:ring-slate-800 dark:focus:bg-slate-800"
+                wrapperClassName="w-auto min-w-[135px]"
+                className="h-10 py-0 text-xs font-semibold"
               >
-                <option value="all">{t('admin.allStatuses')}</option>
-                <option value="active">{t('admin.statusActive')}</option>
-                <option value="suspended">{t('admin.statusSuspended')}</option>
-              </select>
+                <option value="all" className="bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100">{t('admin.allStatuses')}</option>
+                <option value="active" className="bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100">{t('admin.statusActive')}</option>
+                <option value="suspended" className="bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100">{t('admin.statusSuspended')}</option>
+              </Select>
             </div>
           </div>
 
@@ -385,7 +388,7 @@ export function AdminPage() {
                     key={u.uid}
                     className={cn(
                       'flex flex-col gap-3 rounded-2xl p-4 ring-1 ring-inset transition lg:flex-row lg:items-center lg:justify-between',
-                      suspended ? 'bg-rose-50/40 ring-rose-200' : 'bg-ink-50/50 ring-ink-200/70 hover:bg-white dark:bg-slate-800/70 dark:ring-slate-800',
+                      suspended ? 'bg-rose-50/40 ring-rose-200 dark:bg-rose-500/15 dark:ring-rose-500/30' : 'bg-ink-50/50 ring-ink-200/70 hover:bg-white dark:bg-slate-800/70 dark:ring-slate-800',
                     )}
                   >
                     <div className="flex min-w-0 items-center gap-3">
@@ -410,19 +413,20 @@ export function AdminPage() {
                       {/* Plan Control Dropdown */}
                       <label className="inline-flex items-center gap-1.5 text-xs font-medium text-ink-600 dark:text-slate-300">
                         <span className="sr-only">{t('admin.planLabel')}</span>
-                        <select
+                        <Select
                           value={u.plan}
                           disabled={busyKey === `plan-${u.uid}`}
                           onChange={(e) => handlePlanChange(u, e.target.value)}
                           aria-label={`Plan for ${u.displayName}`}
-                          className="h-9 rounded-xl border-0 bg-white px-3 text-xs font-semibold text-ink-800 ring-1 ring-inset ring-ink-200 focus:outline-none focus:ring-2 focus:ring-brand-500 dark:bg-slate-900 dark:text-slate-100 dark:ring-slate-800"
+                          wrapperClassName="w-auto min-w-[115px]"
+                          className="h-9 bg-white py-0 text-xs font-semibold dark:bg-slate-900"
                         >
                           {PLAN_IDS.map((p) => (
-                            <option key={p} value={p}>
+                            <option key={p} value={p} className="bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100">
                               {t(`plan.${p}`)}
                             </option>
                           ))}
-                        </select>
+                        </Select>
                       </label>
 
                       {/* Suspend / Reactivate */}
@@ -595,8 +599,8 @@ export function AdminPage() {
         }
       >
         <form id="confirm-delete-user-form" onSubmit={confirmDeleteUser} className="space-y-4">
-          <div className="flex items-start gap-2.5 rounded-2xl bg-rose-50 p-3.5 text-xs leading-relaxed text-rose-800 ring-1 ring-inset ring-rose-200">
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
+          <div className="flex items-start gap-2.5 rounded-2xl bg-rose-50 p-3.5 text-xs leading-relaxed text-rose-800 ring-1 ring-inset ring-rose-200 dark:bg-rose-500/15 dark:text-rose-300 dark:ring-rose-500/30">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600 dark:text-rose-300" />
             <span>{t('admin.deleteUserDesc')}</span>
           </div>
 
@@ -694,8 +698,8 @@ export function AdminPage() {
           </div>
         }
       >
-        <div className="flex items-start gap-2.5 rounded-2xl bg-rose-50 p-3.5 text-xs leading-relaxed text-rose-800 ring-1 ring-inset ring-rose-200">
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
+        <div className="flex items-start gap-2.5 rounded-2xl bg-rose-50 p-3.5 text-xs leading-relaxed text-rose-800 ring-1 ring-inset ring-rose-200 dark:bg-rose-500/15 dark:text-rose-300 dark:ring-rose-500/30">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600 dark:text-rose-300" />
           <span>{t('admin.deleteWsDesc')}</span>
         </div>
       </Sheet>

@@ -118,7 +118,7 @@ export function OnboardingPage() {
 
       {mode === 'create' && !canCreateMoreWorkspaces ? (
         <div className="mt-6 rounded-3xl bg-white p-6 text-center shadow-card ring-1 ring-ink-200/80 dark:bg-slate-900 dark:ring-slate-800">
-          <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-brand-50 text-brand-600 ring-1 ring-brand-200">
+          <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-brand-50 text-brand-600 ring-1 ring-brand-200 dark:bg-brand-500/15 dark:text-brand-300 dark:ring-brand-500/30">
             <Lock className="h-5 w-5" />
           </span>
           <div className="mt-3">
@@ -175,7 +175,7 @@ export function OnboardingPage() {
                         onClick={() => setCreatorRole(value)}
                         className={cn(
                           'flex flex-col items-start rounded-2xl p-3.5 text-start ring-1 ring-inset transition',
-                          active ? 'bg-brand-50 ring-2 ring-brand-500' : 'bg-white ring-ink-200 hover:bg-ink-50 dark:bg-slate-900 dark:ring-slate-800 dark:hover:bg-slate-800',
+                          active ? 'bg-brand-50 ring-2 ring-brand-500 dark:bg-brand-500/15' : 'bg-white ring-ink-200 hover:bg-ink-50 dark:bg-slate-900 dark:ring-slate-800 dark:hover:bg-slate-800',
                         )}
                       >
                         <Icon className={cn('h-5 w-5', active ? 'text-brand-600' : 'text-ink-400 dark:text-slate-400')} />

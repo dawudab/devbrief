@@ -133,7 +133,7 @@ export function RoadmapPage() {
 
           <div className="inset-0 flex flex-col items-center justify-center pt-4 text-center sm:absolute sm:bg-white/65 sm:p-6 sm:backdrop-blur-[2px]">
             <div className="max-w-md rounded-3xl bg-white p-6 shadow-elevated ring-1 ring-ink-200/80 dark:bg-slate-900 dark:ring-slate-800">
-              <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-brand-50 text-brand-600 ring-1 ring-brand-200">
+              <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-brand-50 text-brand-600 ring-1 ring-brand-200 dark:bg-brand-500/15 dark:text-brand-300 dark:ring-brand-500/30">
                 <Lock className="h-5 w-5" />
               </span>
               <h2 className="mt-3 font-display text-lg font-bold text-ink-900 dark:text-slate-100">{t('plan.proFeatureTitle')}</h2>
@@ -266,7 +266,7 @@ export function RoadmapPage() {
                 {(linkedUpdates.length > 0 || linkedTickets.length > 0) && (
                   <div className="mt-4 flex flex-wrap gap-1.5 border-t border-ink-100 pt-3 dark:border-slate-800">
                     {linkedUpdates.map((u) => (
-                      <span key={u.id} className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-medium text-emerald-700">
+                      <span key={u.id} className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-medium text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
                         <CheckCircle2 className="h-3 w-3" /> {localizedSummary(u.summary, u, lang)?.headline || 'Update'}
                       </span>
                     ))}
@@ -344,11 +344,11 @@ export function RoadmapPage() {
                         onClick={() => toggleLinkUpdate(linkingMilestone, u.id)}
                         className={cn(
                           'flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-start text-sm ring-1 ring-inset transition',
-                          linked ? 'bg-emerald-50 text-emerald-900 ring-emerald-200' : 'bg-white text-ink-700 ring-ink-200 hover:bg-ink-50 dark:bg-slate-900 dark:text-slate-300 dark:ring-slate-800 dark:hover:bg-slate-800',
+                          linked ? 'bg-emerald-50 text-emerald-900 ring-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:ring-emerald-500/30' : 'bg-white text-ink-700 ring-ink-200 hover:bg-ink-50 dark:bg-slate-900 dark:text-slate-300 dark:ring-slate-800 dark:hover:bg-slate-800',
                         )}
                       >
                         <span className="truncate">{localizedSummary(u.summary, u, lang)?.headline || u.repo}</span>
-                        {linked && <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />}
+                        {linked && <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-300" />}
                       </button>
                     </li>
                   );
@@ -368,11 +368,11 @@ export function RoadmapPage() {
                         onClick={() => toggleLinkTicket(linkingMilestone, tItem.id)}
                         className={cn(
                           'flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-start text-sm ring-1 ring-inset transition',
-                          linked ? 'bg-brand-50 text-brand-900 ring-brand-200' : 'bg-white text-ink-700 ring-ink-200 hover:bg-ink-50 dark:bg-slate-900 dark:text-slate-300 dark:ring-slate-800 dark:hover:bg-slate-800',
+                          linked ? 'bg-brand-50 text-brand-900 ring-brand-200 dark:bg-brand-500/15 dark:text-brand-300 dark:ring-brand-500/30' : 'bg-white text-ink-700 ring-ink-200 hover:bg-ink-50 dark:bg-slate-900 dark:text-slate-300 dark:ring-slate-800 dark:hover:bg-slate-800',
                         )}
                       >
                         <span className="truncate">#{tItem.number} {tItem.title}</span>
-                        {linked && <CheckCircle2 className="h-4 w-4 shrink-0 text-brand-600" />}
+                        {linked && <CheckCircle2 className="h-4 w-4 shrink-0 text-brand-600 dark:text-brand-300" />}
                       </button>
                     </li>
                   );

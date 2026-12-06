@@ -45,13 +45,13 @@ export function UpdateDetailSheet({ update, open, onClose }) {
           <Badge tone={approval.tone}>{t(`approval.${approval.value}`)}</Badge>
         </div>
 
-        <section className="rounded-2xl bg-brand-50/70 p-4 ring-1 ring-inset ring-brand-100">
-          <p className="text-xs font-semibold uppercase tracking-wide text-brand-700">{t('feed.breakdownOverview')}</p>
+        <section className="rounded-2xl bg-brand-50/70 p-4 ring-1 ring-inset ring-brand-100 dark:bg-brand-500/15 dark:ring-brand-500/30">
+          <p className="text-xs font-semibold uppercase tracking-wide text-brand-700 dark:text-brand-300">{t('feed.breakdownOverview')}</p>
           <h3 className="mt-1.5 text-base font-bold leading-snug text-ink-900 dark:text-slate-100">{display?.headline}</h3>
           <ul className="mt-3 space-y-2">
             {(display?.bullets || []).map((b, i) => (
               <li key={i} className="flex gap-2 text-sm leading-relaxed text-ink-700 dark:text-slate-300">
-                <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-emerald-700">
+                <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-emerald-700 dark:text-emerald-300">
                   <Check className="h-3 w-3" strokeWidth={3} />
                 </span>
                 <span>{b}</span>
@@ -62,13 +62,13 @@ export function UpdateDetailSheet({ update, open, onClose }) {
 
         <section className="space-y-2.5">
           <h4 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-ink-500 dark:text-slate-400">
-            <ListChecks className="h-4 w-4 text-brand-600" />
+            <ListChecks className="h-4 w-4 text-brand-600 dark:text-brand-300" />
             {t('feed.breakdownDetails')}
           </h4>
           <ol className="space-y-2.5">
             {breakdown.map((item, idx) => (
               <li key={idx} className="flex items-start gap-3 rounded-2xl bg-ink-50 p-3.5 ring-1 ring-inset ring-ink-100 dark:bg-slate-800/70 dark:ring-slate-800">
-                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-white text-xs font-bold text-brand-700 ring-1 ring-ink-200 dark:bg-slate-900 dark:ring-slate-800">
+                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-white text-xs font-bold text-brand-700 ring-1 ring-ink-200 dark:bg-slate-900 dark:ring-slate-800 dark:text-brand-300">
                   {idx + 1}
                 </span>
                 <p className="text-sm leading-relaxed text-ink-800 dark:text-slate-100">{item}</p>
@@ -109,7 +109,7 @@ export function UpdateDetailSheet({ update, open, onClose }) {
                         href={c.url}
                         target="_blank"
                         rel="noreferrer"
-                        className="mt-0.5 shrink-0 rounded bg-white px-1.5 py-0.5 font-mono text-[11px] font-medium text-brand-700 ring-1 ring-ink-200 hover:ring-brand-300 dark:bg-slate-900 dark:ring-slate-800"
+                        className="mt-0.5 shrink-0 rounded bg-white px-1.5 py-0.5 font-mono text-[11px] font-medium text-brand-700 ring-1 ring-ink-200 hover:ring-brand-300 dark:bg-slate-900 dark:ring-slate-800 dark:text-brand-300"
                       >
                         {shortSha(c.sha)}
                       </a>
