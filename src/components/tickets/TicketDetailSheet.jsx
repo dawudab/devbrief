@@ -33,24 +33,24 @@ function CommitPicker({ onPick, onCancel }) {
   }, [updates, q]);
 
   return (
-    <div className="space-y-2 rounded-2xl bg-ink-50 p-3 ring-1 ring-inset ring-ink-200">
-      <div className="flex items-center gap-2 rounded-xl bg-white px-3 ring-1 ring-inset ring-ink-200 focus-within:ring-2 focus-within:ring-brand-500">
-        <Search className="h-4 w-4 text-ink-400" />
-        <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by SHA or message" className="h-10 flex-1 bg-transparent font-mono text-sm focus:outline-none" />
+    <div className="space-y-2 rounded-2xl bg-ink-50 p-3 ring-1 ring-inset ring-ink-200 dark:bg-slate-800/70 dark:ring-slate-800">
+      <div className="flex items-center gap-2 rounded-xl bg-white px-3 ring-1 ring-inset ring-ink-200 focus-within:ring-2 focus-within:ring-brand-500 dark:bg-slate-900 dark:ring-slate-800">
+        <Search className="h-4 w-4 text-ink-400 dark:text-slate-400" />
+        <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by SHA or message" className="h-10 flex-1 bg-transparent font-mono text-sm text-ink-900 placeholder:text-ink-400 focus:outline-none dark:text-slate-100 dark:placeholder:text-slate-500" />
       </div>
       <ul className="max-h-60 space-y-1 overflow-y-auto">
         {commits.map((c) => (
           <li key={c.sha}>
-            <button onClick={() => onPick(c)} className="flex w-full items-start gap-2 rounded-xl px-2 py-2 text-left hover:bg-white">
-              <span className="mt-px rounded bg-white px-1.5 font-mono text-[11px] text-brand-700 ring-1 ring-ink-200">{shortSha(c.sha)}</span>
+            <button onClick={() => onPick(c)} className="flex w-full items-start gap-2 rounded-xl px-2 py-2 text-left hover:bg-white dark:hover:bg-slate-800">
+              <span className="mt-px rounded bg-white px-1.5 font-mono text-[11px] text-brand-700 ring-1 ring-ink-200 dark:bg-slate-900 dark:ring-slate-800">{shortSha(c.sha)}</span>
               <span className="min-w-0 flex-1">
-                <span className="block truncate font-mono text-xs text-ink-800">{c.message.split('\n')[0]}</span>
-                <span className="text-[11px] text-ink-400">{timeAgo(c.createdAt)}</span>
+                <span className="block truncate font-mono text-xs text-ink-800 dark:text-slate-100">{c.message.split('\n')[0]}</span>
+                <span className="text-[11px] text-ink-400 dark:text-slate-400">{timeAgo(c.createdAt)}</span>
               </span>
             </button>
           </li>
         ))}
-        {!commits.length && <li className="py-3 text-center text-xs text-ink-400">No matching commits in the feed</li>}
+        {!commits.length && <li className="py-3 text-center text-xs text-ink-400 dark:text-slate-400">No matching commits in the feed</li>}
       </ul>
       <Button variant="ghost" size="sm" onClick={onCancel} className="w-full">
         Cancel
@@ -106,14 +106,14 @@ export function TicketDetailSheet({ ticket, onClose }) {
         </div>
 
         {ticket.description ? (
-          <p className="whitespace-pre-wrap text-[15px] leading-relaxed text-ink-700">{ticket.description}</p>
+          <p className="whitespace-pre-wrap text-[15px] leading-relaxed text-ink-700 dark:text-slate-300">{ticket.description}</p>
         ) : (
-          <p className="text-sm italic text-ink-400">{t('requests.noDetails')}</p>
+          <p className="text-sm italic text-ink-400 dark:text-slate-400">{t('requests.noDetails')}</p>
         )}
 
         {isDeveloper && (
           <section className="space-y-2">
-            <h4 className="text-xs font-semibold uppercase tracking-wide text-ink-400">{t('requests.status')}</h4>
+            <h4 className="text-xs font-semibold uppercase tracking-wide text-ink-400 dark:text-slate-400">{t('requests.status')}</h4>
             <SegmentedControl
               ariaLabel="Ticket status"
               className="w-full"
@@ -125,7 +125,7 @@ export function TicketDetailSheet({ ticket, onClose }) {
         )}
 
         <section className="space-y-2">
-          <h4 className="text-xs font-semibold uppercase tracking-wide text-ink-400">{isDeveloper ? t('requests.linkedCommit') : t('requests.deliveredIn')}</h4>
+          <h4 className="text-xs font-semibold uppercase tracking-wide text-ink-400 dark:text-slate-400">{isDeveloper ? t('requests.linkedCommit') : t('requests.deliveredIn')}</h4>
           {ticket.linkedCommit ? (
             <div className="rounded-2xl bg-emerald-50/70 p-3 ring-1 ring-inset ring-emerald-100">
               <div className="flex items-start gap-2">
@@ -134,7 +134,7 @@ export function TicketDetailSheet({ ticket, onClose }) {
                   {isDeveloper ? (
                     <>
                       <p className="font-mono text-xs font-semibold text-emerald-800">{shortSha(ticket.linkedCommit.sha)}</p>
-                      <p className="break-words font-mono text-xs text-ink-700">{ticket.linkedCommit.message}</p>
+                      <p className="break-words font-mono text-xs text-ink-700 dark:text-slate-300">{ticket.linkedCommit.message}</p>
                     </>
                   ) : (
                     <p className="text-sm text-emerald-900">{t('requests.deliveredDesc')}</p>
@@ -178,20 +178,20 @@ export function TicketDetailSheet({ ticket, onClose }) {
               </Button>
             )
           ) : (
-            <p className="text-sm text-ink-500">{t('requests.notDelivered')}</p>
+            <p className="text-sm text-ink-500 dark:text-slate-400">{t('requests.notDelivered')}</p>
           )}
         </section>
 
         <section>
-          <h4 className="mb-3 text-xs font-semibold uppercase tracking-wide text-ink-400">{t('requests.activity')}</h4>
-          <ol className="relative space-y-4 border-s border-ink-200 ps-5">
+          <h4 className="mb-3 text-xs font-semibold uppercase tracking-wide text-ink-400 dark:text-slate-400">{t('requests.activity')}</h4>
+          <ol className="relative space-y-4 border-s border-ink-200 ps-5 dark:border-slate-800">
             {[...(ticket.activity || [])].reverse().map((a, i) => (
               <li key={i} className="relative">
                 <span className={cn('absolute -start-[25px] top-1 h-2.5 w-2.5 rounded-full ring-4 ring-white', i === 0 ? 'bg-brand-500' : 'bg-ink-300')} />
-                <p className="text-sm text-ink-700">
-                  <span className="font-semibold text-ink-900">{a.by}</span> {activityText(a, t)}
+                <p className="text-sm text-ink-700 dark:text-slate-300">
+                  <span className="font-semibold text-ink-900 dark:text-slate-100">{a.by}</span> {activityText(a, t)}
                 </p>
-                <p className="text-xs text-ink-400">{formatDateTime(a.at, lang)}</p>
+                <p className="text-xs text-ink-400 dark:text-slate-400">{formatDateTime(a.at, lang)}</p>
               </li>
             ))}
           </ol>

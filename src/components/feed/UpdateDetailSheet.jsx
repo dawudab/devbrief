@@ -47,10 +47,10 @@ export function UpdateDetailSheet({ update, open, onClose }) {
 
         <section className="rounded-2xl bg-brand-50/70 p-4 ring-1 ring-inset ring-brand-100">
           <p className="text-xs font-semibold uppercase tracking-wide text-brand-700">{t('feed.breakdownOverview')}</p>
-          <h3 className="mt-1.5 text-base font-bold leading-snug text-ink-900">{display?.headline}</h3>
+          <h3 className="mt-1.5 text-base font-bold leading-snug text-ink-900 dark:text-slate-100">{display?.headline}</h3>
           <ul className="mt-3 space-y-2">
             {(display?.bullets || []).map((b, i) => (
-              <li key={i} className="flex gap-2 text-sm leading-relaxed text-ink-700">
+              <li key={i} className="flex gap-2 text-sm leading-relaxed text-ink-700 dark:text-slate-300">
                 <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-emerald-700">
                   <Check className="h-3 w-3" strokeWidth={3} />
                 </span>
@@ -61,64 +61,64 @@ export function UpdateDetailSheet({ update, open, onClose }) {
         </section>
 
         <section className="space-y-2.5">
-          <h4 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-ink-500">
+          <h4 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-ink-500 dark:text-slate-400">
             <ListChecks className="h-4 w-4 text-brand-600" />
             {t('feed.breakdownDetails')}
           </h4>
           <ol className="space-y-2.5">
             {breakdown.map((item, idx) => (
-              <li key={idx} className="flex items-start gap-3 rounded-2xl bg-ink-50 p-3.5 ring-1 ring-inset ring-ink-100">
-                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-white text-xs font-bold text-brand-700 ring-1 ring-ink-200">
+              <li key={idx} className="flex items-start gap-3 rounded-2xl bg-ink-50 p-3.5 ring-1 ring-inset ring-ink-100 dark:bg-slate-800/70 dark:ring-slate-800">
+                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-white text-xs font-bold text-brand-700 ring-1 ring-ink-200 dark:bg-slate-900 dark:ring-slate-800">
                   {idx + 1}
                 </span>
-                <p className="text-sm leading-relaxed text-ink-800">{item}</p>
+                <p className="text-sm leading-relaxed text-ink-800 dark:text-slate-100">{item}</p>
               </li>
             ))}
           </ol>
         </section>
 
         <section className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-          <div className="rounded-2xl bg-ink-50 p-3 ring-1 ring-inset ring-ink-100">
-            <p className="flex items-center gap-1.5 text-xs font-medium text-ink-500">
+          <div className="rounded-2xl bg-ink-50 p-3 ring-1 ring-inset ring-ink-100 dark:bg-slate-800/70 dark:ring-slate-800">
+            <p className="flex items-center gap-1.5 text-xs font-medium text-ink-500 dark:text-slate-400">
               <Layers className="h-3.5 w-3.5" /> {t('feed.breakdownArea')}
             </p>
-            <p className="mt-1 text-sm font-semibold text-ink-900">{display?.area || '—'}</p>
+            <p className="mt-1 text-sm font-semibold text-ink-900 dark:text-slate-100">{display?.area || '—'}</p>
             {filesChanged != null && (
-              <p className="mt-0.5 text-xs text-ink-500">{t('feed.breakdownFilesCount', { count: filesChanged })}</p>
+              <p className="mt-0.5 text-xs text-ink-500 dark:text-slate-400">{t('feed.breakdownFilesCount', { count: filesChanged })}</p>
             )}
           </div>
-          <div className="rounded-2xl bg-ink-50 p-3 ring-1 ring-inset ring-ink-100">
-            <p className="flex items-center gap-1.5 text-xs font-medium text-ink-500">
+          <div className="rounded-2xl bg-ink-50 p-3 ring-1 ring-inset ring-ink-100 dark:bg-slate-800/70 dark:ring-slate-800">
+            <p className="flex items-center gap-1.5 text-xs font-medium text-ink-500 dark:text-slate-400">
               <ShieldAlert className="h-3.5 w-3.5" /> {t('feed.breakdownRisk')}
             </p>
-            <p className="mt-1 text-sm font-semibold text-ink-900">{t(`feed.risk.${risk}`)}</p>
+            <p className="mt-1 text-sm font-semibold text-ink-900 dark:text-slate-100">{t(`feed.risk.${risk}`)}</p>
           </div>
         </section>
 
         {isDeveloper && (update.commits?.length > 0 || update.stats?.files?.length > 0) && (
-          <section className="space-y-2.5 border-t border-ink-100 pt-4">
+          <section className="space-y-2.5 border-t border-ink-100 pt-4 dark:border-slate-800">
             {update.commits?.length > 0 && (
               <div>
-                <h4 className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-ink-400">
+                <h4 className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-ink-400 dark:text-slate-400">
                   <GitCommitHorizontal className="h-3.5 w-3.5" /> Commits ({update.commits.length})
                 </h4>
-                <ul className="divide-y divide-ink-100 overflow-hidden rounded-2xl bg-ink-50 ring-1 ring-inset ring-ink-100">
+                <ul className="divide-y divide-ink-100 overflow-hidden rounded-2xl bg-ink-50 ring-1 ring-inset ring-ink-100 dark:divide-slate-800 dark:bg-slate-800/70 dark:ring-slate-800">
                   {update.commits.map((c) => (
                     <li key={c.sha} className="flex items-start gap-2.5 px-3 py-2">
                       <a
                         href={c.url}
                         target="_blank"
                         rel="noreferrer"
-                        className="mt-0.5 shrink-0 rounded bg-white px-1.5 py-0.5 font-mono text-[11px] font-medium text-brand-700 ring-1 ring-ink-200 hover:ring-brand-300"
+                        className="mt-0.5 shrink-0 rounded bg-white px-1.5 py-0.5 font-mono text-[11px] font-medium text-brand-700 ring-1 ring-ink-200 hover:ring-brand-300 dark:bg-slate-900 dark:ring-slate-800"
                       >
                         {shortSha(c.sha)}
                       </a>
                       <div className="min-w-0 flex-1">
-                        <p className="break-words font-mono text-xs text-ink-800">{String(c.message).split('\n')[0]}</p>
-                        <p className="text-[11px] text-ink-400">@{c.author}</p>
+                        <p className="break-words font-mono text-xs text-ink-800 dark:text-slate-100">{String(c.message).split('\n')[0]}</p>
+                        <p className="text-[11px] text-ink-400 dark:text-slate-400">@{c.author}</p>
                       </div>
                       {c.url && (
-                        <a href={c.url} target="_blank" rel="noreferrer" className="text-ink-400 hover:text-brand-600" aria-label="Open commit">
+                        <a href={c.url} target="_blank" rel="noreferrer" className="text-ink-400 hover:text-brand-600 dark:text-slate-400" aria-label="Open commit">
                           <ExternalLink className="h-3.5 w-3.5" />
                         </a>
                       )}
@@ -130,10 +130,10 @@ export function UpdateDetailSheet({ update, open, onClose }) {
 
             {update.stats?.files?.length > 0 && (
               <div>
-                <h4 className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-ink-400">
+                <h4 className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-ink-400 dark:text-slate-400">
                   <FileCode2 className="h-3.5 w-3.5" /> Files ({update.stats.files.length})
                 </h4>
-                <ul className="max-h-40 space-y-1 overflow-y-auto rounded-2xl bg-ink-50 p-3 font-mono text-[11px] text-ink-600 ring-1 ring-inset ring-ink-100">
+                <ul className="max-h-40 space-y-1 overflow-y-auto rounded-2xl bg-ink-50 p-3 font-mono text-[11px] text-ink-600 ring-1 ring-inset ring-ink-100 dark:bg-slate-800/70 dark:text-slate-300 dark:ring-slate-800">
                   {update.stats.files.map((f) => (
                     <li key={f} className="truncate">{f}</li>
                   ))}
@@ -143,7 +143,7 @@ export function UpdateDetailSheet({ update, open, onClose }) {
           </section>
         )}
 
-        <div className="flex items-center justify-between gap-2 border-t border-ink-100 pt-3 text-xs text-ink-400">
+        <div className="flex items-center justify-between gap-2 border-t border-ink-100 pt-3 text-xs text-ink-400 dark:border-slate-800 dark:text-slate-400">
           <div className="flex items-center gap-2">
             <Avatar name={update.actor?.login} src={update.actor?.avatarUrl} size="xs" />
             <span>{t('feed.byActor', { name: update.actor?.login })}</span>

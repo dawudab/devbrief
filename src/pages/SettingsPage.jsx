@@ -281,7 +281,7 @@ export function SettingsPage() {
           <div className="flex items-center gap-3.5">
             <Avatar name={profile.displayName || user?.displayName} size="lg" />
             <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-semibold text-ink-900">{profile.displayName || user?.displayName || 'Member'}</p>
+              <p className="truncate text-sm font-semibold text-ink-900 dark:text-slate-100">{profile.displayName || user?.displayName || 'Member'}</p>
               <div className="mt-1 flex flex-wrap items-center gap-2">
                 {role && <Badge tone={roleMeta(role).tone}>{t(`role.${role}`)}</Badge>}
                 <Badge tone={effectivePlan === 'free' ? 'ink' : 'brand'}>
@@ -294,7 +294,7 @@ export function SettingsPage() {
 
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="block">
-              <span className="mb-1 flex items-center gap-1.5 text-xs font-medium text-ink-600">
+              <span className="mb-1 flex items-center gap-1.5 text-xs font-medium text-ink-600 dark:text-slate-300">
                 <User className="h-3.5 w-3.5" /> {t('settings.displayName')}
               </span>
               <input
@@ -307,7 +307,7 @@ export function SettingsPage() {
               />
             </label>
             <label className="block">
-              <span className="mb-1 block text-xs font-medium text-ink-600">{t('settings.jobTitle')}</span>
+              <span className="mb-1 block text-xs font-medium text-ink-600 dark:text-slate-300">{t('settings.jobTitle')}</span>
               <input
                 maxLength={80}
                 value={profile.title}
@@ -320,7 +320,7 @@ export function SettingsPage() {
 
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="block">
-              <span className="mb-1 flex items-center gap-1.5 text-xs font-medium text-ink-600">
+              <span className="mb-1 flex items-center gap-1.5 text-xs font-medium text-ink-600 dark:text-slate-300">
                 <Phone className="h-3.5 w-3.5" /> {t('settings.whatsapp')}
               </span>
               <input
@@ -333,7 +333,7 @@ export function SettingsPage() {
               />
             </label>
             <label className="block">
-              <span className="mb-1 flex items-center gap-1.5 text-xs font-medium text-ink-600">
+              <span className="mb-1 flex items-center gap-1.5 text-xs font-medium text-ink-600 dark:text-slate-300">
                 <Mail className="h-3.5 w-3.5" /> {t('settings.email')}
               </span>
               <input
@@ -356,7 +356,7 @@ export function SettingsPage() {
       <Section title={t('settings.myRole')} description={t('settings.myRoleDesc')}>
         {canSelfSwitchRole ? (
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2 text-sm text-ink-700">
+            <div className="flex items-center gap-2 text-sm text-ink-700 dark:text-slate-300">
               <ShieldCheck className="h-4 w-4 text-brand-600" />
               <span>{t('settings.yourLockedRole')}</span>
               <Badge tone={roleMeta(role).tone}>{t(`role.${role}`)}</Badge>
@@ -366,7 +366,7 @@ export function SettingsPage() {
               disabled={savingKey === 'self-role'}
               onChange={(e) => handleSelfRoleChange(e.target.value)}
               aria-label={t('settings.myRole')}
-              className="h-10 rounded-xl border-0 bg-ink-50 px-3 text-sm font-medium text-ink-800 ring-1 ring-inset ring-ink-200 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500"
+              className="h-10 rounded-xl border-0 bg-ink-50 px-3 text-sm font-medium text-ink-800 ring-1 ring-inset ring-ink-200 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500 dark:bg-slate-800/70 dark:text-slate-100 dark:ring-slate-800 dark:focus:bg-slate-800"
             >
               {SELF_ASSIGNABLE_ROLES.map((r) => (
                 <option key={r} value={r}>
@@ -376,7 +376,7 @@ export function SettingsPage() {
             </select>
           </div>
         ) : (
-          <div className="flex items-center gap-2.5 rounded-2xl bg-ink-50 p-3 text-xs text-ink-600 ring-1 ring-inset ring-ink-200">
+          <div className="flex items-center gap-2.5 rounded-2xl bg-ink-50 p-3 text-xs text-ink-600 ring-1 ring-inset ring-ink-200 dark:bg-slate-800/70 dark:text-slate-300 dark:ring-slate-800">
             <ShieldCheck className="h-4 w-4 shrink-0 text-brand-600" />
             <span>{t('settings.adminRoleLocked', { role: t(`role.${role}`) })}</span>
           </div>
@@ -433,17 +433,17 @@ export function SettingsPage() {
               className="space-y-3"
             >
               <label className="block">
-                <span className="mb-1 flex items-center gap-1.5 text-xs font-medium text-ink-600">
+                <span className="mb-1 flex items-center gap-1.5 text-xs font-medium text-ink-600 dark:text-slate-300">
                   <LinkIcon className="h-3.5 w-3.5" /> {t('settings.prodUrl')}
                 </span>
                 <input type="url" value={links.productionUrl} onChange={(e) => setLinks((l) => ({ ...l, productionUrl: e.target.value }))} placeholder="https://yourapp.com" className={inputCls} />
               </label>
               <label className="block">
-                <span className="mb-1 block text-xs font-medium text-ink-600">{t('settings.stagingUrl')}</span>
+                <span className="mb-1 block text-xs font-medium text-ink-600 dark:text-slate-300">{t('settings.stagingUrl')}</span>
                 <input type="url" value={links.stagingUrl} onChange={(e) => setLinks((l) => ({ ...l, stagingUrl: e.target.value }))} placeholder="https://staging.yourapp.com" className={inputCls} />
               </label>
               <label className="block">
-                <span className="mb-1 block text-xs font-medium text-ink-600">{t('settings.designUrl')}</span>
+                <span className="mb-1 block text-xs font-medium text-ink-600 dark:text-slate-300">{t('settings.designUrl')}</span>
                 <input type="url" value={links.designUrl} onChange={(e) => setLinks((l) => ({ ...l, designUrl: e.target.value }))} placeholder="https://figma.com/file/..." className={inputCls} />
               </label>
               <Button type="submit" size="sm" loading={savingKey === 'links'}>
@@ -481,7 +481,7 @@ export function SettingsPage() {
               className="space-y-3"
             >
               <label className="block">
-                <span className="mb-1 flex items-center gap-1.5 text-xs font-medium text-ink-600">
+                <span className="mb-1 flex items-center gap-1.5 text-xs font-medium text-ink-600 dark:text-slate-300">
                   <Sparkles className="h-3.5 w-3.5" /> {t('settings.aiProvider')}
                 </span>
                 <select
@@ -511,7 +511,7 @@ export function SettingsPage() {
                 <>
                   <div className="grid gap-3 sm:grid-cols-2">
                     <label className="block">
-                      <span className="mb-1 block text-xs font-medium text-ink-600">{t('settings.aiModel')}</span>
+                      <span className="mb-1 block text-xs font-medium text-ink-600 dark:text-slate-300">{t('settings.aiModel')}</span>
                       <input
                         value={customAi.model}
                         onChange={(e) => setCustomAi((c) => ({ ...c, model: e.target.value }))}
@@ -520,7 +520,7 @@ export function SettingsPage() {
                       />
                     </label>
                     <label className="block">
-                      <span className="mb-1 block text-xs font-medium text-ink-600">{t('settings.aiApiKey')}</span>
+                      <span className="mb-1 block text-xs font-medium text-ink-600 dark:text-slate-300">{t('settings.aiApiKey')}</span>
                       <div className="relative">
                         <input
                           type={showAiKey ? 'text' : 'password'}
@@ -533,7 +533,7 @@ export function SettingsPage() {
                           type="button"
                           onClick={() => setShowAiKey((s) => !s)}
                           aria-label={showAiKey ? 'Hide API key' : 'Show API key'}
-                          className="absolute inset-y-0 end-0 flex items-center px-3 text-ink-400 hover:text-ink-700"
+                          className="absolute inset-y-0 end-0 flex items-center px-3 text-ink-400 hover:text-ink-700 dark:text-slate-400"
                         >
                           {showAiKey ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                         </button>
@@ -543,7 +543,7 @@ export function SettingsPage() {
 
                   {customAi.provider === 'custom' && (
                     <label className="block">
-                      <span className="mb-1 block text-xs font-medium text-ink-600">{t('settings.aiEndpoint')}</span>
+                      <span className="mb-1 block text-xs font-medium text-ink-600 dark:text-slate-300">{t('settings.aiEndpoint')}</span>
                       <input
                         type="url"
                         required
@@ -605,13 +605,13 @@ export function SettingsPage() {
             className="space-y-3"
           >
             <label className="block">
-              <span className="mb-1 flex items-center gap-1.5 text-xs font-medium text-ink-600">
+              <span className="mb-1 flex items-center gap-1.5 text-xs font-medium text-ink-600 dark:text-slate-300">
                 <Building2 className="h-3.5 w-3.5" /> {t('settings.bizNameLabel')}
               </span>
               <input value={biz.name} onChange={(e) => setBiz((b) => ({ ...b, name: e.target.value }))} maxLength={60} className={inputCls} />
             </label>
             <label className="block">
-              <span className="mb-1 block text-xs font-medium text-ink-600">{t('settings.taglineLabel')}</span>
+              <span className="mb-1 block text-xs font-medium text-ink-600 dark:text-slate-300">{t('settings.taglineLabel')}</span>
               <input value={biz.tagline} onChange={(e) => setBiz((b) => ({ ...b, tagline: e.target.value }))} maxLength={100} placeholder={t('settings.taglinePlaceholder')} className={inputCls} />
             </label>
             <Button type="submit" size="sm" loading={savingKey === 'biz'} disabled={biz.name.trim().length < 2}>
@@ -626,16 +626,16 @@ export function SettingsPage() {
         description={canInvite ? t('settings.teamInvitesCanDesc') : t('settings.teamInvitesReadDesc')}
       >
         {canInvite && (
-          <div className="mb-5 space-y-3 rounded-2xl bg-ink-50 p-3.5 ring-1 ring-inset ring-ink-100">
+          <div className="mb-5 space-y-3 rounded-2xl bg-slate-50 p-3.5 ring-1 ring-inset ring-slate-200 dark:bg-slate-800/60 dark:ring-slate-700">
             {!canInviteMoreMembers ? (
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-white p-3.5 ring-1 ring-inset ring-ink-200">
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-white p-3.5 ring-1 ring-inset ring-slate-200 dark:bg-slate-900 dark:ring-slate-800">
                 <div className="flex items-start gap-2.5">
-                  <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand-600 ring-1 ring-brand-200">
+                  <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand-600 ring-1 ring-brand-200 dark:bg-brand-950/60 dark:text-brand-400 dark:ring-brand-800/60">
                     <Lock className="h-4 w-4" />
                   </span>
                   <div>
-                    <p className="text-xs font-bold text-ink-900">{t('plan.memberLimitTitle')}</p>
-                    <p className="mt-0.5 text-xs leading-relaxed text-ink-500">{t('plan.memberLimitDesc')}</p>
+                    <p className="text-xs font-bold text-slate-900 dark:text-slate-100">{t('plan.memberLimitTitle')}</p>
+                    <p className="mt-0.5 text-xs leading-relaxed text-slate-600 dark:text-slate-400">{t('plan.memberLimitDesc')}</p>
                   </div>
                 </div>
                 <Badge tone="brand" icon={Lock}>
@@ -647,18 +647,18 @@ export function SettingsPage() {
                 <select
                   value={effectiveInviteRole}
                   onChange={(e) => setInviteRole(e.target.value)}
-                  className="h-10 min-w-0 max-w-full flex-1 rounded-xl border-0 bg-white px-3 text-sm font-medium text-ink-800 ring-1 ring-inset ring-ink-200 focus:outline-none focus:ring-2 focus:ring-brand-500"
+                  className="h-10 min-w-0 max-w-full flex-1 rounded-xl border-0 bg-white px-3 text-sm font-medium text-slate-800 ring-1 ring-inset ring-slate-200 focus:outline-none focus:ring-2 focus:ring-brand-500 dark:bg-slate-900 dark:text-slate-100 dark:ring-slate-700"
                 >
-                  {allowedInviteRoles.includes('developer') && <option value="developer">{t('settings.roleOptionDev')}</option>}
+                  {allowedInviteRoles.includes('developer') && <option value="developer" className="dark:bg-slate-900 dark:text-slate-100">{t('settings.roleOptionDev')}</option>}
                   {allowedInviteRoles.includes('lead_dev') && (
-                    <option value="lead_dev" disabled={leadDevLimitReached}>
+                    <option value="lead_dev" disabled={leadDevLimitReached} className="dark:bg-slate-900 dark:text-slate-100">
                       {t('settings.roleOptionLeadDev')} {leadDevLimitReached ? `(${t('settings.leadDevLimitReached')})` : ''}
                     </option>
                   )}
-                  {allowedInviteRoles.includes('team_member') && <option value="team_member">{t('settings.roleOptionTeam')}</option>}
-                  {allowedInviteRoles.includes('investor') && <option value="investor">{t('settings.roleOptionInvestor')}</option>}
+                  {allowedInviteRoles.includes('team_member') && <option value="team_member" className="dark:bg-slate-900 dark:text-slate-100">{t('settings.roleOptionTeam')}</option>}
+                  {allowedInviteRoles.includes('investor') && <option value="investor" className="dark:bg-slate-900 dark:text-slate-100">{t('settings.roleOptionInvestor')}</option>}
                   {allowedInviteRoles.includes('owner') && (
-                    <option value="owner">{hasOwner ? t('settings.roleOptionCoOwner') : t('settings.roleOptionOwner')}</option>
+                    <option value="owner" className="dark:bg-slate-900 dark:text-slate-100">{hasOwner ? t('settings.roleOptionCoOwner') : t('settings.roleOptionOwner')}</option>
                   )}
                 </select>
                 <Button
@@ -676,27 +676,33 @@ export function SettingsPage() {
             {invites.length > 0 && (
               <ul className="space-y-2">
                 {invites.map((inv) => (
-                  <li key={inv.code} className="rounded-xl bg-white p-3 ring-1 ring-inset ring-ink-200">
+                  <li key={inv.code} className="rounded-xl bg-white p-3 ring-1 ring-inset ring-slate-200 dark:bg-slate-900 dark:ring-slate-800">
                     <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <code className="font-mono text-sm font-bold tracking-widest text-ink-900">{inv.code}</code>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <code className="font-mono text-sm font-bold tracking-widest text-slate-900 dark:text-slate-100">{inv.code}</code>
                         <Badge tone={roleMeta(inv.role).tone}>{t(`role.${inv.role}Short`)}</Badge>
-                        {inv.usedBy && <span className="text-[11px] font-medium text-emerald-600">{t('settings.claimed')}</span>}
+                        {inv.usedBy && <span className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400">{t('settings.claimed')}</span>}
                       </div>
                       <button
                         onClick={() => backend.deleteInvite(inv.code).catch(toast.error)}
                         aria-label="Revoke invite"
-                        className="rounded-full p-1.5 text-ink-300 hover:bg-rose-50 hover:text-rose-600"
+                        className="rounded-full p-1.5 text-slate-500 transition hover:bg-rose-50 hover:text-rose-600 dark:text-slate-400 dark:hover:bg-rose-950/60 dark:hover:text-rose-400"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
                     </div>
                     <div className="mt-2 flex flex-wrap gap-1.5">
                       <Button variant="secondary" size="sm" onClick={() => copyMessage(inv)}>
-                        {copiedCode === inv.code ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
+                        {copiedCode === inv.code ? <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
                         {t('settings.copyInviteMessage')}
                       </Button>
-                      <Button variant="ghost" size="sm" icon={Share2} onClick={() => handleShare(inv)}>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        icon={Share2}
+                        onClick={() => handleShare(inv)}
+                        className="text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+                      >
                         {t('settings.share')}
                       </Button>
                     </div>
@@ -708,12 +714,12 @@ export function SettingsPage() {
         )}
 
         {isAdmin && (
-          <p className="mb-3 rounded-xl bg-ink-50 px-3 py-2 text-xs text-ink-600 ring-1 ring-inset ring-ink-100">
+          <p className="mb-3 rounded-xl bg-slate-50 px-3.5 py-2.5 text-xs text-slate-600 ring-1 ring-inset ring-slate-200 dark:bg-slate-800/80 dark:text-slate-300 dark:ring-slate-700">
             {t('settings.leadDevLimitNote', { count: leadDevCount })}
           </p>
         )}
 
-        <ul className="grid grid-cols-1 gap-3 md:grid-cols-2">
+        <ul className={cn('grid grid-cols-1 gap-3', members.length > 1 && 'sm:grid-cols-2')}>
           {members.map(([uid, memberRole]) => {
             const memberProfile = workspace.profiles?.[uid] || {};
             const meta = roleMeta(memberRole);
@@ -724,7 +730,10 @@ export function SettingsPage() {
             const canEditThisMember = isAdmin && !isSelf && (isOwner || memberRole !== 'owner');
 
             return (
-              <li key={uid} className="rounded-2xl bg-ink-50/60 p-3 ring-1 ring-inset ring-ink-100 transition hover:ring-brand-200">
+              <li
+                key={uid}
+                className="rounded-2xl border border-slate-200 bg-white p-3.5 transition hover:border-brand-300 dark:border-slate-800 dark:bg-slate-900 dark:hover:border-brand-700"
+              >
                 <div className="flex flex-wrap items-center gap-3">
                   <button
                     type="button"
@@ -734,14 +743,15 @@ export function SettingsPage() {
                     <Avatar name={memberProfile.name || 'Member'} size="md" />
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <p className="truncate text-sm font-semibold text-ink-900 hover:text-brand-700">
-                          {memberProfile.name || 'Member'} {isSelf && <span className="font-normal text-ink-400">{t('settings.you')}</span>}
+                        <p className="truncate text-sm font-semibold text-slate-900 hover:text-brand-600 dark:text-slate-100 dark:hover:text-brand-400">
+                          {memberProfile.name || 'Member'}{' '}
+                          {isSelf && <span className="font-normal text-slate-500 dark:text-slate-400">{t('settings.you')}</span>}
                         </p>
                         <PresenceBadge presence={memberPresence} />
                       </div>
                       <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
                         <Badge tone={meta.tone}>{t(`role.${memberRole}`)}</Badge>
-                        {memberProfile.title && <span className="truncate text-xs text-ink-500">· {memberProfile.title}</span>}
+                        {memberProfile.title && <span className="truncate text-xs text-slate-500 dark:text-slate-400">· {memberProfile.title}</span>}
                       </div>
                     </div>
                   </button>
@@ -756,13 +766,13 @@ export function SettingsPage() {
                             .catch(toast.error)
                         }
                         aria-label={`Role for ${memberProfile.name}`}
-                        className="h-8 rounded-lg border-0 bg-white px-2 text-xs font-medium text-ink-700 ring-1 ring-inset ring-ink-200"
+                        className="h-8 rounded-lg border-0 bg-slate-50 px-2 text-xs font-medium text-slate-700 ring-1 ring-inset ring-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:ring-slate-700"
                       >
                         {Object.values(ROLES).map((r) => {
                           const disableLeadDev = r.value === 'lead_dev' && memberRole !== 'lead_dev' && leadDevLimitReached;
                           const disableOwner = r.value === 'owner' && !isOwner;
                           return (
-                            <option key={r.value} value={r.value} disabled={disableLeadDev || disableOwner}>
+                            <option key={r.value} value={r.value} disabled={disableLeadDev || disableOwner} className="dark:bg-slate-900 dark:text-slate-100">
                               {t(`role.${r.value}Short`)}
                               {disableLeadDev ? ' (max 3)' : ''}
                             </option>
@@ -772,7 +782,7 @@ export function SettingsPage() {
                       <button
                         onClick={() => backend.removeMember(workspaceId, uid).then(() => toast.success('Member removed')).catch(toast.error)}
                         aria-label="Remove member"
-                        className="rounded-full p-1.5 text-ink-300 hover:bg-rose-50 hover:text-rose-600"
+                        className="rounded-full p-1.5 text-slate-500 transition hover:bg-rose-50 hover:text-rose-600 dark:text-slate-400 dark:hover:bg-rose-950/60 dark:hover:text-rose-400"
                       >
                         <Trash2 className="h-4 w-4" />
                       </button>
@@ -781,25 +791,25 @@ export function SettingsPage() {
                 </div>
 
                 {(cleanPhone || cleanMail) && (
-                  <div className="mt-2.5 flex flex-wrap items-center gap-2 border-t border-ink-100 pt-2">
+                  <div className="mt-2.5 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-2 dark:border-slate-800">
                     {cleanPhone && (
                       <a
                         href={whatsappLink(cleanPhone)}
                         target="_blank"
                         rel="noreferrer"
-                        className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-700 ring-1 ring-inset ring-emerald-200 transition hover:bg-emerald-100"
+                        className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-700 ring-1 ring-inset ring-emerald-200 transition hover:bg-emerald-100 dark:bg-emerald-950/50 dark:text-emerald-300 dark:ring-emerald-800/60 dark:hover:bg-emerald-950/80"
                       >
                         <MessageCircle className="h-3.5 w-3.5" />
                         <span>{t('settings.contactWhatsapp')}</span>
-                        <span className="font-mono text-[11px] text-emerald-800">{cleanPhone}</span>
+                        <span className="font-mono text-[11px] text-emerald-800 dark:text-emerald-200">{cleanPhone}</span>
                       </a>
                     )}
                     {cleanMail && (
                       <a
                         href={mailtoLink(cleanMail)}
-                        className="inline-flex items-center gap-1.5 rounded-full bg-white px-2.5 py-1 text-xs font-medium text-ink-700 ring-1 ring-inset ring-ink-200 transition hover:bg-ink-100"
+                        className="inline-flex items-center gap-1.5 rounded-full bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700 ring-1 ring-inset ring-slate-200 transition hover:bg-slate-100 dark:bg-slate-800 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-700"
                       >
-                        <Mail className="h-3.5 w-3.5 text-ink-400" />
+                        <Mail className="h-3.5 w-3.5 text-slate-400" />
                         <span className="truncate">{cleanMail}</span>
                       </a>
                     )}
@@ -809,8 +819,9 @@ export function SettingsPage() {
             );
           })}
         </ul>
-        <p className="mt-4 flex items-center gap-1.5 text-xs text-ink-400">
-          <Users className="h-3.5 w-3.5" /> {t('settings.yourLockedRole')} <span className="font-semibold text-ink-600">{t(`role.${role}`)}</span>
+        <p className="mt-4 flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
+          <Users className="h-3.5 w-3.5" /> {t('settings.yourLockedRole')}{' '}
+          <span className="font-semibold text-slate-700 dark:text-slate-200">{t(`role.${role}`)}</span>
         </p>
 
         <MemberProfileSheet
@@ -854,7 +865,7 @@ export function SettingsPage() {
       <Section title={backend.mode === 'demo' ? t('settings.demoAccounts') : t('settings.account')}>
         {backend.mode === 'demo' ? (
           <div className="space-y-3">
-            <p className="text-xs text-ink-500">{t('settings.demoAccountsDesc')}</p>
+            <p className="text-xs text-ink-500 dark:text-slate-400">{t('settings.demoAccountsDesc')}</p>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
               {[
                 { key: 'owner', label: 'Sarah Lee', sub: t('role.ownerShort') },
@@ -868,11 +879,11 @@ export function SettingsPage() {
                   onClick={() => backend.setDemoPersona(p.key)}
                   className={cn(
                     'rounded-2xl p-2.5 text-start ring-1 ring-inset transition',
-                    role === p.key ? 'bg-brand-50 ring-2 ring-brand-500' : 'bg-ink-50 ring-ink-200 hover:bg-white',
+                    role === p.key ? 'bg-brand-50 ring-2 ring-brand-500' : 'bg-ink-50 ring-ink-200 hover:bg-white dark:bg-slate-800/70 dark:ring-slate-800',
                   )}
                 >
-                  <p className="truncate text-xs font-semibold text-ink-900">{p.label}</p>
-                  <p className="text-[11px] text-ink-500">{p.sub}</p>
+                  <p className="truncate text-xs font-semibold text-ink-900 dark:text-slate-100">{p.label}</p>
+                  <p className="text-[11px] text-ink-500 dark:text-slate-400">{p.sub}</p>
                 </button>
               ))}
             </div>
@@ -900,7 +911,7 @@ export function SettingsPage() {
             <Button variant="secondary" icon={LogOut} onClick={signOut}>
               {t('settings.signOut')}
             </Button>
-            <p className="text-xs text-ink-400">
+            <p className="text-xs text-ink-400 dark:text-slate-400">
               {t('settings.signedInAs', { name: user?.displayName || '' })}{user?.isAnonymous ? t('settings.guestTag') : ''}
             </p>
           </div>

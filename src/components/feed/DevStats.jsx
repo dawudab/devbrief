@@ -27,10 +27,10 @@ export function DevStats({ updates }) {
   return (
     <div className="grid grid-cols-4 gap-2">
       {items.map(({ label, value, icon: Icon, color }) => (
-        <div key={label} className="rounded-2xl bg-white p-3 shadow-card ring-1 ring-ink-100">
+        <div key={label} className="rounded-2xl bg-white p-3 shadow-card ring-1 ring-ink-100 dark:bg-slate-900 dark:ring-slate-800">
           <Icon className={`h-4 w-4 ${color}`} />
-          <p className="mt-1.5 font-mono text-lg font-semibold tabular-nums text-ink-900">{value.toLocaleString()}</p>
-          <p className="text-[11px] text-ink-500">{label} · 7d</p>
+          <p className="mt-1.5 font-mono text-lg font-semibold tabular-nums text-ink-900 dark:text-slate-100">{value.toLocaleString()}</p>
+          <p className="text-[11px] text-ink-500 dark:text-slate-400">{label} · 7d</p>
         </div>
       ))}
     </div>

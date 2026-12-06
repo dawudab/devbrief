@@ -146,28 +146,28 @@ export function InteractiveDemoMockup({ onOpenSandbox }) {
       <div className="relative w-full max-w-[390px]">
         <div className="pointer-events-none absolute -inset-4 -z-10 rounded-[3.25rem] bg-gradient-to-b from-brand-500/20 via-brand-400/5 to-transparent blur-2xl" />
 
-        <div className="overflow-hidden rounded-[2.75rem] border-[8px] border-ink-900 bg-ink-50 shadow-elevated ring-1 ring-ink-950/10">
+        <div className="overflow-hidden rounded-[2.75rem] border-[8px] border-ink-900 bg-ink-50 shadow-elevated ring-1 ring-ink-950/10 dark:bg-slate-800/70">
           {/* Phone Notch / Status Bar */}
-          <div className="flex items-center justify-between bg-white px-6 pb-2 pt-3 text-[11px] font-semibold text-ink-900">
+          <div className="flex items-center justify-between bg-white px-6 pb-2 pt-3 text-[11px] font-semibold text-ink-900 dark:bg-slate-900 dark:text-slate-100">
             <span className="font-mono">9:41</span>
             <div className="h-4 w-24 rounded-full bg-ink-900" />
             <div className="flex items-center gap-1">
               <span className="h-2 w-2 rounded-full bg-emerald-500" />
-              <span className="text-[10px] text-ink-500">5G</span>
+              <span className="text-[10px] text-ink-500 dark:text-slate-400">5G</span>
             </div>
           </div>
 
           {/* App Header inside Mockup */}
-          <div className="flex items-center justify-between border-b border-ink-200/70 bg-white px-4 py-2.5">
+          <div className="flex items-center justify-between border-b border-ink-200/70 bg-white px-4 py-2.5 dark:border-slate-800 dark:bg-slate-900">
             <div className="flex min-w-0 items-center gap-2">
               <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-brand-600 text-xs font-bold text-white">
                 A
               </span>
               <div className="min-w-0">
-                <p className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-ink-400">
+                <p className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-ink-400 dark:text-slate-400">
                   <Lock className="h-2.5 w-2.5" /> {t('workspace.private')}
                 </p>
-                <p className="truncate text-xs font-bold text-ink-900">{t('landing.mockup.workspaceTitle')}</p>
+                <p className="truncate text-xs font-bold text-ink-900 dark:text-slate-100">{t('landing.mockup.workspaceTitle')}</p>
               </div>
             </div>
             <Badge tone={viewRole === 'owner' ? 'brand' : 'sky'}>
@@ -191,12 +191,12 @@ export function InteractiveDemoMockup({ onOpenSandbox }) {
                 <p className="mt-1.5 font-mono text-[11px] leading-relaxed text-white/90">{active.rawCommit}</p>
                 <div className="mt-2 flex flex-wrap items-center gap-2 text-[10px] text-ink-300">
                   <span className="inline-flex items-center gap-1 font-mono">
-                    <GitCommit className="h-3 w-3 text-ink-400" /> {active.sha}
+                    <GitCommit className="h-3 w-3 text-ink-400 dark:text-slate-400" /> {active.sha}
                   </span>
                   <span className="inline-flex items-center gap-1 font-mono">
-                    <GitBranch className="h-3 w-3 text-ink-400" /> {active.branch}
+                    <GitBranch className="h-3 w-3 text-ink-400 dark:text-slate-400" /> {active.branch}
                   </span>
-                  <span className="font-mono text-ink-400">acme-coffee/storefront</span>
+                  <span className="font-mono text-ink-400 dark:text-slate-400">acme-coffee/storefront</span>
                 </div>
               </div>
             )}
@@ -205,7 +205,7 @@ export function InteractiveDemoMockup({ onOpenSandbox }) {
             <div
               key={`${active.id}-${phase}`}
               className={cn(
-                'rounded-3xl bg-white p-4 shadow-card ring-1 ring-ink-200/80 transition-all duration-300',
+                'rounded-3xl bg-white p-4 shadow-card ring-1 ring-ink-200/80 transition-all duration-300 dark:bg-slate-900 dark:ring-slate-800',
                 phase !== 'ready' && 'opacity-60 blur-[1px]',
               )}
             >
@@ -216,7 +216,7 @@ export function InteractiveDemoMockup({ onOpenSandbox }) {
                   </Badge>
                   <Badge tone={statusBadge.tone}>{t(statusBadge.key)}</Badge>
                 </div>
-                <span className="text-[11px] text-ink-400">{t('landing.mockup.justNow')}</span>
+                <span className="text-[11px] text-ink-400 dark:text-slate-400">{t('landing.mockup.justNow')}</span>
               </div>
 
               <div className="mt-2.5 flex items-center gap-1.5 text-[11px] font-semibold text-brand-600">
@@ -224,11 +224,11 @@ export function InteractiveDemoMockup({ onOpenSandbox }) {
                 <span>{t('landing.mockup.aiCardLabel')}</span>
               </div>
 
-              <h4 className="mt-1 text-[15px] font-bold leading-snug text-ink-900">{t(active.headlineKey)}</h4>
+              <h4 className="mt-1 text-[15px] font-bold leading-snug text-ink-900 dark:text-slate-100">{t(active.headlineKey)}</h4>
 
               <ul className="mt-2.5 space-y-1.5">
                 {active.bulletKeys.map((bKey) => (
-                  <li key={bKey} className="flex items-start gap-2 text-xs leading-relaxed text-ink-600">
+                  <li key={bKey} className="flex items-start gap-2 text-xs leading-relaxed text-ink-600 dark:text-slate-300">
                     <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-brand-500" />
                     <span>{t(bKey)}</span>
                   </li>
@@ -249,7 +249,7 @@ export function InteractiveDemoMockup({ onOpenSandbox }) {
               )}
 
               {/* Emoji Reaction Bar */}
-              <div className="mt-3.5 flex flex-wrap items-center gap-1.5 border-t border-ink-100 pt-3">
+              <div className="mt-3.5 flex flex-wrap items-center gap-1.5 border-t border-ink-100 pt-3 dark:border-slate-800">
                 {REACTIONS.map((emoji) => {
                   const count = reactions[emoji] || 0;
                   const mine = myReactions.has(emoji);
@@ -262,7 +262,7 @@ export function InteractiveDemoMockup({ onOpenSandbox }) {
                         'inline-flex h-7 items-center gap-1 rounded-full px-2.5 text-xs font-medium ring-1 ring-inset transition active:scale-95',
                         mine
                           ? 'bg-brand-50 text-brand-700 ring-brand-300'
-                          : 'bg-ink-50 text-ink-600 ring-ink-200 hover:bg-ink-100',
+                          : 'bg-ink-50 text-ink-600 ring-ink-200 hover:bg-ink-100 dark:bg-slate-800/70 dark:text-slate-300 dark:ring-slate-800 dark:hover:bg-slate-800',
                       )}
                     >
                       <span>{emoji}</span>
@@ -294,7 +294,7 @@ export function InteractiveDemoMockup({ onOpenSandbox }) {
                     'inline-flex h-9 items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-semibold transition',
                     approval === 'changes_requested'
                       ? 'bg-rose-600 text-white shadow-sm'
-                      : 'bg-ink-50 text-ink-700 ring-1 ring-inset ring-ink-200 hover:bg-ink-100',
+                      : 'bg-ink-50 text-ink-700 ring-1 ring-inset ring-ink-200 hover:bg-ink-100 dark:bg-slate-800/70 dark:text-slate-300 dark:ring-slate-800 dark:hover:bg-slate-800',
                   )}
                 >
                   <RotateCcw className="h-3.5 w-3.5" />
@@ -310,7 +310,7 @@ export function InteractiveDemoMockup({ onOpenSandbox }) {
       <button
         type="button"
         onClick={onOpenSandbox}
-        className="group mt-6 inline-flex items-center gap-2 rounded-full bg-white px-5 py-2.5 text-sm font-semibold text-brand-700 shadow-card ring-1 ring-ink-200/80 transition hover:-translate-y-0.5 hover:bg-brand-50 hover:ring-brand-300"
+        className="group mt-6 inline-flex items-center gap-2 rounded-full bg-white px-5 py-2.5 text-sm font-semibold text-brand-700 shadow-card ring-1 ring-ink-200/80 transition hover:-translate-y-0.5 hover:bg-brand-50 hover:ring-brand-300 dark:bg-slate-900 dark:ring-slate-800"
       >
         <span>{t('landing.mockup.openSandbox')}</span>
         <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5 rtl:rotate-180 rtl:group-hover:-translate-x-0.5" />

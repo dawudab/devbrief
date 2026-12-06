@@ -31,8 +31,8 @@ export function GitHubConnection() {
   const gh = workspace?.github;
   const canManage = isLeadDev;
   const activeMasterRepoId = workspace?.masterRepoId ?? gh?.selectedRepo?.id ?? null;
+  // Strict per-user isolation: ONLY use the active Lead Dev's own personal githubInstallationId.
   const userInstallationId = account?.githubInstallationId ?? null;
-  const effectiveInstallationId = userInstallationId || workspace?.githubInstallationId || gh?.installationId || null;
 
   // Reset all component state completely whenever activeWorkspaceId changes (zero cross-workspace bleed)
   useEffect(() => {
@@ -64,14 +64,14 @@ export function GitHubConnection() {
     }
   }, [workspaceId, canManage, activeMasterRepoId, toast]);
 
-  // Returning Lead Dev: automatically load repository dropdown when they have a user-level githubInstallationId
+  // Returning Lead Dev: automatically load repository dropdown ONLY when they have their own personal githubInstallationId
   // and this workspace either has no master repo yet or is switching repos.
   useEffect(() => {
     if (!workspaceId || !canManage) return;
-    if (!effectiveInstallationId) return;
+    if (!userInstallationId) return;
     if (activeMasterRepoId && !changing) return;
     fetchRepos();
-  }, [workspaceId, canManage, effectiveInstallationId, activeMasterRepoId, changing, fetchRepos]);
+  }, [workspaceId, canManage, userInstallationId, activeMasterRepoId, changing, fetchRepos]);
 
   // Owner, Team Member, and Investor see zero GitHub controls.
   if (!isDeveloper) return null;
@@ -249,13 +249,13 @@ export function GitHubConnection() {
     );
   }
 
-  // State 2: Returning Lead Dev (already has a GitHub installation linked to their user profile)
+  // State 2: Returning Lead Dev (already has a personal GitHub installation linked to their user profile)
   // Show the in-app Repository Dropdown directly — no reconnecting required!
-  if (canManage && effectiveInstallationId && (catalog === null || catalog.connected)) {
+  if (canManage && userInstallationId && (catalog === null || catalog.connected)) {
     const repos = catalog?.repos || [];
     const availableCount = repos.filter((r) => !r.inUseByOtherWorkspace).length;
-    const manageUrl = catalog?.manageUrl || `https://github.com/settings/installations/${effectiveInstallationId}`;
-    const accountLogin = catalog?.accountLogin || account?.githubAccountLogin || gh?.account?.login;
+    const manageUrl = catalog?.manageUrl || `https://github.com/settings/installations/${userInstallationId}`;
+    const accountLogin = catalog?.accountLogin || account?.githubAccountLogin;
 
     return (
       <form onSubmit={handleSelectRepo} className="space-y-4">
@@ -333,6 +333,9 @@ export function GitHubConnection() {
                 disabled={!selectedRepoId || selecting}
               >
                 {changing ? 'Switch Repository' : 'Connect Repository'}
+              </Button>
+              <Button type="button" variant="secondary" size="sm" icon={Github} loading={connecting} onClick={connect}>
+                Connect / Switch GitHub Account
               </Button>
               {changing && (
                 <Button type="button" variant="ghost" size="sm" onClick={() => setChanging(false)}>

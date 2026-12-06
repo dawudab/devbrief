@@ -35,7 +35,7 @@ export function ReactionBar({ update }) {
             aria-label={`${emoji} ${uids.length}`}
             className={cn(
               'flex h-9 min-w-[2.75rem] items-center justify-center gap-1 rounded-full px-2.5 text-sm ring-1 ring-inset transition active:scale-95',
-              active ? 'bg-brand-50 text-brand-700 ring-brand-300' : 'bg-white text-ink-600 ring-ink-200 hover:bg-ink-50',
+              active ? 'bg-brand-50 text-brand-700 ring-brand-300' : 'bg-white text-ink-600 ring-ink-200 hover:bg-ink-50 dark:bg-slate-900 dark:text-slate-300 dark:ring-slate-800 dark:hover:bg-slate-800',
             )}
           >
             <span className={cn('text-base leading-none', popping === emoji && 'animate-pop')} onAnimationEnd={() => setPopping(null)}>

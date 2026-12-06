@@ -26,17 +26,17 @@ function Comment({ comment, isReply, onReply, isMine }) {
     <div className={cn('flex gap-2.5', isReply && 'ps-9')}>
       <Avatar name={comment.authorName} src={comment.authorPhoto} size={isReply ? 'xs' : 'sm'} className="mt-0.5" />
       <div className="min-w-0 flex-1">
-        <div className={cn('rounded-2xl rounded-ts-md px-3.5 py-2.5', isMine ? 'bg-brand-50' : 'bg-ink-50')}>
+        <div className={cn('rounded-2xl rounded-ts-md px-3.5 py-2.5', isMine ? 'bg-brand-50' : 'bg-ink-50 dark:bg-slate-800/70')}>
           <div className="mb-0.5 flex flex-wrap items-center gap-1.5">
-            <span className="text-[13px] font-semibold text-ink-900">{comment.authorName}</span>
+            <span className="text-[13px] font-semibold text-ink-900 dark:text-slate-100">{comment.authorName}</span>
             <RoleTag role={comment.authorRole} />
           </div>
-          <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-ink-700">{comment.text}</p>
+          <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-ink-700 dark:text-slate-300">{comment.text}</p>
         </div>
-        <div className="mt-1 flex items-center gap-3 ps-1 text-xs text-ink-400">
+        <div className="mt-1 flex items-center gap-3 ps-1 text-xs text-ink-400 dark:text-slate-400">
           <time>{timeAgo(comment.createdAt, lang)}</time>
           {!isReply && (
-            <button onClick={() => onReply(comment)} className="-my-2 py-2 font-medium text-ink-500 hover:text-brand-600">
+            <button onClick={() => onReply(comment)} className="-my-2 py-2 font-medium text-ink-500 hover:text-brand-600 dark:text-slate-400">
               {t('comments.reply')}
             </button>
           )}
@@ -82,13 +82,13 @@ export function CommentThread({ update }) {
   };
 
   return (
-    <div className="space-y-4 border-t border-ink-100 pt-4">
+    <div className="space-y-4 border-t border-ink-100 pt-4 dark:border-slate-800">
       {loading && !comments.length ? (
         <div className="flex justify-center py-2">
           <Spinner />
         </div>
       ) : threads.length === 0 ? (
-        <p className="text-center text-sm text-ink-400">{t('comments.empty')}</p>
+        <p className="text-center text-sm text-ink-400 dark:text-slate-400">{t('comments.empty')}</p>
       ) : (
         threads.map((item) => (
           <div key={item.id} className="space-y-3">
@@ -102,9 +102,9 @@ export function CommentThread({ update }) {
 
       <form onSubmit={submit} className="space-y-2">
         {replyTo && (
-          <div className="flex items-center gap-2 rounded-xl bg-ink-50 px-3 py-1.5 text-xs text-ink-500">
+          <div className="flex items-center gap-2 rounded-xl bg-ink-50 px-3 py-1.5 text-xs text-ink-500 dark:bg-slate-800/70 dark:text-slate-400">
             <CornerDownRight className="h-3.5 w-3.5 shrink-0 rtl:-scale-x-100" />
-            {t('comments.replyingTo')} <span className="font-semibold text-ink-700">{replyTo.authorName}</span>
+            {t('comments.replyingTo')} <span className="font-semibold text-ink-700 dark:text-slate-300">{replyTo.authorName}</span>
             <button type="button" onClick={() => setReplyTo(null)} className="ms-auto p-1 hover:text-ink-700" aria-label="Cancel reply">
               <X className="h-3.5 w-3.5" />
             </button>
@@ -112,7 +112,7 @@ export function CommentThread({ update }) {
         )}
         <div className="flex items-end gap-2">
           <Avatar name={author.displayName} src={author.photoURL} size="sm" className="mb-1.5" />
-          <div className="flex flex-1 items-end rounded-2xl bg-white ring-1 ring-inset ring-ink-200 focus-within:ring-2 focus-within:ring-brand-500">
+          <div className="flex flex-1 items-end rounded-2xl bg-white ring-1 ring-inset ring-ink-200 focus-within:ring-2 focus-within:ring-brand-500 dark:bg-slate-900 dark:ring-slate-800">
             <textarea
               ref={inputRef}
               rows={1}
@@ -126,7 +126,7 @@ export function CommentThread({ update }) {
                 if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) submit(e);
               }}
               placeholder={replyTo ? t('comments.replyPlaceholder') : t('comments.placeholder')}
-              className="max-h-36 min-h-[44px] flex-1 resize-none bg-transparent px-3.5 py-3 text-sm text-ink-900 placeholder:text-ink-400 focus:outline-none"
+              className="max-h-36 min-h-[44px] flex-1 resize-none bg-transparent px-3.5 py-3 text-sm text-ink-900 placeholder:text-ink-400 focus:outline-none dark:text-slate-100 dark:placeholder:text-slate-500"
               maxLength={2000}
             />
             <button

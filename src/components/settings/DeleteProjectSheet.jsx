@@ -65,14 +65,14 @@ export function DeleteProjectSheet({ open, onClose }) {
 
         {needsOwnerApproval && (
           <label className="block">
-            <span className="mb-1.5 block text-sm font-medium text-ink-700">{t('delete.reasonLabel')}</span>
+            <span className="mb-1.5 block text-sm font-medium text-ink-700 dark:text-slate-300">{t('delete.reasonLabel')}</span>
             <textarea
               rows={3}
               maxLength={300}
               value={reason}
               onChange={(e) => setReason(e.target.value)}
               placeholder={t('delete.reasonPlaceholder')}
-              className="w-full resize-none rounded-xl border-0 bg-ink-50 px-4 py-3 text-sm text-ink-900 ring-1 ring-inset ring-ink-200 placeholder:text-ink-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500"
+              className="w-full resize-none rounded-xl border-0 bg-ink-50 px-4 py-3 text-sm text-ink-900 ring-1 ring-inset ring-ink-200 placeholder:text-ink-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500 dark:bg-slate-800/70 dark:text-slate-100 dark:ring-slate-800 dark:placeholder:text-slate-500 dark:focus:bg-slate-800"
             />
           </label>
         )}
@@ -141,11 +141,11 @@ export function DeletionRequestBanner() {
 
   if (req.status === 'rejected' && isDeveloper) {
     return (
-      <section className="flex items-center justify-between gap-2 rounded-2xl bg-ink-100 p-3.5 text-xs text-ink-700">
+      <section className="flex items-center justify-between gap-2 rounded-2xl bg-ink-100 p-3.5 text-xs text-ink-700 dark:bg-slate-800 dark:text-slate-300">
         <span>{t('delete.rejectedBanner')}</span>
         <button
           onClick={() => backend.resolveDeletionRequest(workspaceId, 'clear').catch(toast.error)}
-          className="font-semibold text-ink-900 hover:underline"
+          className="font-semibold text-ink-900 hover:underline dark:text-slate-100"
         >
           {t('delete.dismiss')}
         </button>

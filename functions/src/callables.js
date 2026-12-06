@@ -54,8 +54,10 @@ export const createInstallUrl = onCall({ ...opts, secrets: [STATE_SECRET] }, asy
 
 export const listGithubRepos = onCall({ ...opts, secrets: [GITHUB_PRIVATE_KEY] }, async (request) => {
   const { workspaceId } = request.data || {};
-  const { ws, userData } = await requireMember(request, workspaceId, ['lead_dev']);
-  const installationId = Number(userData?.githubInstallationId || ws.githubInstallationId || ws.github?.installationId || 0);
+  const { userData } = await requireMember(request, workspaceId, ['lead_dev']);
+  // Strict per-user isolation: ONLY read the active Lead Dev's personal githubInstallationId.
+  // Never inherit or copy an installationId from another Lead Dev or another workspace.
+  const installationId = Number(userData?.githubInstallationId || 0);
   if (!Number.isSafeInteger(installationId) || installationId <= 0) {
     return { connected: false, installationId: null, accountLogin: null, manageUrl: null, repos: [] };
   }
@@ -67,7 +69,7 @@ export const listGithubRepos = onCall({ ...opts, secrets: [GITHUB_PRIVATE_KEY] }
   });
 
   if (!installation || installation.suspended_at) {
-    if (!installation && Number(userData?.githubInstallationId) === installationId) {
+    if (!installation) {
       await db.doc(`users/${request.auth.uid}`).set(
         { githubInstallationId: null, githubAccountLogin: null, updatedAt: FieldValue.serverTimestamp() },
         { merge: true },
@@ -77,9 +79,9 @@ export const listGithubRepos = onCall({ ...opts, secrets: [GITHUB_PRIVATE_KEY] }
   }
 
   const accountLogin = installation.account?.login || userData?.githubAccountLogin || null;
-  if (Number(userData?.githubInstallationId) !== installationId || userData?.githubAccountLogin !== accountLogin) {
+  if (userData?.githubAccountLogin !== accountLogin) {
     await db.doc(`users/${request.auth.uid}`).set(
-      { githubInstallationId: installationId, githubAccountLogin: accountLogin, updatedAt: FieldValue.serverTimestamp() },
+      { githubAccountLogin: accountLogin, updatedAt: FieldValue.serverTimestamp() },
       { merge: true },
     );
   }
@@ -97,8 +99,9 @@ export const listGithubRepos = onCall({ ...opts, secrets: [GITHUB_PRIVATE_KEY] }
 
 export const selectRepository = onCall({ ...opts, secrets: [GITHUB_PRIVATE_KEY] }, async (request) => {
   const { workspaceId, repoId } = request.data || {};
-  const { ref, ws, userData } = await requireMember(request, workspaceId, ['lead_dev']);
-  const installationId = Number(userData?.githubInstallationId || ws.githubInstallationId || ws.github?.installationId || 0);
+  const { ref, userData } = await requireMember(request, workspaceId, ['lead_dev']);
+  // Strict per-user isolation: only allow selecting from this Lead Dev's own verified GitHub installation.
+  const installationId = Number(userData?.githubInstallationId || 0);
   if (!Number.isSafeInteger(installationId) || installationId <= 0) {
     throw new HttpsError('failed-precondition', 'Connect your GitHub account first');
   }
@@ -142,15 +145,6 @@ export const selectRepository = onCall({ ...opts, secrets: [GITHUB_PRIVATE_KEY] 
       },
       ...masterRepoFields(repo, installationId),
     });
-    tx.set(
-      db.doc(`users/${request.auth.uid}`),
-      {
-        githubInstallationId: installationId,
-        githubAccountLogin: accountLogin,
-        updatedAt: FieldValue.serverTimestamp(),
-      },
-      { merge: true },
-    );
   });
 
   if (switched) {
@@ -166,62 +160,78 @@ export const syncGithubInstallation = onCall({ ...opts, secrets: [GITHUB_PRIVATE
   try {
     const github = createGitHubApp({ appId: GITHUB_APP_ID.value(), privateKey: GITHUB_PRIVATE_KEY.value() });
 
-    const installationId = Number(requestedInstId || userData?.githubInstallationId || ws.githubInstallationId || ws.github?.installationId || 0);
-    if (!Number.isSafeInteger(installationId) || installationId <= 0) {
-      return { linked: false, repos: [] };
-    }
-
-    if (typeof code === 'string' && code) {
-      try {
-        const userToken = await exchangeOAuthCode({
-          clientId: GITHUB_CLIENT_ID.value(),
-          clientSecret: GITHUB_CLIENT_SECRET.value(),
-          code,
-        });
-        if (!(await userCanAccessInstallation(userToken, installationId))) {
-          throw new HttpsError('permission-denied', 'Your GitHub account does not have access to this installation');
-        }
-      } catch (oauthErr) {
-        if (oauthErr instanceof HttpsError) throw oauthErr;
+    // Path A: Explicit callback from GitHub OAuth / installation flow — verify and save ONLY to this user's profile.
+    if (requestedInstId) {
+      const installationId = Number(requestedInstId);
+      if (!Number.isSafeInteger(installationId) || installationId <= 0) {
+        return { linked: false, repos: [] };
       }
+      if (typeof code === 'string' && code) {
+        try {
+          const userToken = await exchangeOAuthCode({
+            clientId: GITHUB_CLIENT_ID.value(),
+            clientSecret: GITHUB_CLIENT_SECRET.value(),
+            code,
+          });
+          if (!(await userCanAccessInstallation(userToken, installationId))) {
+            throw new HttpsError('permission-denied', 'Your GitHub account does not have access to this installation');
+          }
+        } catch (oauthErr) {
+          if (oauthErr instanceof HttpsError) throw oauthErr;
+        }
+      }
+
+      const installation = await github.getInstallation(installationId).catch(() => null);
+      if (!installation || installation.suspended_at) {
+        return { linked: false, repos: [] };
+      }
+
+      const accountLogin = installation.account?.login || null;
+      await db.doc(`users/${request.auth.uid}`).set(
+        {
+          githubInstallationId: installationId,
+          githubAccountLogin: accountLogin,
+          updatedAt: FieldValue.serverTimestamp(),
+        },
+        { merge: true },
+      );
+
+      const allRepos = await github.listInstallationRepos(installationId);
+      const repos = await annotateReposWithLocks(allRepos, workspaceId);
+      return {
+        linked: true,
+        installationId,
+        accountLogin,
+        manageUrl: installation.html_url || `https://github.com/settings/installations/${installationId}`,
+        status: 'pending_selection',
+        selectedRepo: null,
+        repos,
+        repoCount: repos.length,
+        imported: 0,
+        wiped: false,
+      };
     }
 
-    const installation = await github.getInstallation(installationId).catch(() => null);
-    if (!installation || installation.suspended_at) {
-      return { linked: false, repos: [] };
-    }
-
-    const accountLogin = installation.account?.login || null;
-    await db.doc(`users/${request.auth.uid}`).set(
-      {
-        githubInstallationId: installationId,
-        githubAccountLogin: accountLogin,
-        updatedAt: FieldValue.serverTimestamp(),
-      },
-      { merge: true },
-    );
-
-    const allRepos = await github.listInstallationRepos(installationId);
-    const repos = await annotateReposWithLocks(allRepos, workspaceId);
+    // Path B: Manual "Sync commits" on an already-connected workspace — NEVER copy workspace installationId onto users/{uid}.
     const prevMaster = getMasterRepo(ws);
-    const selectedRepo = prevMaster ? allRepos.find((r) => String(r.id) === String(prevMaster.id)) || null : null;
-
-    let imported = 0;
-    if (selectedRepo) {
-      const res = await backfillRepositoryActivity(workspaceId, installationId, selectedRepo);
-      imported = res.imported;
+    const wsInstallationId = Number(ws.githubInstallationId || ws.github?.installationId || userData?.githubInstallationId || 0);
+    if (!prevMaster || !Number.isSafeInteger(wsInstallationId) || wsInstallationId <= 0) {
+      return { linked: false, repos: [], reason: 'Connect a master repository first' };
     }
 
+    const allRepos = await github.listInstallationRepos(wsInstallationId);
+    const selectedRepo = allRepos.find((r) => String(r.id) === String(prevMaster.id)) || null;
+    if (!selectedRepo) {
+      return { linked: false, repos: [], reason: 'Master repository is no longer accessible under this GitHub installation' };
+    }
+
+    const res = await backfillRepositoryActivity(workspaceId, wsInstallationId, selectedRepo);
     return {
       linked: true,
-      installationId,
-      accountLogin,
-      manageUrl: installation.html_url || `https://github.com/settings/installations/${installationId}`,
-      status: selectedRepo ? 'connected' : 'pending_selection',
+      installationId: wsInstallationId,
+      status: 'connected',
       selectedRepo,
-      repos,
-      repoCount: repos.length,
-      imported,
+      imported: res.imported,
       wiped: false,
     };
   } catch (err) {

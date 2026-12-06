@@ -70,7 +70,7 @@ export const FeedCard = memo(function FeedCard({ update, highlighted = false, fo
     <article
       id={`update-${update.id}`}
       style={style}
-      className={cn('animate-card-in scroll-mt-24 rounded-3xl bg-white p-4 shadow-card ring-1 ring-ink-100 transition sm:p-5', highlighted && 'ring-2 ring-brand-400')}
+      className={cn('animate-card-in scroll-mt-24 rounded-3xl bg-white p-4 shadow-card ring-1 ring-ink-100 transition sm:p-5 dark:bg-slate-900 dark:ring-slate-800', highlighted && 'ring-2 ring-brand-400')}
     >
       <header className="mb-3 flex flex-wrap items-center gap-2">
         <span className={cn('inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ring-1 ring-inset', impact.chip)}>
@@ -82,7 +82,7 @@ export const FeedCard = memo(function FeedCard({ update, highlighted = false, fo
         </Badge>
         <Badge tone={approval.tone}>{t(`approval.${approvalKey}`)}</Badge>
         <div className="ms-auto flex items-center gap-2">
-          <time className="text-xs text-ink-400" title={formatDateTime(update.createdAt, lang)}>
+          <time className="text-xs text-ink-400 dark:text-slate-400" title={formatDateTime(update.createdAt, lang)}>
             {timeAgo(update.createdAt, lang)}
           </time>
           {isLeadDev && (
@@ -92,7 +92,7 @@ export const FeedCard = memo(function FeedCard({ update, highlighted = false, fo
               disabled={deleting}
               aria-label={t('feed.deletePost')}
               title={t('feed.deletePost')}
-              className="inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs font-medium text-ink-400 transition hover:bg-rose-50 hover:text-rose-600 disabled:opacity-50"
+              className="inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs font-medium text-ink-400 transition hover:bg-rose-50 hover:text-rose-600 disabled:opacity-50 dark:text-slate-400"
             >
               <Trash2 className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">{t('feed.deletePost')}</span>
@@ -107,7 +107,7 @@ export const FeedCard = memo(function FeedCard({ update, highlighted = false, fo
         <button
           type="button"
           onClick={() => setShowDetail(true)}
-          className="inline-flex items-center gap-1 rounded-full bg-ink-50 px-3 py-1.5 text-xs font-semibold text-brand-700 ring-1 ring-inset ring-ink-200 transition hover:bg-brand-50 hover:ring-brand-200"
+          className="inline-flex items-center gap-1 rounded-full bg-ink-50 px-3 py-1.5 text-xs font-semibold text-brand-700 ring-1 ring-inset ring-ink-200 transition hover:bg-brand-50 hover:ring-brand-200 dark:bg-slate-800/70 dark:ring-slate-800"
         >
           <span>{t('feed.viewBreakdown')}</span>
           <ChevronRight className="h-3.5 w-3.5 rtl:rotate-180" />
@@ -121,10 +121,10 @@ export const FeedCard = memo(function FeedCard({ update, highlighted = false, fo
       )}
 
       {isOwner && (
-        <div className="mt-4 rounded-2xl bg-ink-50/80 p-3 ring-1 ring-inset ring-ink-100">
+        <div className="mt-4 rounded-2xl bg-ink-50/80 p-3 ring-1 ring-inset ring-ink-100 dark:bg-slate-800/70 dark:ring-slate-800">
           {!tweaking ? (
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs font-medium text-ink-600">
+              <span className="text-xs font-medium text-ink-600 dark:text-slate-300">
                 {update.approvalStatus === 'approved'
                   ? update.approvedBy?.name
                     ? t('feed.signedOffBy', { name: update.approvedBy.name })
@@ -160,7 +160,7 @@ export const FeedCard = memo(function FeedCard({ update, highlighted = false, fo
                 onChange={(e) => setNote(e.target.value)}
                 maxLength={300}
                 placeholder={t('feed.tweaksPlaceholder')}
-                className="h-10 w-full rounded-xl border-0 bg-white px-3 text-sm text-ink-900 ring-1 ring-inset ring-ink-200 focus:outline-none focus:ring-2 focus:ring-brand-500"
+                className="h-10 w-full rounded-xl border-0 bg-white px-3 text-sm text-ink-900 ring-1 ring-inset ring-ink-200 focus:outline-none focus:ring-2 focus:ring-brand-500 dark:bg-slate-900 dark:text-slate-100 dark:ring-slate-800"
               />
               <div className="flex justify-end gap-2">
                 <Button size="sm" variant="ghost" onClick={() => setTweaking(false)}>
@@ -175,7 +175,7 @@ export const FeedCard = memo(function FeedCard({ update, highlighted = false, fo
         </div>
       )}
 
-      <div className="mt-4 flex items-center gap-2 text-xs text-ink-400">
+      <div className="mt-4 flex items-center gap-2 text-xs text-ink-400 dark:text-slate-400">
         <Avatar name={update.actor?.login} src={update.actor?.avatarUrl} size="xs" />
         <span className="truncate">
           {isDeveloper ? `@${update.actor?.login} · ${update.repo}` : t('feed.byActor', { name: update.actor?.login })}
@@ -183,7 +183,7 @@ export const FeedCard = memo(function FeedCard({ update, highlighted = false, fo
         {!isDeveloper && <span className="ms-auto shrink-0"><AISourceTag source={update.summary?.source} /></span>}
       </div>
 
-      <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-ink-100 pt-3">
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-ink-100 pt-3 dark:border-slate-800">
         <ReactionBar update={update} />
         <div className="flex flex-wrap items-center gap-2">
           <DirectShareActions subject={share.subject} body={share.body} compact />
@@ -192,7 +192,7 @@ export const FeedCard = memo(function FeedCard({ update, highlighted = false, fo
             aria-expanded={showComments}
             className={cn(
               'flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3 text-sm font-medium transition',
-              showComments ? 'bg-ink-900 text-white' : 'text-ink-600 hover:bg-ink-100',
+              showComments ? 'bg-ink-900 text-white' : 'text-ink-600 hover:bg-ink-100 dark:text-slate-300 dark:hover:bg-slate-800',
             )}
           >
             <MessageCircle className="h-4 w-4" />

@@ -151,6 +151,12 @@ test('multi-workspace isolation & strict repoLocks invariants across backend and
   // syncGithubInstallation never falls back to listing all app installations across accounts
   assert.equal(callablesSrc.includes('listAppInstallations'), false);
 
+  // Strict per-user isolation: listGithubRepos & selectRepository never inherit ws.githubInstallationId
+  const listFn = callablesSrc.slice(callablesSrc.indexOf('export const listGithubRepos'), callablesSrc.indexOf('export const selectRepository'));
+  const selectFn = callablesSrc.slice(callablesSrc.indexOf('export const selectRepository'), callablesSrc.indexOf('export const syncGithubInstallation'));
+  assert.equal(listFn.includes('ws.githubInstallationId'), false);
+  assert.equal(selectFn.includes('ws.githubInstallationId'), false);
+
   // WorkspaceContext guards activeWorkspace by resolvedId and useSubscription resets state on dep changes
   assert.ok(wsCtxSrc.includes('workspace?.id === resolvedId'));
   assert.ok(subSrc.includes('setState({ data: null, loading: true })'));

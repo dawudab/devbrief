@@ -251,7 +251,7 @@ export function AdminPage() {
     <div className="min-h-dvh bg-ink-50 pb-16 dark:bg-slate-950">
       {/* Admin Top Bar (NO global announcement banner) */}
       <header className="sticky top-0 z-30 border-b border-ink-200/80 bg-white/90 backdrop-blur-lg dark:border-slate-800 dark:bg-slate-900/90">
-        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4 sm:px-6">
+        <div className="mx-auto flex h-16 max-w-5xl items-center justify-between gap-3 px-4 sm:px-6">
           <div className="flex min-w-0 items-center gap-2.5">
             <img src="/favicon.svg" alt="DevBrief" className="h-9 w-9 rounded-xl shadow-sm" />
             <div className="min-w-0">
@@ -271,7 +271,7 @@ export function AdminPage() {
               onClick={() => setLang(lang === 'ar' ? 'en' : 'ar')}
               className="inline-flex h-9 items-center gap-1.5 rounded-full bg-ink-100 px-3 text-xs font-semibold text-ink-700 transition hover:bg-ink-200 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
             >
-              <Languages className="h-3.5 w-3.5 text-ink-500" />
+              <Languages className="h-3.5 w-3.5 text-ink-500 dark:text-slate-400" />
               <span>{lang === 'ar' ? 'EN' : 'عربي'}</span>
             </button>
 
@@ -292,12 +292,12 @@ export function AdminPage() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-6xl space-y-8 px-4 pt-6 sm:px-6 sm:pt-8">
+      <main className="mx-auto max-w-5xl space-y-8 px-4 pt-6 sm:px-6 sm:pt-8">
         <div>
-          <h1 className="font-display text-2xl font-bold tracking-tight text-ink-950 sm:text-3xl">
+          <h1 className="font-display text-2xl font-bold tracking-tight text-ink-950 sm:text-3xl dark:text-slate-100">
             {t('admin.panelTitle')}
           </h1>
-          <p className="mt-1 text-sm text-ink-500">{t('admin.panelSub')}</p>
+          <p className="mt-1 text-sm text-ink-500 dark:text-slate-400">{t('admin.panelSub')}</p>
         </div>
 
         {/* 1. Platform Overview Stats */}
@@ -313,16 +313,16 @@ export function AdminPage() {
               {statCards.map(({ label, value, sub, icon: Icon, tone }) => (
                 <div
                   key={label}
-                  className="rounded-3xl bg-white p-5 shadow-card ring-1 ring-ink-200/70"
+                  className="rounded-3xl bg-white p-5 shadow-card ring-1 ring-ink-200/70 dark:bg-slate-900 dark:ring-slate-800"
                 >
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-semibold uppercase tracking-wider text-ink-500">{label}</span>
+                    <span className="text-xs font-semibold uppercase tracking-wider text-ink-500 dark:text-slate-400">{label}</span>
                     <span className={cn('flex h-9 w-9 items-center justify-center rounded-xl', tone)}>
                       <Icon className="h-4 w-4" />
                     </span>
                   </div>
-                  <p className="mt-3 font-display text-2xl font-bold tabular-nums text-ink-950">{value}</p>
-                  <p className="mt-1 truncate text-xs text-ink-500">{sub}</p>
+                  <p className="mt-3 font-display text-2xl font-bold tabular-nums text-ink-950 dark:text-slate-100">{value}</p>
+                  <p className="mt-1 truncate text-xs text-ink-500 dark:text-slate-400">{sub}</p>
                 </div>
               ))}
             </div>
@@ -330,20 +330,20 @@ export function AdminPage() {
         </section>
 
         {/* 2. Users Management */}
-        <section className="rounded-3xl bg-white p-5 shadow-card ring-1 ring-ink-200/70 sm:p-6">
+        <section className="rounded-3xl bg-white p-5 shadow-card ring-1 ring-ink-200/70 sm:p-6 dark:bg-slate-900 dark:ring-slate-800">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <h2 className="font-display text-lg font-bold text-ink-900">
+            <h2 className="font-display text-lg font-bold text-ink-900 dark:text-slate-100">
               {t('admin.tabUsers', { count: filteredUsers.length })}
             </h2>
 
             <div className="flex flex-wrap items-center gap-2">
               <div className="relative min-w-[220px] flex-1 sm:w-64">
-                <Search className="pointer-events-none absolute start-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-400" />
+                <Search className="pointer-events-none absolute start-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-400 dark:text-slate-400" />
                 <input
                   value={userQuery}
                   onChange={(e) => setUserQuery(e.target.value)}
                   placeholder={t('admin.searchUsers')}
-                  className="h-10 w-full rounded-xl border-0 bg-ink-50 pe-3 ps-9 text-sm text-ink-900 ring-1 ring-inset ring-ink-200 placeholder:text-ink-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500"
+                  className="h-10 w-full rounded-xl border-0 bg-ink-50 pe-3 ps-9 text-sm text-ink-900 ring-1 ring-inset ring-ink-200 placeholder:text-ink-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500 dark:bg-slate-800/70 dark:text-slate-100 dark:ring-slate-800 dark:placeholder:text-slate-500 dark:focus:bg-slate-800"
                 />
               </div>
 
@@ -351,7 +351,7 @@ export function AdminPage() {
                 value={planFilter}
                 onChange={(e) => setPlanFilter(e.target.value)}
                 aria-label="Filter by plan"
-                className="h-10 rounded-xl border-0 bg-ink-50 px-3 text-xs font-semibold text-ink-700 ring-1 ring-inset ring-ink-200 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500"
+                className="h-10 rounded-xl border-0 bg-ink-50 px-3 text-xs font-semibold text-ink-700 ring-1 ring-inset ring-ink-200 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500 dark:bg-slate-800/70 dark:text-slate-300 dark:ring-slate-800 dark:focus:bg-slate-800"
               >
                 <option value="all">{t('admin.allPlans')}</option>
                 {PLAN_IDS.map((p) => (
@@ -365,7 +365,7 @@ export function AdminPage() {
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value)}
                 aria-label="Filter by status"
-                className="h-10 rounded-xl border-0 bg-ink-50 px-3 text-xs font-semibold text-ink-700 ring-1 ring-inset ring-ink-200 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500"
+                className="h-10 rounded-xl border-0 bg-ink-50 px-3 text-xs font-semibold text-ink-700 ring-1 ring-inset ring-ink-200 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500 dark:bg-slate-800/70 dark:text-slate-300 dark:ring-slate-800 dark:focus:bg-slate-800"
               >
                 <option value="all">{t('admin.allStatuses')}</option>
                 <option value="active">{t('admin.statusActive')}</option>
@@ -376,7 +376,7 @@ export function AdminPage() {
 
           <div className="mt-5 space-y-3">
             {filteredUsers.length === 0 ? (
-              <p className="py-8 text-center text-sm text-ink-400">{t('admin.noUsersFound')}</p>
+              <p className="py-8 text-center text-sm text-ink-400 dark:text-slate-400">{t('admin.noUsersFound')}</p>
             ) : (
               filteredUsers.map((u) => {
                 const suspended = u.status === 'suspended';
@@ -385,20 +385,20 @@ export function AdminPage() {
                     key={u.uid}
                     className={cn(
                       'flex flex-col gap-3 rounded-2xl p-4 ring-1 ring-inset transition lg:flex-row lg:items-center lg:justify-between',
-                      suspended ? 'bg-rose-50/40 ring-rose-200' : 'bg-ink-50/50 ring-ink-200/70 hover:bg-white',
+                      suspended ? 'bg-rose-50/40 ring-rose-200' : 'bg-ink-50/50 ring-ink-200/70 hover:bg-white dark:bg-slate-800/70 dark:ring-slate-800',
                     )}
                   >
                     <div className="flex min-w-0 items-center gap-3">
                       <Avatar name={u.displayName} size="md" />
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
-                          <p className="truncate text-sm font-bold text-ink-900">{u.displayName}</p>
+                          <p className="truncate text-sm font-bold text-ink-900 dark:text-slate-100">{u.displayName}</p>
                           <Badge tone={suspended ? 'rose' : 'emerald'} dot>
                             {suspended ? t('admin.statusSuspended') : t('admin.statusActive')}
                           </Badge>
                           <Badge tone={PLAN_TONE[u.plan] || 'ink'}>{t(`plan.${u.plan}`)}</Badge>
                         </div>
-                        <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-500">
+                        <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-500 dark:text-slate-400">
                           {u.email && <span className="truncate">{u.email}</span>}
                           <span>· {t('admin.workspacesCount', { count: u.workspaceCount })}</span>
                           {u.createdAt && <span>· {formatDate(u.createdAt, lang)}</span>}
@@ -408,14 +408,14 @@ export function AdminPage() {
 
                     <div className="flex flex-wrap items-center gap-2">
                       {/* Plan Control Dropdown */}
-                      <label className="inline-flex items-center gap-1.5 text-xs font-medium text-ink-600">
+                      <label className="inline-flex items-center gap-1.5 text-xs font-medium text-ink-600 dark:text-slate-300">
                         <span className="sr-only">{t('admin.planLabel')}</span>
                         <select
                           value={u.plan}
                           disabled={busyKey === `plan-${u.uid}`}
                           onChange={(e) => handlePlanChange(u, e.target.value)}
                           aria-label={`Plan for ${u.displayName}`}
-                          className="h-9 rounded-xl border-0 bg-white px-3 text-xs font-semibold text-ink-800 ring-1 ring-inset ring-ink-200 focus:outline-none focus:ring-2 focus:ring-brand-500"
+                          className="h-9 rounded-xl border-0 bg-white px-3 text-xs font-semibold text-ink-800 ring-1 ring-inset ring-ink-200 focus:outline-none focus:ring-2 focus:ring-brand-500 dark:bg-slate-900 dark:text-slate-100 dark:ring-slate-800"
                         >
                           {PLAN_IDS.map((p) => (
                             <option key={p} value={p}>
@@ -461,42 +461,42 @@ export function AdminPage() {
         </section>
 
         {/* 3. Workspaces Management */}
-        <section className="rounded-3xl bg-white p-5 shadow-card ring-1 ring-ink-200/70 sm:p-6">
+        <section className="rounded-3xl bg-white p-5 shadow-card ring-1 ring-ink-200/70 sm:p-6 dark:bg-slate-900 dark:ring-slate-800">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <h2 className="font-display text-lg font-bold text-ink-900">
+            <h2 className="font-display text-lg font-bold text-ink-900 dark:text-slate-100">
               {t('admin.tabWorkspaces', { count: filteredWorkspaces.length })}
             </h2>
 
             <div className="relative w-full sm:w-72">
-              <Search className="pointer-events-none absolute start-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-400" />
+              <Search className="pointer-events-none absolute start-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-400 dark:text-slate-400" />
               <input
                 value={wsQuery}
                 onChange={(e) => setWsQuery(e.target.value)}
                 placeholder={t('admin.searchWorkspaces')}
-                className="h-10 w-full rounded-xl border-0 bg-ink-50 pe-3 ps-9 text-sm text-ink-900 ring-1 ring-inset ring-ink-200 placeholder:text-ink-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500"
+                className="h-10 w-full rounded-xl border-0 bg-ink-50 pe-3 ps-9 text-sm text-ink-900 ring-1 ring-inset ring-ink-200 placeholder:text-ink-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500 dark:bg-slate-800/70 dark:text-slate-100 dark:ring-slate-800 dark:placeholder:text-slate-500 dark:focus:bg-slate-800"
               />
             </div>
           </div>
 
           <div className="mt-5 space-y-3">
             {filteredWorkspaces.length === 0 ? (
-              <p className="py-8 text-center text-sm text-ink-400">{t('admin.noWorkspacesFound')}</p>
+              <p className="py-8 text-center text-sm text-ink-400 dark:text-slate-400">{t('admin.noWorkspacesFound')}</p>
             ) : (
               filteredWorkspaces.map((ws) => (
                 <div
                   key={ws.id}
-                  className="flex flex-col gap-3 rounded-2xl bg-ink-50/50 p-4 ring-1 ring-inset ring-ink-200/70 transition hover:bg-white lg:flex-row lg:items-center lg:justify-between"
+                  className="flex flex-col gap-3 rounded-2xl bg-ink-50/50 p-4 ring-1 ring-inset ring-ink-200/70 transition hover:bg-white lg:flex-row lg:items-center lg:justify-between dark:bg-slate-800/70 dark:ring-slate-800"
                 >
                   <div className="min-w-0 space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-brand-600 text-xs font-bold text-white">
                         {(ws.name || 'W').charAt(0)}
                       </span>
-                      <h3 className="truncate text-sm font-bold text-ink-900">{ws.name}</h3>
+                      <h3 className="truncate text-sm font-bold text-ink-900 dark:text-slate-100">{ws.name}</h3>
                       <Badge tone={PLAN_TONE[ws.plan] || 'ink'}>{t(`plan.${ws.plan || 'free'}`)}</Badge>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-500">
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-500 dark:text-slate-400">
                       <span>{t('admin.wsOwnerLeads', { owners: ws.ownerCount, leads: ws.leadDevCount })}</span>
                       <span>· {t('admin.wsMembersCount', { count: ws.memberCount })}</span>
                       <span>· {t('admin.wsEventsCount', { count: ws.eventCount })}</span>
@@ -504,14 +504,14 @@ export function AdminPage() {
                     </div>
 
                     <div className="flex items-center gap-1.5 pt-0.5 text-xs">
-                      <Github className="h-3.5 w-3.5 text-ink-400" />
+                      <Github className="h-3.5 w-3.5 text-ink-400 dark:text-slate-400" />
                       {ws.masterRepo ? (
-                        <span className="inline-flex items-center gap-1 font-mono text-ink-700">
+                        <span className="inline-flex items-center gap-1 font-mono text-ink-700 dark:text-slate-300">
                           {ws.masterRepo}
-                          {ws.isPrivateRepo && <Lock className="h-3 w-3 text-ink-400" />}
+                          {ws.isPrivateRepo && <Lock className="h-3 w-3 text-ink-400 dark:text-slate-400" />}
                         </span>
                       ) : (
-                        <span className="text-ink-400">{t('admin.noRepo')}</span>
+                        <span className="text-ink-400 dark:text-slate-400">{t('admin.noRepo')}</span>
                       )}
                     </div>
                   </div>
@@ -567,7 +567,7 @@ export function AdminPage() {
           </div>
         }
       >
-        <p className="text-sm leading-relaxed text-ink-600">
+        <p className="text-sm leading-relaxed text-ink-600 dark:text-slate-300">
           {statusTarget?.nextStatus === 'suspended'
             ? t('admin.suspendConfirmDesc')
             : t('admin.reactivateConfirmDesc')}
@@ -601,13 +601,13 @@ export function AdminPage() {
           </div>
 
           <label className="block">
-            <span className="mb-1.5 block text-xs font-semibold text-ink-700">{t('admin.typeDeleteLabel')}</span>
+            <span className="mb-1.5 block text-xs font-semibold text-ink-700 dark:text-slate-300">{t('admin.typeDeleteLabel')}</span>
             <input
               autoFocus
               value={deleteUserConfirmText}
               onChange={(e) => setDeleteUserConfirmText(e.target.value)}
               placeholder="DELETE"
-              className="h-11 w-full rounded-xl border-0 bg-ink-50 px-3.5 font-mono text-sm uppercase tracking-widest text-ink-900 ring-1 ring-inset ring-ink-200 focus:bg-white focus:outline-none focus:ring-2 focus:ring-rose-500"
+              className="h-11 w-full rounded-xl border-0 bg-ink-50 px-3.5 font-mono text-sm uppercase tracking-widest text-ink-900 ring-1 ring-inset ring-ink-200 focus:bg-white focus:outline-none focus:ring-2 focus:ring-rose-500 dark:bg-slate-800/70 dark:text-slate-100 dark:ring-slate-800 dark:focus:bg-slate-800"
             />
           </label>
         </form>
@@ -622,45 +622,45 @@ export function AdminPage() {
       >
         {inspectWs && (
           <div className="space-y-4">
-            <div className="grid grid-cols-3 gap-2 rounded-2xl bg-ink-50 p-3 text-center ring-1 ring-inset ring-ink-200/70">
+            <div className="grid grid-cols-3 gap-2 rounded-2xl bg-ink-50 p-3 text-center ring-1 ring-inset ring-ink-200/70 dark:bg-slate-800/70 dark:ring-slate-800">
               <div>
-                <p className="font-display text-lg font-bold text-ink-900">{inspectWs.memberCount}</p>
-                <p className="text-[11px] text-ink-500">{t('admin.wsMembersCount', { count: inspectWs.memberCount })}</p>
+                <p className="font-display text-lg font-bold text-ink-900 dark:text-slate-100">{inspectWs.memberCount}</p>
+                <p className="text-[11px] text-ink-500 dark:text-slate-400">{t('admin.wsMembersCount', { count: inspectWs.memberCount })}</p>
               </div>
-              <div className="border-x border-ink-200/70">
-                <p className="font-display text-lg font-bold text-ink-900">{inspectWs.eventCount}</p>
-                <p className="text-[11px] text-ink-500">{t('nav.feed')}</p>
+              <div className="border-x border-ink-200/70 dark:border-slate-800">
+                <p className="font-display text-lg font-bold text-ink-900 dark:text-slate-100">{inspectWs.eventCount}</p>
+                <p className="text-[11px] text-ink-500 dark:text-slate-400">{t('nav.feed')}</p>
               </div>
               <div>
-                <p className="font-display text-lg font-bold text-ink-900">{inspectWs.ticketCount}</p>
-                <p className="text-[11px] text-ink-500">{t('nav.requests')}</p>
+                <p className="font-display text-lg font-bold text-ink-900 dark:text-slate-100">{inspectWs.ticketCount}</p>
+                <p className="text-[11px] text-ink-500 dark:text-slate-400">{t('nav.requests')}</p>
               </div>
             </div>
 
-            <div className="rounded-2xl bg-ink-50 p-3.5 text-xs ring-1 ring-inset ring-ink-200/70">
+            <div className="rounded-2xl bg-ink-50 p-3.5 text-xs ring-1 ring-inset ring-ink-200/70 dark:bg-slate-800/70 dark:ring-slate-800">
               <div className="flex items-center justify-between">
-                <span className="font-semibold text-ink-700">GitHub Master Repo</span>
-                <span className="font-mono text-ink-900">{inspectWs.masterRepo || t('admin.noRepo')}</span>
+                <span className="font-semibold text-ink-700 dark:text-slate-300">GitHub Master Repo</span>
+                <span className="font-mono text-ink-900 dark:text-slate-100">{inspectWs.masterRepo || t('admin.noRepo')}</span>
               </div>
               <div className="mt-2 flex items-center justify-between">
-                <span className="font-semibold text-ink-700">{t('admin.planLabel')}</span>
+                <span className="font-semibold text-ink-700 dark:text-slate-300">{t('admin.planLabel')}</span>
                 <Badge tone={PLAN_TONE[inspectWs.plan] || 'ink'}>{t(`plan.${inspectWs.plan || 'free'}`)}</Badge>
               </div>
             </div>
 
             <div>
-              <h4 className="mb-2 text-xs font-semibold uppercase tracking-wider text-ink-400">
+              <h4 className="mb-2 text-xs font-semibold uppercase tracking-wider text-ink-400 dark:text-slate-400">
                 {t('admin.wsMembersCount', { count: inspectWs.members?.length || 0 })}
               </h4>
               <ul className="space-y-2">
                 {(inspectWs.members || []).map((m) => (
                   <li
                     key={m.uid}
-                    className="flex items-center justify-between gap-2 rounded-xl bg-white p-2.5 ring-1 ring-inset ring-ink-200"
+                    className="flex items-center justify-between gap-2 rounded-xl bg-white p-2.5 ring-1 ring-inset ring-ink-200 dark:bg-slate-900 dark:ring-slate-800"
                   >
                     <div className="min-w-0">
-                      <p className="truncate text-xs font-semibold text-ink-900">{m.name}</p>
-                      {m.email && <p className="truncate text-[11px] text-ink-500">{m.email}</p>}
+                      <p className="truncate text-xs font-semibold text-ink-900 dark:text-slate-100">{m.name}</p>
+                      {m.email && <p className="truncate text-[11px] text-ink-500 dark:text-slate-400">{m.email}</p>}
                     </div>
                     <Badge tone={roleMeta(m.role).tone}>{t(`role.${m.role}Short`)}</Badge>
                   </li>

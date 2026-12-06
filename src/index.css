@@ -72,57 +72,7 @@
   }
 }
 
-/*
- * Zero-specificity (:where) dark-mode defaults for shared light ink/white tokens.
- * Any explicit dark:* utility class or !override on an element always takes precedence.
- */
-:where(.dark .bg-white) {
-  background-color: #0f172a; /* slate-900 */
-}
-:where(.dark .bg-ink-50) {
-  background-color: rgba(30, 41, 59, 0.72); /* slate-800/72 */
-}
-:where(.dark .bg-ink-100) {
-  background-color: #1e293b; /* slate-800 */
-}
-:where(.dark .border-ink-100),
-:where(.dark .border-ink-200),
-:where(.dark .border-ink-300) {
-  border-color: #1e293b; /* slate-800 */
-}
-:where(.dark .ring-ink-100),
-:where(.dark .ring-ink-200) {
-  --tw-ring-color: #1e293b; /* slate-800 */
-}
-:where(.dark .ring-ink-300) {
-  --tw-ring-color: #334155; /* slate-700 */
-}
-:where(.dark .divide-ink-100 > :not([hidden]) ~ :not([hidden])),
-:where(.dark .divide-ink-200 > :not([hidden]) ~ :not([hidden])) {
-  border-color: #1e293b;
-}
-:where(.dark .text-ink-950),
-:where(.dark .text-ink-900),
-:where(.dark .text-ink-800) {
-  color: #f1f5f9; /* slate-100 */
-}
-:where(.dark .text-ink-700),
-:where(.dark .text-ink-600) {
-  color: #cbd5e1; /* slate-300 */
-}
-:where(.dark .text-ink-500),
-:where(.dark .text-ink-400) {
-  color: #94a3b8; /* slate-400 */
-}
-:where(.dark input:not([type='checkbox']):not([type='radio'])),
-:where(.dark textarea),
-:where(.dark select) {
-  background-color: rgba(30, 41, 59, 0.85);
+html.dark select option {
+  background-color: #0f172a;
   color: #f1f5f9;
-  border-color: #334155;
-  --tw-ring-color: #334155;
-}
-:where(.dark input::placeholder),
-:where(.dark textarea::placeholder) {
-  color: #64748b; /* slate-500 */
 }

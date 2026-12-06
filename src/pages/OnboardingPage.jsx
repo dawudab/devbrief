@@ -75,7 +75,7 @@ export function OnboardingPage() {
         {hasWorkspaces ? (
           <button
             onClick={() => navigate(-1)}
-            className="-ms-2 flex h-10 w-10 items-center justify-center rounded-full text-ink-600 hover:bg-ink-100"
+            className="-ms-2 flex h-10 w-10 items-center justify-center rounded-full text-ink-600 hover:bg-ink-100 dark:text-slate-300 dark:hover:bg-slate-800"
             aria-label="Back"
           >
             <ArrowLeft className="h-5 w-5 rtl:rotate-180" />
@@ -90,21 +90,21 @@ export function OnboardingPage() {
             onClick={() => setLang(lang === 'ar' ? 'en' : 'ar')}
             className="inline-flex h-8 items-center gap-1 rounded-full bg-ink-100 px-2.5 text-xs font-semibold text-ink-700 transition hover:bg-ink-200 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
           >
-            <Languages className="h-3.5 w-3.5 text-ink-500" />
+            <Languages className="h-3.5 w-3.5 text-ink-500 dark:text-slate-400" />
             <span>{lang === 'ar' ? 'EN' : 'عربي'}</span>
           </button>
-          <button onClick={signOut} className="text-sm font-medium text-ink-500 hover:text-ink-800">
+          <button onClick={signOut} className="text-sm font-medium text-ink-500 hover:text-ink-800 dark:text-slate-400">
             {t('onboarding.signOut')}
           </button>
         </div>
       </div>
 
-      <h1 className="mt-8 font-display text-2xl font-bold tracking-tight text-ink-900">
+      <h1 className="mt-8 font-display text-2xl font-bold tracking-tight text-ink-900 dark:text-slate-100">
         {hasWorkspaces
           ? t('onboarding.addTitle')
           : t('onboarding.welcome', { name: user?.displayName?.split(' ')[0] || t('onboarding.there') })}
       </h1>
-      <p className="mt-1 text-ink-500">{t('onboarding.sub')}</p>
+      <p className="mt-1 text-ink-500 dark:text-slate-400">{t('onboarding.sub')}</p>
 
       <SegmentedControl
         className="mt-6 w-full"
@@ -117,14 +117,14 @@ export function OnboardingPage() {
       />
 
       {mode === 'create' && !canCreateMoreWorkspaces ? (
-        <div className="mt-6 rounded-3xl bg-white p-6 text-center shadow-card ring-1 ring-ink-200/80">
+        <div className="mt-6 rounded-3xl bg-white p-6 text-center shadow-card ring-1 ring-ink-200/80 dark:bg-slate-900 dark:ring-slate-800">
           <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-brand-50 text-brand-600 ring-1 ring-brand-200">
             <Lock className="h-5 w-5" />
           </span>
           <div className="mt-3">
             <Badge tone="brand">{t('plan.proComingSoonBadge')}</Badge>
           </div>
-          <h2 className="mt-3 font-display text-base font-bold text-ink-900">
+          <h2 className="mt-3 font-display text-base font-bold text-ink-900 dark:text-slate-100">
             {userPlan === 'free'
               ? t('plan.workspaceLimitTitle')
               : t('plan.workspaceLimitDynamic', {
@@ -133,7 +133,7 @@ export function OnboardingPage() {
                   max: userLimits.maxWorkspaces,
                 })}
           </h2>
-          <p className="mt-2 text-sm leading-relaxed text-ink-500">{t('plan.workspaceLimitSub')}</p>
+          <p className="mt-2 text-sm leading-relaxed text-ink-500 dark:text-slate-400">{t('plan.workspaceLimitSub')}</p>
 
           <div className="mt-5 space-y-2.5">
             <Button
@@ -149,7 +149,7 @@ export function OnboardingPage() {
             <button
               type="button"
               disabled
-              className="inline-flex h-11 w-full cursor-not-allowed items-center justify-center gap-1.5 rounded-xl bg-ink-100 px-4 text-xs font-semibold text-ink-400 ring-1 ring-inset ring-ink-200"
+              className="inline-flex h-11 w-full cursor-not-allowed items-center justify-center gap-1.5 rounded-xl bg-ink-100 px-4 text-xs font-semibold text-ink-400 ring-1 ring-inset ring-ink-200 dark:bg-slate-800 dark:text-slate-400 dark:ring-slate-800"
             >
               <Lock className="h-3.5 w-3.5" />
               <span>{t('plan.upgradeDisabledBtn')}</span>
@@ -161,7 +161,7 @@ export function OnboardingPage() {
           {mode === 'create' ? (
             <>
               <div>
-                <span className="mb-2 block text-sm font-medium text-ink-700">{t('onboarding.roleLabel')}</span>
+                <span className="mb-2 block text-sm font-medium text-ink-700 dark:text-slate-300">{t('onboarding.roleLabel')}</span>
                 <div className="grid grid-cols-2 gap-2.5">
                   {[
                     { value: 'owner', label: t('role.owner'), desc: t('onboarding.ownerDesc'), icon: Building2 },
@@ -175,12 +175,12 @@ export function OnboardingPage() {
                         onClick={() => setCreatorRole(value)}
                         className={cn(
                           'flex flex-col items-start rounded-2xl p-3.5 text-start ring-1 ring-inset transition',
-                          active ? 'bg-brand-50 ring-2 ring-brand-500' : 'bg-white ring-ink-200 hover:bg-ink-50',
+                          active ? 'bg-brand-50 ring-2 ring-brand-500' : 'bg-white ring-ink-200 hover:bg-ink-50 dark:bg-slate-900 dark:ring-slate-800 dark:hover:bg-slate-800',
                         )}
                       >
-                        <Icon className={cn('h-5 w-5', active ? 'text-brand-600' : 'text-ink-400')} />
-                        <span className="mt-2 text-sm font-semibold text-ink-900">{label}</span>
-                        <span className="mt-0.5 text-[11px] leading-snug text-ink-500">{desc}</span>
+                        <Icon className={cn('h-5 w-5', active ? 'text-brand-600' : 'text-ink-400 dark:text-slate-400')} />
+                        <span className="mt-2 text-sm font-semibold text-ink-900 dark:text-slate-100">{label}</span>
+                        <span className="mt-0.5 text-[11px] leading-snug text-ink-500 dark:text-slate-400">{desc}</span>
                       </button>
                     );
                   })}
@@ -188,7 +188,7 @@ export function OnboardingPage() {
               </div>
 
               <label className="block">
-                <span className="mb-1.5 block text-sm font-medium text-ink-700">{t('onboarding.bizName')}</span>
+                <span className="mb-1.5 block text-sm font-medium text-ink-700 dark:text-slate-300">{t('onboarding.bizName')}</span>
                 <input
                   autoFocus
                   value={name}
@@ -201,7 +201,7 @@ export function OnboardingPage() {
 
               {creatorRole === 'owner' && (
                 <label className="block">
-                  <span className="mb-1.5 block text-sm font-medium text-ink-700">{t('onboarding.tagline')}</span>
+                  <span className="mb-1.5 block text-sm font-medium text-ink-700 dark:text-slate-300">{t('onboarding.tagline')}</span>
                   <input
                     value={tagline}
                     onChange={(e) => setTagline(e.target.value)}
@@ -214,7 +214,7 @@ export function OnboardingPage() {
             </>
           ) : (
             <label className="block">
-              <span className="mb-1.5 block text-sm font-medium text-ink-700">{t('onboarding.codeLabel')}</span>
+              <span className="mb-1.5 block text-sm font-medium text-ink-700 dark:text-slate-300">{t('onboarding.codeLabel')}</span>
               <input
                 autoFocus
                 value={code}
@@ -223,7 +223,7 @@ export function OnboardingPage() {
                 placeholder="ACME99"
                 className={`${inputCls} font-mono tracking-widest`}
               />
-              <p className="mt-1.5 text-xs text-ink-400">{t('onboarding.codeHint')}</p>
+              <p className="mt-1.5 text-xs text-ink-400 dark:text-slate-400">{t('onboarding.codeHint')}</p>
             </label>
           )}
           <Button

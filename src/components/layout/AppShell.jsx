@@ -10,7 +10,7 @@ export function AppShell() {
   return (
     <div className="min-h-dvh bg-ink-50 text-ink-900 dark:bg-slate-950 dark:text-slate-100">
       <Header />
-      <main key={workspaceId} className="mx-auto max-w-5xl px-4 pb-[calc(env(safe-area-inset-bottom)+6.5rem)] pt-5 sm:px-6 md:pb-12 md:pt-7">
+      <main key={workspaceId} className="mx-auto w-full max-w-3xl px-4 pb-[calc(env(safe-area-inset-bottom)+6.5rem)] pt-5 sm:px-6 md:pb-12 md:pt-7">
         <Outlet />
       </main>
       <BottomNav />

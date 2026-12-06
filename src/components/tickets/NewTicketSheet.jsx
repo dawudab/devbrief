@@ -51,29 +51,29 @@ export function NewTicketSheet({ open, onClose }) {
     >
       <form id="new-ticket" onSubmit={submit} className="space-y-5">
         <label className="block">
-          <span className="mb-1.5 block text-sm font-medium text-ink-700">{t('requests.whatNeed')}</span>
+          <span className="mb-1.5 block text-sm font-medium text-ink-700 dark:text-slate-300">{t('requests.whatNeed')}</span>
           <input
             autoFocus
             value={form.title}
             onChange={set('title')}
             maxLength={120}
             placeholder={t('requests.whatPlaceholder')}
-            className="h-12 w-full rounded-xl border-0 bg-ink-50 px-4 text-[15px] text-ink-900 ring-1 ring-inset ring-ink-200 placeholder:text-ink-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500"
+            className="h-12 w-full rounded-xl border-0 bg-ink-50 px-4 text-[15px] text-ink-900 ring-1 ring-inset ring-ink-200 placeholder:text-ink-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500 dark:bg-slate-800/70 dark:text-slate-100 dark:ring-slate-800 dark:placeholder:text-slate-500 dark:focus:bg-slate-800"
           />
         </label>
         <label className="block">
-          <span className="mb-1.5 block text-sm font-medium text-ink-700">{t('requests.details')}</span>
+          <span className="mb-1.5 block text-sm font-medium text-ink-700 dark:text-slate-300">{t('requests.details')}</span>
           <textarea
             value={form.description}
             onChange={set('description')}
             rows={5}
             maxLength={4000}
             placeholder={t('requests.detailsPlaceholder')}
-            className="w-full resize-none rounded-xl border-0 bg-ink-50 px-4 py-3 text-[15px] text-ink-900 ring-1 ring-inset ring-ink-200 placeholder:text-ink-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500"
+            className="w-full resize-none rounded-xl border-0 bg-ink-50 px-4 py-3 text-[15px] text-ink-900 ring-1 ring-inset ring-ink-200 placeholder:text-ink-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500 dark:bg-slate-800/70 dark:text-slate-100 dark:ring-slate-800 dark:placeholder:text-slate-500 dark:focus:bg-slate-800"
           />
         </label>
         <fieldset>
-          <legend className="mb-1.5 text-sm font-medium text-ink-700">{t('requests.priority')}</legend>
+          <legend className="mb-1.5 text-sm font-medium text-ink-700 dark:text-slate-300">{t('requests.priority')}</legend>
           <div className="grid grid-cols-3 gap-2">
             {TICKET_PRIORITIES.map((p) => {
               const active = form.priority === p.value;
@@ -85,7 +85,7 @@ export function NewTicketSheet({ open, onClose }) {
                   aria-pressed={active}
                   className={cn(
                     'flex flex-col items-center rounded-2xl px-2 py-3 ring-1 ring-inset transition',
-                    active ? cn(TONES[p.tone], 'ring-2') : 'bg-white text-ink-600 ring-ink-200 hover:bg-ink-50',
+                    active ? cn(TONES[p.tone], 'ring-2') : 'bg-white text-ink-600 ring-ink-200 hover:bg-ink-50 dark:bg-slate-900 dark:text-slate-300 dark:ring-slate-800 dark:hover:bg-slate-800',
                   )}
                 >
                   <span className="text-sm font-semibold">{t(`priority.${p.value}`)}</span>

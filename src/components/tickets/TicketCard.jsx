@@ -24,13 +24,13 @@ export function TicketCard({ ticket, onOpen, technical = false }) {
         }
       }}
       className={cn(
-        'group flex w-full cursor-pointer animate-card-in items-start gap-3 rounded-2xl bg-white p-4 text-start shadow-card ring-1 ring-ink-100 transition hover:ring-brand-200',
+        'group flex w-full cursor-pointer animate-card-in items-start gap-3 rounded-2xl bg-white p-4 text-start shadow-card ring-1 ring-ink-100 transition hover:ring-brand-200 dark:bg-slate-900 dark:ring-slate-800',
         ticket.status === 'completed' && 'opacity-80',
       )}
     >
       <div className="min-w-0 flex-1">
         <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
-          <span className="font-mono text-xs text-ink-400">#{ticket.number}</span>
+          <span className="font-mono text-xs text-ink-400 dark:text-slate-400">#{ticket.number}</span>
           <StatusBadge status={ticket.status} />
           <PriorityBadge priority={ticket.priority} />
           {ticket.kind === 'suggestion' && (
@@ -39,9 +39,9 @@ export function TicketCard({ ticket, onOpen, technical = false }) {
             </Badge>
           )}
         </div>
-        <h3 className={cn('font-semibold leading-snug text-ink-900', ticket.status === 'completed' && 'line-through decoration-ink-300')}>{ticket.title}</h3>
-        {ticket.description && <p className="mt-1 line-clamp-2 text-sm text-ink-500">{ticket.description}</p>}
-        <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-ink-400">
+        <h3 className={cn('font-semibold leading-snug text-ink-900 dark:text-slate-100', ticket.status === 'completed' && 'line-through decoration-ink-300')}>{ticket.title}</h3>
+        {ticket.description && <p className="mt-1 line-clamp-2 text-sm text-ink-500 dark:text-slate-400">{ticket.description}</p>}
+        <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-ink-400 dark:text-slate-400">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <span>
               {ticket.createdBy?.name} · {timeAgo(ticket.createdAt, lang)}

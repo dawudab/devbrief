@@ -38,35 +38,35 @@ export function TechnicalDetails({ update }) {
         <span className="inline-flex items-center gap-1 rounded-md bg-ink-900 px-1.5 py-0.5 text-white">
           <KindIcon className="h-3 w-3" /> {kind.label}
         </span>
-        <span className="inline-flex items-center gap-1 rounded-md bg-ink-100 px-1.5 py-0.5 text-ink-700">
+        <span className="inline-flex items-center gap-1 rounded-md bg-ink-100 px-1.5 py-0.5 text-ink-700 dark:bg-slate-800 dark:text-slate-300">
           <GitBranch className="h-3 w-3" /> {update.pr ? `${update.pr.headBranch} → ${update.pr.baseBranch}` : update.branch}
         </span>
         {stats.additions != null && <span className="rounded-md bg-emerald-50 px-1.5 py-0.5 text-emerald-700">+{stats.additions}</span>}
         {stats.deletions != null && <span className="rounded-md bg-rose-50 px-1.5 py-0.5 text-rose-700">−{stats.deletions}</span>}
         {stats.filesChanged != null && (
-          <span className="inline-flex items-center gap-1 rounded-md bg-ink-100 px-1.5 py-0.5 text-ink-600">
+          <span className="inline-flex items-center gap-1 rounded-md bg-ink-100 px-1.5 py-0.5 text-ink-600 dark:bg-slate-800 dark:text-slate-300">
             <FileCode2 className="h-3 w-3" /> {stats.filesChanged} files
           </span>
         )}
       </div>
 
       {update.pr && (
-        <a href={update.pr.url} target="_blank" rel="noreferrer" className="flex items-start gap-2 text-[15px] font-semibold text-ink-900 hover:text-brand-700">
-          <span className="text-ink-400">#{update.pr.number}</span>
+        <a href={update.pr.url} target="_blank" rel="noreferrer" className="flex items-start gap-2 text-[15px] font-semibold text-ink-900 hover:text-brand-700 dark:text-slate-100">
+          <span className="text-ink-400 dark:text-slate-400">#{update.pr.number}</span>
           <span className="flex-1">{update.pr.title}</span>
-          <ExternalLink className="mt-1 h-3.5 w-3.5 shrink-0 text-ink-400" />
+          <ExternalLink className="mt-1 h-3.5 w-3.5 shrink-0 text-ink-400 dark:text-slate-400" />
         </a>
       )}
 
-      <ul className="divide-y divide-ink-100 overflow-hidden rounded-2xl bg-ink-50/70 ring-1 ring-inset ring-ink-100">
+      <ul className="divide-y divide-ink-100 overflow-hidden rounded-2xl bg-ink-50/70 ring-1 ring-inset ring-ink-100 dark:divide-slate-800 dark:bg-slate-800/70 dark:ring-slate-800">
         {update.commits?.map((c) => (
           <li key={c.sha} className="flex items-start gap-2.5 px-3 py-2.5">
-            <a href={c.url} target="_blank" rel="noreferrer" className="mt-px shrink-0 rounded-md bg-white px-1.5 py-0.5 font-mono text-[11px] font-medium text-brand-700 ring-1 ring-ink-200 hover:ring-brand-300">
+            <a href={c.url} target="_blank" rel="noreferrer" className="mt-px shrink-0 rounded-md bg-white px-1.5 py-0.5 font-mono text-[11px] font-medium text-brand-700 ring-1 ring-ink-200 hover:ring-brand-300 dark:bg-slate-900 dark:ring-slate-800">
               {shortSha(c.sha)}
             </a>
             <div className="min-w-0 flex-1">
-              <p className="break-words font-mono text-[12.5px] leading-relaxed text-ink-800">{String(c.message).split('\n')[0]}</p>
-              <p className="mt-0.5 text-[11px] text-ink-400">@{c.author}</p>
+              <p className="break-words font-mono text-[12.5px] leading-relaxed text-ink-800 dark:text-slate-100">{String(c.message).split('\n')[0]}</p>
+              <p className="mt-0.5 text-[11px] text-ink-400 dark:text-slate-400">@{c.author}</p>
             </div>
           </li>
         ))}
@@ -74,10 +74,10 @@ export function TechnicalDetails({ update }) {
 
       {stats.files?.length > 0 && (
         <details className="group text-xs">
-          <summary className="flex cursor-pointer list-none items-center gap-1 font-medium text-ink-500 hover:text-ink-700">
+          <summary className="flex cursor-pointer list-none items-center gap-1 font-medium text-ink-500 hover:text-ink-700 dark:text-slate-400">
             <ChevronDown className="h-3.5 w-3.5 transition group-open:rotate-180" /> Changed files
           </summary>
-          <ul className="mt-2 space-y-1 font-mono text-[11.5px] text-ink-600">
+          <ul className="mt-2 space-y-1 font-mono text-[11.5px] text-ink-600 dark:text-slate-300">
             {stats.files.slice(0, 20).map((f) => (
               <li key={f} className="truncate">{f}</li>
             ))}
@@ -96,13 +96,13 @@ export function TechnicalDetails({ update }) {
           </Button>
         </div>
         {showSummary && (
-          <div className="mt-2 rounded-xl bg-white p-3">
+          <div className="mt-2 rounded-xl bg-white p-3 dark:bg-slate-900">
             <AISummary summary={update.summary} update={update} compact />
           </div>
         )}
       </div>
 
-      {update.deliveryId && <p className="font-mono text-[10.5px] text-ink-400">delivery {update.deliveryId}</p>}
+      {update.deliveryId && <p className="font-mono text-[10.5px] text-ink-400 dark:text-slate-400">delivery {update.deliveryId}</p>}
     </div>
   );
 }

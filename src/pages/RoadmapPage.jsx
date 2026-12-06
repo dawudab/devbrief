@@ -116,14 +116,14 @@ export function RoadmapPage() {
           }
         />
 
-        <div className="relative overflow-hidden rounded-3xl bg-white p-6 shadow-card ring-1 ring-ink-200/70 sm:p-8">
+        <div className="relative overflow-hidden rounded-3xl bg-white p-6 shadow-card ring-1 ring-ink-200/70 sm:p-8 dark:bg-slate-900 dark:ring-slate-800">
           <div className="pointer-events-none select-none grid grid-cols-1 gap-4 opacity-40 blur-[5px] md:grid-cols-2">
             {sampleCards.map((s) => (
-              <div key={s.title} className="rounded-2xl bg-ink-50 p-5 ring-1 ring-ink-200">
+              <div key={s.title} className="rounded-2xl bg-ink-50 p-5 ring-1 ring-ink-200 dark:bg-slate-800/70 dark:ring-slate-800">
                 <Badge tone={s.tone} dot>
                   {t(`milestone.${s.status}`)}
                 </Badge>
-                <h3 className="mt-2 font-semibold text-ink-900">{s.title}</h3>
+                <h3 className="mt-2 font-semibold text-ink-900 dark:text-slate-100">{s.title}</h3>
                 <div className="mt-4 h-2.5 w-full overflow-hidden rounded-full bg-ink-200">
                   <div className="h-full rounded-full bg-brand-600" style={{ width: `${s.progress}%` }} />
                 </div>
@@ -132,18 +132,18 @@ export function RoadmapPage() {
           </div>
 
           <div className="inset-0 flex flex-col items-center justify-center pt-4 text-center sm:absolute sm:bg-white/65 sm:p-6 sm:backdrop-blur-[2px]">
-            <div className="max-w-md rounded-3xl bg-white p-6 shadow-elevated ring-1 ring-ink-200/80">
+            <div className="max-w-md rounded-3xl bg-white p-6 shadow-elevated ring-1 ring-ink-200/80 dark:bg-slate-900 dark:ring-slate-800">
               <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-brand-50 text-brand-600 ring-1 ring-brand-200">
                 <Lock className="h-5 w-5" />
               </span>
-              <h2 className="mt-3 font-display text-lg font-bold text-ink-900">{t('plan.proFeatureTitle')}</h2>
-              <p className="mt-1.5 text-sm leading-relaxed text-ink-500">{t('plan.roadmapLockedDesc')}</p>
+              <h2 className="mt-3 font-display text-lg font-bold text-ink-900 dark:text-slate-100">{t('plan.proFeatureTitle')}</h2>
+              <p className="mt-1.5 text-sm leading-relaxed text-ink-500 dark:text-slate-400">{t('plan.roadmapLockedDesc')}</p>
               <button
                 type="button"
                 disabled
-                className="mt-5 inline-flex h-11 w-full cursor-not-allowed items-center justify-center gap-2 rounded-2xl bg-ink-100 px-4 text-xs font-semibold text-ink-500 ring-1 ring-inset ring-ink-200"
+                className="mt-5 inline-flex h-11 w-full cursor-not-allowed items-center justify-center gap-2 rounded-2xl bg-ink-100 px-4 text-xs font-semibold text-ink-500 ring-1 ring-inset ring-ink-200 dark:bg-slate-800 dark:text-slate-400 dark:ring-slate-800"
               >
-                <Lock className="h-3.5 w-3.5 text-ink-400" />
+                <Lock className="h-3.5 w-3.5 text-ink-400 dark:text-slate-400" />
                 <span>{t('plan.upgradeDisabledBtn')}</span>
               </button>
             </div>
@@ -188,19 +188,19 @@ export function RoadmapPage() {
             const linkedTickets = tickets.filter((tItem) => m.linkedTicketIds?.includes(tItem.id) || tItem.milestoneId === m.id);
 
             return (
-              <article key={m.id} className="rounded-3xl bg-white p-5 shadow-card ring-1 ring-ink-100">
+              <article key={m.id} className="rounded-3xl bg-white p-5 shadow-card ring-1 ring-ink-100 dark:bg-slate-900 dark:ring-slate-800">
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <Badge tone={st.tone} dot>{t(`milestone.${st.value}`)}</Badge>
                       {m.targetDate && (
-                        <span className="inline-flex items-center gap-1 text-xs text-ink-400">
+                        <span className="inline-flex items-center gap-1 text-xs text-ink-400 dark:text-slate-400">
                           <Calendar className="h-3.5 w-3.5" /> {t('roadmap.target', { date: m.targetDate })}
                         </span>
                       )}
                     </div>
-                    <h2 className="mt-2 text-base font-semibold text-ink-900">{m.title}</h2>
-                    {m.description && <p className="mt-1 text-sm text-ink-500">{m.description}</p>}
+                    <h2 className="mt-2 text-base font-semibold text-ink-900 dark:text-slate-100">{m.title}</h2>
+                    {m.description && <p className="mt-1 text-sm text-ink-500 dark:text-slate-400">{m.description}</p>}
                   </div>
 
                   {isOwner && (
@@ -209,7 +209,7 @@ export function RoadmapPage() {
                         onClick={() => move(idx, -1)}
                         disabled={idx === 0}
                         aria-label="Move up"
-                        className="rounded-full p-1.5 text-ink-400 hover:bg-ink-100 disabled:opacity-30"
+                        className="rounded-full p-1.5 text-ink-400 hover:bg-ink-100 disabled:opacity-30 dark:text-slate-400 dark:hover:bg-slate-800"
                       >
                         <ArrowUp className="h-4 w-4" />
                       </button>
@@ -217,7 +217,7 @@ export function RoadmapPage() {
                         onClick={() => move(idx, 1)}
                         disabled={idx === milestones.length - 1}
                         aria-label="Move down"
-                        className="rounded-full p-1.5 text-ink-400 hover:bg-ink-100 disabled:opacity-30"
+                        className="rounded-full p-1.5 text-ink-400 hover:bg-ink-100 disabled:opacity-30 dark:text-slate-400 dark:hover:bg-slate-800"
                       >
                         <ArrowDown className="h-4 w-4" />
                       </button>
@@ -234,10 +234,10 @@ export function RoadmapPage() {
 
                 <div className="mt-4">
                   <div className="flex items-center justify-between text-xs font-medium">
-                    <span className="text-ink-500">{t('roadmap.completion')}</span>
-                    <span className="tabular-nums text-ink-800">{m.progress || 0}%</span>
+                    <span className="text-ink-500 dark:text-slate-400">{t('roadmap.completion')}</span>
+                    <span className="tabular-nums text-ink-800 dark:text-slate-100">{m.progress || 0}%</span>
                   </div>
-                  <div className="mt-1.5 h-2.5 w-full overflow-hidden rounded-full bg-ink-100">
+                  <div className="mt-1.5 h-2.5 w-full overflow-hidden rounded-full bg-ink-100 dark:bg-slate-800">
                     <div
                       className={cn('h-full rounded-full transition-all', m.progress >= 100 ? 'bg-emerald-500' : 'bg-brand-600')}
                       style={{ width: `${m.progress || 0}%` }}
@@ -264,14 +264,14 @@ export function RoadmapPage() {
                 </div>
 
                 {(linkedUpdates.length > 0 || linkedTickets.length > 0) && (
-                  <div className="mt-4 flex flex-wrap gap-1.5 border-t border-ink-100 pt-3">
+                  <div className="mt-4 flex flex-wrap gap-1.5 border-t border-ink-100 pt-3 dark:border-slate-800">
                     {linkedUpdates.map((u) => (
                       <span key={u.id} className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-medium text-emerald-700">
                         <CheckCircle2 className="h-3 w-3" /> {localizedSummary(u.summary, u, lang)?.headline || 'Update'}
                       </span>
                     ))}
                     {linkedTickets.map((tItem) => (
-                      <span key={tItem.id} className="inline-flex items-center gap-1 rounded-full bg-ink-100 px-2.5 py-1 text-[11px] font-medium text-ink-700">
+                      <span key={tItem.id} className="inline-flex items-center gap-1 rounded-full bg-ink-100 px-2.5 py-1 text-[11px] font-medium text-ink-700 dark:bg-slate-800 dark:text-slate-300">
                         #{tItem.number} {tItem.title}
                       </span>
                     ))}
@@ -296,7 +296,7 @@ export function RoadmapPage() {
       >
         <form id="new-milestone" onSubmit={create} className="space-y-4">
           <label className="block">
-            <span className="mb-1.5 block text-sm font-medium text-ink-700">{t('roadmap.phaseTitle')}</span>
+            <span className="mb-1.5 block text-sm font-medium text-ink-700 dark:text-slate-300">{t('roadmap.phaseTitle')}</span>
             <input
               autoFocus
               required
@@ -304,27 +304,27 @@ export function RoadmapPage() {
               value={form.title}
               onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))}
               placeholder={t('roadmap.phasePlaceholder')}
-              className="h-12 w-full rounded-xl border-0 bg-ink-50 px-4 text-[15px] text-ink-900 ring-1 ring-inset ring-ink-200 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500"
+              className="h-12 w-full rounded-xl border-0 bg-ink-50 px-4 text-[15px] text-ink-900 ring-1 ring-inset ring-ink-200 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500 dark:bg-slate-800/70 dark:text-slate-100 dark:ring-slate-800 dark:focus:bg-slate-800"
             />
           </label>
           <label className="block">
-            <span className="mb-1.5 block text-sm font-medium text-ink-700">{t('roadmap.scope')}</span>
+            <span className="mb-1.5 block text-sm font-medium text-ink-700 dark:text-slate-300">{t('roadmap.scope')}</span>
             <textarea
               rows={3}
               maxLength={1000}
               value={form.description}
               onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))}
               placeholder={t('roadmap.scopePlaceholder')}
-              className="w-full resize-none rounded-xl border-0 bg-ink-50 px-4 py-3 text-[15px] text-ink-900 ring-1 ring-inset ring-ink-200 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500"
+              className="w-full resize-none rounded-xl border-0 bg-ink-50 px-4 py-3 text-[15px] text-ink-900 ring-1 ring-inset ring-ink-200 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500 dark:bg-slate-800/70 dark:text-slate-100 dark:ring-slate-800 dark:focus:bg-slate-800"
             />
           </label>
           <label className="block">
-            <span className="mb-1.5 block text-sm font-medium text-ink-700">{t('roadmap.targetDate')}</span>
+            <span className="mb-1.5 block text-sm font-medium text-ink-700 dark:text-slate-300">{t('roadmap.targetDate')}</span>
             <input
               type="date"
               value={form.targetDate}
               onChange={(e) => setForm((f) => ({ ...f, targetDate: e.target.value }))}
-              className="h-12 w-full rounded-xl border-0 bg-ink-50 px-4 text-[15px] text-ink-900 ring-1 ring-inset ring-ink-200 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500"
+              className="h-12 w-full rounded-xl border-0 bg-ink-50 px-4 text-[15px] text-ink-900 ring-1 ring-inset ring-ink-200 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500 dark:bg-slate-800/70 dark:text-slate-100 dark:ring-slate-800 dark:focus:bg-slate-800"
             />
           </label>
         </form>
@@ -334,7 +334,7 @@ export function RoadmapPage() {
         {linkingMilestone && (
           <div className="space-y-5">
             <div>
-              <h4 className="mb-2 text-xs font-semibold uppercase tracking-wide text-ink-400">{t('roadmap.shippedUpdates')}</h4>
+              <h4 className="mb-2 text-xs font-semibold uppercase tracking-wide text-ink-400 dark:text-slate-400">{t('roadmap.shippedUpdates')}</h4>
               <ul className="space-y-1.5">
                 {updates.slice(0, 10).map((u) => {
                   const linked = linkingMilestone.linkedUpdateIds?.includes(u.id);
@@ -344,7 +344,7 @@ export function RoadmapPage() {
                         onClick={() => toggleLinkUpdate(linkingMilestone, u.id)}
                         className={cn(
                           'flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-start text-sm ring-1 ring-inset transition',
-                          linked ? 'bg-emerald-50 text-emerald-900 ring-emerald-200' : 'bg-white text-ink-700 ring-ink-200 hover:bg-ink-50',
+                          linked ? 'bg-emerald-50 text-emerald-900 ring-emerald-200' : 'bg-white text-ink-700 ring-ink-200 hover:bg-ink-50 dark:bg-slate-900 dark:text-slate-300 dark:ring-slate-800 dark:hover:bg-slate-800',
                         )}
                       >
                         <span className="truncate">{localizedSummary(u.summary, u, lang)?.headline || u.repo}</span>
@@ -353,12 +353,12 @@ export function RoadmapPage() {
                     </li>
                   );
                 })}
-                {!updates.length && <li className="text-xs text-ink-400">{t('roadmap.noUpdates')}</li>}
+                {!updates.length && <li className="text-xs text-ink-400 dark:text-slate-400">{t('roadmap.noUpdates')}</li>}
               </ul>
             </div>
 
             <div>
-              <h4 className="mb-2 text-xs font-semibold uppercase tracking-wide text-ink-400">{t('roadmap.requests')}</h4>
+              <h4 className="mb-2 text-xs font-semibold uppercase tracking-wide text-ink-400 dark:text-slate-400">{t('roadmap.requests')}</h4>
               <ul className="space-y-1.5">
                 {tickets.slice(0, 10).map((tItem) => {
                   const linked = linkingMilestone.linkedTicketIds?.includes(tItem.id);
@@ -368,7 +368,7 @@ export function RoadmapPage() {
                         onClick={() => toggleLinkTicket(linkingMilestone, tItem.id)}
                         className={cn(
                           'flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-start text-sm ring-1 ring-inset transition',
-                          linked ? 'bg-brand-50 text-brand-900 ring-brand-200' : 'bg-white text-ink-700 ring-ink-200 hover:bg-ink-50',
+                          linked ? 'bg-brand-50 text-brand-900 ring-brand-200' : 'bg-white text-ink-700 ring-ink-200 hover:bg-ink-50 dark:bg-slate-900 dark:text-slate-300 dark:ring-slate-800 dark:hover:bg-slate-800',
                         )}
                       >
                         <span className="truncate">#{tItem.number} {tItem.title}</span>
@@ -377,7 +377,7 @@ export function RoadmapPage() {
                     </li>
                   );
                 })}
-                {!tickets.length && <li className="text-xs text-ink-400">{t('roadmap.noRequests')}</li>}
+                {!tickets.length && <li className="text-xs text-ink-400 dark:text-slate-400">{t('roadmap.noRequests')}</li>}
               </ul>
             </div>
           </div>

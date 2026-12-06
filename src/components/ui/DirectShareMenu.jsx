@@ -76,7 +76,7 @@ export function DirectShareActions({ subject, body, compact = false, className }
           compact ? 'h-7 px-2.5 text-xs' : 'h-8 px-3 text-xs',
           channel === 'email'
             ? 'bg-ink-900 text-white'
-            : 'bg-ink-50 text-ink-700 ring-1 ring-inset ring-ink-200 hover:bg-ink-100',
+            : 'bg-ink-50 text-ink-700 ring-1 ring-inset ring-ink-200 hover:bg-ink-100 dark:bg-slate-800/70 dark:text-slate-300 dark:ring-slate-800 dark:hover:bg-slate-800',
         )}
       >
         <Mail className="h-3.5 w-3.5 shrink-0" />
@@ -87,14 +87,14 @@ export function DirectShareActions({ subject, body, compact = false, className }
         <div
           role="dialog"
           aria-label={channel === 'whatsapp' ? t('share.whatsapp') : t('share.email')}
-          className="absolute bottom-full end-0 z-40 mb-2 w-72 max-w-[calc(100vw-2rem)] rounded-2xl bg-white p-3 text-start shadow-xl ring-1 ring-ink-200"
+          className="absolute bottom-full end-0 z-40 mb-2 w-72 max-w-[calc(100vw-2rem)] rounded-2xl bg-white p-3 text-start shadow-xl ring-1 ring-ink-200 dark:bg-slate-900 dark:ring-slate-800"
         >
           <div className="mb-2 flex items-center justify-between gap-2">
-            <span className="text-xs font-semibold text-ink-700">{t('share.pickTeammate')}</span>
+            <span className="text-xs font-semibold text-ink-700 dark:text-slate-300">{t('share.pickTeammate')}</span>
             <button
               type="button"
               onClick={() => setChannel(null)}
-              className="rounded-full p-1 text-ink-400 hover:bg-ink-100 hover:text-ink-700"
+              className="rounded-full p-1 text-ink-400 hover:bg-ink-100 hover:text-ink-700 dark:text-slate-400 dark:hover:bg-slate-800"
               aria-label="Close"
             >
               <X className="h-3.5 w-3.5" />
@@ -118,8 +118,8 @@ export function DirectShareActions({ subject, body, compact = false, className }
                   >
                     <Avatar name={m.name} size="xs" />
                     <div className="min-w-0 flex-1">
-                      <p className="truncate text-xs font-medium text-ink-800">{m.name}</p>
-                      <p className="text-[11px] text-ink-400">{t('share.noContact')}</p>
+                      <p className="truncate text-xs font-medium text-ink-800 dark:text-slate-100">{m.name}</p>
+                      <p className="text-[11px] text-ink-400 dark:text-slate-400">{t('share.noContact')}</p>
                     </div>
                     <Badge tone={meta.tone}>{t(`role.${m.role}Short`)}</Badge>
                   </li>
@@ -133,12 +133,12 @@ export function DirectShareActions({ subject, body, compact = false, className }
                     target={channel === 'whatsapp' ? '_blank' : undefined}
                     rel={channel === 'whatsapp' ? 'noreferrer' : undefined}
                     onClick={() => setChannel(null)}
-                    className="flex items-center gap-2 rounded-xl px-2 py-1.5 transition hover:bg-ink-50"
+                    className="flex items-center gap-2 rounded-xl px-2 py-1.5 transition hover:bg-ink-50 dark:hover:bg-slate-800"
                   >
                     <Avatar name={m.name} size="xs" />
                     <div className="min-w-0 flex-1">
-                      <p className="truncate text-xs font-semibold text-ink-900">{m.name}</p>
-                      <p className="truncate font-mono text-[11px] text-ink-500">{contact}</p>
+                      <p className="truncate text-xs font-semibold text-ink-900 dark:text-slate-100">{m.name}</p>
+                      <p className="truncate font-mono text-[11px] text-ink-500 dark:text-slate-400">{contact}</p>
                     </div>
                     <Badge tone={meta.tone}>{t(`role.${m.role}Short`)}</Badge>
                   </a>
@@ -147,7 +147,7 @@ export function DirectShareActions({ subject, body, compact = false, className }
             })}
           </ul>
 
-          <div className="mt-2 border-t border-ink-100 pt-2">
+          <div className="mt-2 border-t border-ink-100 pt-2 dark:border-slate-800">
             <a
               href={channel === 'whatsapp' ? whatsappLink('', body) : mailtoLink('', subject, body)}
               target={channel === 'whatsapp' ? '_blank' : undefined}

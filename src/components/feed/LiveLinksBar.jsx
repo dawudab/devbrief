@@ -24,14 +24,14 @@ export function LiveLinksBar() {
           href={links[key]}
           target="_blank"
           rel="noreferrer"
-          className="group flex items-center gap-3 rounded-2xl bg-white p-3 shadow-card ring-1 ring-ink-100 transition hover:ring-brand-200 active:scale-[0.99]"
+          className="group flex items-center gap-3 rounded-2xl bg-white p-3 shadow-card ring-1 ring-ink-100 transition hover:ring-brand-200 active:scale-[0.99] dark:bg-slate-900 dark:ring-slate-800"
         >
           <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ring-1 ring-inset ${tone}`}>
             <Icon className="h-4 w-4" />
           </span>
           <span className="min-w-0 flex-1">
-            <span className="block truncate text-sm font-semibold text-ink-900">{t(labelKey)}</span>
-            <span className="block truncate text-[11px] text-ink-400">{t(subKey)}</span>
+            <span className="block truncate text-sm font-semibold text-ink-900 dark:text-slate-100">{t(labelKey)}</span>
+            <span className="block truncate text-[11px] text-ink-400 dark:text-slate-400">{t(subKey)}</span>
           </span>
           <ExternalLink className="h-4 w-4 shrink-0 text-ink-300 transition group-hover:text-brand-600" />
         </a>

@@ -53,11 +53,11 @@ function OwnerOverview({ updates, tickets }) {
             <span className={cn('flex h-8 w-8 items-center justify-center rounded-xl', color)}>
               <Icon className="h-4 w-4" />
             </span>
-            <p className="mt-2 text-2xl font-bold tabular-nums text-ink-900">{value}</p>
-            <p className="text-xs leading-tight text-ink-500">{label}</p>
+            <p className="mt-2 text-2xl font-bold tabular-nums text-ink-900 dark:text-slate-100">{value}</p>
+            <p className="text-xs leading-tight text-ink-500 dark:text-slate-400">{label}</p>
           </>
         );
-        const cls = 'rounded-2xl bg-white p-3.5 shadow-card ring-1 ring-ink-100';
+        const cls = 'rounded-2xl bg-white p-3.5 shadow-card ring-1 ring-ink-100 dark:bg-slate-900 dark:ring-slate-800';
         return to ? (
           <Link key={label} to={to} className={cn(cls, 'transition hover:ring-brand-200')}>
             {body}
@@ -200,7 +200,7 @@ export function FeedPage() {
                   onClick={() => setFilter(f.value)}
                   className={cn(
                     'h-9 shrink-0 rounded-full px-4 text-sm font-medium ring-1 ring-inset transition',
-                    filter === f.value ? 'bg-ink-900 text-white ring-ink-900' : 'bg-white text-ink-600 ring-ink-200 hover:bg-ink-50',
+                    filter === f.value ? 'bg-ink-900 text-white ring-ink-900' : 'bg-white text-ink-600 ring-ink-200 hover:bg-ink-50 dark:bg-slate-900 dark:text-slate-300 dark:ring-slate-800 dark:hover:bg-slate-800',
                   )}
                 >
                   {t(f.key)}
@@ -231,15 +231,15 @@ export function FeedPage() {
                   />
                 ))}
                 {feedCap && (hiddenUpdatesCount > 0 || visible.length >= feedCap) && (
-                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-3xl bg-white p-5 shadow-card ring-1 ring-ink-200/80">
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-3xl bg-white p-5 shadow-card ring-1 ring-ink-200/80 dark:bg-slate-900 dark:ring-slate-800">
                     <div className="flex items-start gap-3">
                       <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-brand-50 text-brand-600 ring-1 ring-brand-200">
                         <Lock className="h-4 w-4" />
                       </span>
                       <div>
-                        <p className="text-sm font-semibold text-ink-900">{t('plan.feedHistoryLockedTitle')}</p>
+                        <p className="text-sm font-semibold text-ink-900 dark:text-slate-100">{t('plan.feedHistoryLockedTitle')}</p>
                         {hiddenUpdatesCount > 0 && (
-                          <p className="mt-0.5 text-xs text-ink-500">
+                          <p className="mt-0.5 text-xs text-ink-500 dark:text-slate-400">
                             {t('plan.feedHistoryLockedDesc', { hidden: hiddenUpdatesCount })}
                           </p>
                         )}

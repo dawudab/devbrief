@@ -773,15 +773,16 @@ export function createLocalBackend() {
     },
 
     async listGithubRepos(wsId) {
-      const { ws } = assertMember(wsId, ['lead_dev']);
+      assertMember(wsId, ['lead_dev']);
       const me = persona();
       const userDoc = store.get(`users/${me.uid}`) || {};
-      const installationId = userDoc.githubInstallationId || ws.githubInstallationId || ws.github?.installationId || null;
+      // Strict per-user isolation: ONLY read the active Lead Dev's personal installationId.
+      const installationId = userDoc.githubInstallationId || null;
       if (!installationId) {
         return { connected: false, installationId: null, accountLogin: null, manageUrl: null, repos: [] };
       }
       const inst = store.get(`githubInstallations/${installationId}`);
-      const rawRepos = inst?.repos || ws.github?.repos || [];
+      const rawRepos = inst?.repos || [];
       const activeByRepoId = new Map();
       for (const w of store.list('workspaces')) {
         const m = getMasterRepo(w);
@@ -803,7 +804,7 @@ export function createLocalBackend() {
       return {
         connected: true,
         installationId,
-        accountLogin: inst?.accountLogin || userDoc.githubAccountLogin || ws.github?.account?.login || null,
+        accountLogin: inst?.accountLogin || userDoc.githubAccountLogin || null,
         manageUrl: `https://github.com/settings/installations/${installationId}`,
         repos,
       };
@@ -813,9 +814,10 @@ export function createLocalBackend() {
       const { ws } = assertMember(wsId, ['lead_dev']);
       const me = persona();
       const userDoc = store.get(`users/${me.uid}`) || {};
-      const installationId = userDoc.githubInstallationId || ws.githubInstallationId || ws.github?.installationId || null;
-      const inst = installationId ? store.get(`githubInstallations/${installationId}`) : null;
-      const pool = inst?.repos || ws.github?.repos || [];
+      const installationId = userDoc.githubInstallationId || null;
+      if (!installationId) throw new Error('Connect your GitHub account first');
+      const inst = store.get(`githubInstallations/${installationId}`);
+      const pool = inst?.repos || [];
       const repo = pool.find((r) => String(r.id) === String(repoId));
       if (!repo) throw new Error('Repository is not accessible under your GitHub installation');
       const lockDoc = store.get(`repoLocks/${repo.id}`);

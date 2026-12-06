@@ -24,9 +24,9 @@ export function MemberProfileSheet({ member, open, onClose }) {
         <div className="flex items-center gap-4">
           <Avatar name={name || 'Member'} size="lg" />
           <div className="min-w-0 flex-1">
-            <h3 className="truncate text-lg font-bold text-ink-900">
+            <h3 className="truncate text-lg font-bold text-ink-900 dark:text-slate-100">
               {name || 'Member'}{' '}
-              {isSelf && <span className="text-sm font-normal text-ink-400">{t('settings.you')}</span>}
+              {isSelf && <span className="text-sm font-normal text-ink-400 dark:text-slate-400">{t('settings.you')}</span>}
             </h3>
             <div className="mt-1 flex flex-wrap items-center gap-2">
               <Badge tone={meta.tone}>{t(`role.${role}`)}</Badge>
@@ -36,16 +36,16 @@ export function MemberProfileSheet({ member, open, onClose }) {
         </div>
 
         {(title || presence?.joinedAt) && (
-          <div className="space-y-2 rounded-2xl bg-ink-50 p-3.5 ring-1 ring-inset ring-ink-100">
+          <div className="space-y-2 rounded-2xl bg-ink-50 p-3.5 ring-1 ring-inset ring-ink-100 dark:bg-slate-800/70 dark:ring-slate-800">
             {title && (
-              <p className="flex items-center gap-2 text-sm text-ink-700">
-                <Briefcase className="h-4 w-4 shrink-0 text-ink-400" />
+              <p className="flex items-center gap-2 text-sm text-ink-700 dark:text-slate-300">
+                <Briefcase className="h-4 w-4 shrink-0 text-ink-400 dark:text-slate-400" />
                 <span>{title}</span>
               </p>
             )}
             {presence?.joinedAt && (
-              <p className="flex items-center gap-2 text-xs text-ink-500">
-                <Calendar className="h-4 w-4 shrink-0 text-ink-400" />
+              <p className="flex items-center gap-2 text-xs text-ink-500 dark:text-slate-400">
+                <Calendar className="h-4 w-4 shrink-0 text-ink-400 dark:text-slate-400" />
                 <span>{t('member.joined', { date: formatDateTime(presence.joinedAt, lang) })}</span>
               </p>
             )}
@@ -53,7 +53,7 @@ export function MemberProfileSheet({ member, open, onClose }) {
         )}
 
         <section className="space-y-2.5">
-          <h4 className="text-xs font-semibold uppercase tracking-wide text-ink-400">{t('member.contactInfo')}</h4>
+          <h4 className="text-xs font-semibold uppercase tracking-wide text-ink-400 dark:text-slate-400">{t('member.contactInfo')}</h4>
           {cleanPhone || cleanMail ? (
             <div className="space-y-2">
               {cleanPhone && (
@@ -73,18 +73,18 @@ export function MemberProfileSheet({ member, open, onClose }) {
               {cleanMail && (
                 <a
                   href={mailtoLink(cleanMail)}
-                  className="flex items-center justify-between gap-3 rounded-2xl bg-ink-50 p-3.5 text-ink-800 ring-1 ring-inset ring-ink-200 transition hover:bg-ink-100"
+                  className="flex items-center justify-between gap-3 rounded-2xl bg-ink-50 p-3.5 text-ink-800 ring-1 ring-inset ring-ink-200 transition hover:bg-ink-100 dark:bg-slate-800/70 dark:text-slate-100 dark:ring-slate-800 dark:hover:bg-slate-800"
                 >
                   <span className="flex items-center gap-2.5 text-sm font-semibold">
-                    <Mail className="h-4 w-4 shrink-0 text-ink-500" />
+                    <Mail className="h-4 w-4 shrink-0 text-ink-500 dark:text-slate-400" />
                     {t('member.sendEmail')}
                   </span>
-                  <span className="truncate font-mono text-xs text-ink-600">{cleanMail}</span>
+                  <span className="truncate font-mono text-xs text-ink-600 dark:text-slate-300">{cleanMail}</span>
                 </a>
               )}
             </div>
           ) : (
-            <p className="rounded-2xl bg-ink-50 p-3.5 text-sm text-ink-500 ring-1 ring-inset ring-ink-100">
+            <p className="rounded-2xl bg-ink-50 p-3.5 text-sm text-ink-500 ring-1 ring-inset ring-ink-100 dark:bg-slate-800/70 dark:text-slate-400 dark:ring-slate-800">
               {t('member.noContactYet')}
             </p>
           )}

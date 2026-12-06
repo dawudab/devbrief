@@ -9,10 +9,10 @@ export function AISummary({ summary, update = null, compact = false }) {
   if (!display) return null;
   return (
     <div>
-      <h3 className={cn('font-semibold leading-snug text-ink-900', compact ? 'text-[15px]' : 'text-[17px]')}>{display.headline}</h3>
+      <h3 className={cn('font-semibold leading-snug text-ink-900 dark:text-slate-100', compact ? 'text-[15px]' : 'text-[17px]')}>{display.headline}</h3>
       <ul className="mt-3 space-y-2">
         {(display.bullets || []).map((b, i) => (
-          <li key={i} className="flex gap-2.5 text-sm leading-relaxed text-ink-600">
+          <li key={i} className="flex gap-2.5 text-sm leading-relaxed text-ink-600 dark:text-slate-300">
             <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-emerald-50 text-emerald-600">
               <Check className="h-3 w-3" strokeWidth={3} />
             </span>
@@ -33,7 +33,7 @@ export function AISummary({ summary, update = null, compact = false }) {
 export function AISourceTag({ source }) {
   const { t } = useLanguage();
   return (
-    <span className="inline-flex items-center gap-1 text-[11px] font-medium text-ink-400">
+    <span className="inline-flex items-center gap-1 text-[11px] font-medium text-ink-400 dark:text-slate-400">
       <Sparkles className="h-3 w-3" />
       {source === 'gemini' ? t('feed.explainedGemini') : t('feed.autoExplained')}
     </span>
