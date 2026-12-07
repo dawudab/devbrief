@@ -38,4 +38,20 @@ export const GITHUB_CLIENT_SECRET = defineSecret('GITHUB_CLIENT_SECRET');
 export const GITHUB_WEBHOOK_SECRET = defineSecret('GITHUB_WEBHOOK_SECRET');
 export const STATE_SECRET = defineSecret('STATE_SECRET');
 export const GEMINI_API_KEY = defineSecret('GEMINI_API_KEY');
+export const OPENROUTER_API_KEY = defineSecret('OPENROUTER_API_KEY');
+export const OPENCODE_API_KEY = defineSecret('OPENCODE_API_KEY');
+export const DEEPSEEK_API_KEY = defineSecret('DEEPSEEK_API_KEY');
+export const OPENAI_API_KEY = defineSecret('OPENAI_API_KEY');
+export const ANTHROPIC_API_KEY = defineSecret('ANTHROPIC_API_KEY');
+export const BYOK_ENCRYPTION_KEY = defineSecret('BYOK_ENCRYPTION_KEY');
 export const ADMIN_PASSWORD = defineSecret('ADMIN_PASSWORD');
+
+export const AI_SECRETS = [
+  GEMINI_API_KEY,
+  OPENROUTER_API_KEY,
+  OPENCODE_API_KEY,
+  DEEPSEEK_API_KEY,
+  OPENAI_API_KEY,
+  ANTHROPIC_API_KEY,
+  BYOK_ENCRYPTION_KEY,
+];

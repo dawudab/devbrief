@@ -233,6 +233,8 @@ function buildDemoCouncilReview(change, isPublished, atMs, i) {
     confidence: isClean ? (tier === 'complex' ? 97 : 95) : 68,
     revisionLoops: !isClean ? 1 : i % 5 === 0 ? 1 : 0,
     factCheckerFlags: isClean ? 0 : 1,
+    billingSource: i % 4 === 0 ? 'free_fallback' : 'managed_pool',
+    providerUsed: i % 4 === 0 ? 'openrouter' : 'gemini',
     agents: baseAgents,
     totalDurationMs: tier === 'simple' ? 420 : tier === 'standard' ? 980 : 1640,
     generatedAt: atMs + 2000,

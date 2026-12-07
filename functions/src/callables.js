@@ -12,7 +12,16 @@ import {
   translate,
 } from './pipeline.js';
 import { VALID_PRESETS, restyleWithPreset } from './ai/council.js';
-import { COUNCIL_ROLES } from './ai/modelRouter.js';
+import { VALID_WEBHOOK_KEY_MODES, resolveManualKeyContext } from './ai/keyResolver.js';
+import {
+  VAULT_PROVIDERS,
+  deleteMemberApiKey,
+  getMemberAiPrefs,
+  saveMemberAiPrefs,
+  saveMemberApiKey,
+} from './ai/keyVault.js';
+import { COUNCIL_ROLES, isAuthError, isQuotaOrBillingError } from './ai/modelRouter.js';
+import { getWorkspaceAiQuotaStatus, recordAiUsage, resolveWorkspacePlan } from './ai/quotas.js';
 import { annotateReposWithLocks, lockRepoInTx, releaseRepoLock, wipeWorkspaceFeed } from './repoLock.js';
 import { normalizeGithubEvent } from './shared/github-events.js';
 import { getMasterRepo, masterRepoFields } from './shared/master-repo.js';
@@ -20,8 +29,9 @@ import { ADMIN_ROLES, ALL_ROLES, MAX_LEAD_DEVS, TECH_ROLES, countLeadDevs, valid
 import { canAddWorkspaceMember, normalizeAccountStatus, resolveEffectivePlan } from './shared/plans.js';
 import { createSampleEvent } from './shared/sample-events.js';
 import {
+  AI_SECRETS,
   assertSimulationAllowed,
-  GEMINI_API_KEY,
+  BYOK_ENCRYPTION_KEY,
   GITHUB_APP_ID,
   GITHUB_APP_SLUG,
   GITHUB_CLIENT_ID,
@@ -465,7 +475,7 @@ export const removeMember = onCall(opts, async (request) => {
   return { ok: true };
 });
 
-export const retranslateUpdate = onCall({ ...opts, secrets: [GEMINI_API_KEY], timeoutSeconds: 60 }, async (request) => {
+export const retranslateUpdate = onCall({ ...opts, secrets: AI_SECRETS, timeoutSeconds: 180 }, async (request) => {
   const { workspaceId, updateId } = request.data || {};
   const { ws, role, userData } = await requireMember(request, workspaceId, TECH_ROLES);
   if (typeof updateId !== 'string' || !ID.test(updateId)) throw new HttpsError('invalid-argument', 'Invalid update');
@@ -498,7 +508,7 @@ export const retranslateUpdate = onCall({ ...opts, secrets: [GEMINI_API_KEY], ti
 });
 
 /** Lead Dev only: re-generates AI drafts for unpublished updates only (never overwrites published client updates). */
-export const retranslateAllUpdates = onCall({ ...opts, secrets: [GEMINI_API_KEY], timeoutSeconds: 300 }, async (request) => {
+export const retranslateAllUpdates = onCall({ ...opts, secrets: AI_SECRETS, timeoutSeconds: 300 }, async (request) => {
   const { workspaceId } = request.data || {};
   const { ws, role, userData } = await requireMember(request, workspaceId, ['lead_dev']);
   const customAi = await getCustomAiConfig(workspaceId);
@@ -555,7 +565,7 @@ function sanitizePreview(change) {
   };
 }
 
-export const translatePreview = onCall({ ...opts, secrets: [GEMINI_API_KEY], timeoutSeconds: 60 }, async (request) => {
+export const translatePreview = onCall({ ...opts, secrets: AI_SECRETS, timeoutSeconds: 60 }, async (request) => {
   const { workspaceId, change } = request.data || {};
   await requireMember(request, workspaceId, TECH_ROLES);
   const clean = sanitizePreview(change);
@@ -594,8 +604,30 @@ export const simulateEvent = onCall(opts, async (request) => {
   return { deliveryId };
 });
 
+function mapAiCallableError(err) {
+  if (err?.isByokError && isAuthError(err)) {
+    return new HttpsError(
+      'failed-precondition',
+      'Your BYOK API key was rejected by the provider (401/403). Please verify or update your key in AI Settings.',
+    );
+  }
+  if (err?.isByokError && isQuotaOrBillingError(err)) {
+    return new HttpsError(
+      'resource-exhausted',
+      'Your BYOK provider credits are depleted or rate-limited (402/429). Top up your provider account or remove the key to use DevBrief managed/free fallback.',
+    );
+  }
+  if (isQuotaOrBillingError(err)) {
+    return new HttpsError(
+      'resource-exhausted',
+      'AI provider credits are depleted or rate-limited. Top up billing or configure a fallback provider.',
+    );
+  }
+  return err;
+}
+
 /** Rewrites an update in a chosen style preset across en/fr/ar with Fact-Checker verification. */
-export const restyleUpdateWithPreset = onCall({ ...opts, secrets: [GEMINI_API_KEY], timeoutSeconds: 120 }, async (request) => {
+export const restyleUpdateWithPreset = onCall({ ...opts, secrets: AI_SECRETS, timeoutSeconds: 180 }, async (request) => {
   const { workspaceId, updateId, preset } = request.data || {};
   const { ws, role, userData } = await requireMember(request, workspaceId, TECH_ROLES);
   if (typeof updateId !== 'string' || !ID.test(updateId)) {
@@ -610,14 +642,31 @@ export const restyleUpdateWithPreset = onCall({ ...opts, secrets: [GEMINI_API_KE
   if (!snap.exists) throw new HttpsError('not-found', 'Update not found');
   const existing = snap.data();
 
-  const aiConfig = await getMergedAiConfig(workspaceId, ws);
-  const { summary, translations, factCheck, passedVerification } = await restyleWithPreset({
-    change: existing,
-    currentSummary: existing.draftSummary || existing.summary,
-    preset,
-    aiConfig,
-    defaults: getCouncilDefaults(),
-  });
+  const defaults = getCouncilDefaults();
+  const [aiConfig, keyContext] = await Promise.all([
+    getMergedAiConfig(workspaceId, ws),
+    resolveManualKeyContext({
+      workspaceId,
+      actorUid: request.auth.uid,
+      ws,
+      encryptionKey: defaults.byokEncryptionKey,
+    }),
+  ]);
+  let restyleResult;
+  try {
+    restyleResult = await restyleWithPreset({
+      change: existing,
+      currentSummary: existing.draftSummary || existing.summary,
+      preset,
+      aiConfig,
+      defaults,
+      keyContext,
+    });
+  } catch (err) {
+    throw mapAiCallableError(err);
+  }
+  const { summary, translations, factCheck, passedVerification, billingSource } = restyleResult;
+  await recordAiUsage({ workspaceId, billingSource }).catch(() => {});
 
   const patch = {
     summary,
@@ -648,7 +697,7 @@ export const restyleUpdateWithPreset = onCall({ ...opts, secrets: [GEMINI_API_KE
 });
 
 /** Runs the Full 6-Agent Council on demand for any existing update. */
-export const runCouncilOnUpdate = onCall({ ...opts, secrets: [GEMINI_API_KEY], timeoutSeconds: 180 }, async (request) => {
+export const runCouncilOnUpdate = onCall({ ...opts, secrets: AI_SECRETS, timeoutSeconds: 180 }, async (request) => {
   const { workspaceId, updateId, preset = null } = request.data || {};
   const { ws, role, userData } = await requireMember(request, workspaceId, TECH_ROLES);
   if (typeof updateId !== 'string' || !ID.test(updateId)) {
@@ -663,11 +712,18 @@ export const runCouncilOnUpdate = onCall({ ...opts, secrets: [GEMINI_API_KEY], t
   if (!snap.exists) throw new HttpsError('not-found', 'Update not found');
   const existing = snap.data();
 
-  const { summary, translations, councilReview } = await runCouncilForWorkspace(workspaceId, existing, {
-    ws,
-    preset,
-    forceFullCouncil: true,
-  });
+  let councilResult;
+  try {
+    councilResult = await runCouncilForWorkspace(workspaceId, existing, {
+      ws,
+      preset,
+      forceFullCouncil: true,
+      actorUid: request.auth.uid,
+    });
+  } catch (err) {
+    throw mapAiCallableError(err);
+  }
+  const { summary, translations, councilReview } = councilResult;
 
   await ref.update({
     summary,
@@ -696,12 +752,33 @@ export const runCouncilOnUpdate = onCall({ ...opts, secrets: [GEMINI_API_KEY], t
   return { ok: true, summary, translations, councilReview };
 });
 
-/** Lead Dev only: configures workspace defaultPreset, autoPublishCleanUpdates, and optional roleModels. */
+/** Configures workspace defaultPreset, autoPublishCleanUpdates, webhookKeyMode, and optional roleModels. */
 export const updateWorkspaceAiConfig = onCall(opts, async (request) => {
-  const { workspaceId, aiConfig } = request.data || {};
-  const { ref, ws, role, userData } = await requireMember(request, workspaceId, ['lead_dev']);
+  const data = request.data || {};
+  const { workspaceId } = data;
+  const aiConfig =
+    data.aiConfig && typeof data.aiConfig === 'object'
+      ? data.aiConfig
+      : {
+          defaultPreset: data.defaultPreset,
+          autoPublishCleanUpdates: data.autoPublishCleanUpdates,
+          roleModels: data.roleModels,
+          webhookKeyMode: data.webhookKeyMode,
+        };
+  const { ref, ws, role, userData } = await requireMember(request, workspaceId, TECH_ROLES);
   if (!aiConfig || typeof aiConfig !== 'object') {
     throw new HttpsError('invalid-argument', 'Provide an aiConfig object');
+  }
+
+  // Developers (non-lead_dev) may update webhookKeyMode; lead_dev controls full workspace config
+  const onlyWebhookMode =
+    role !== 'lead_dev' &&
+    aiConfig.defaultPreset === undefined &&
+    aiConfig.autoPublishCleanUpdates === undefined &&
+    aiConfig.roleModels === undefined &&
+    aiConfig.webhookKeyMode !== undefined;
+  if (role !== 'lead_dev' && !onlyWebhookMode) {
+    throw new HttpsError('permission-denied', 'Only Lead Developers can modify workspace-wide AI council settings');
   }
 
   const defaultPreset = VALID_PRESETS.includes(aiConfig.defaultPreset)
@@ -713,9 +790,14 @@ export const updateWorkspaceAiConfig = onCall(opts, async (request) => {
     typeof aiConfig.autoPublishCleanUpdates === 'boolean'
       ? aiConfig.autoPublishCleanUpdates
       : ws?.aiConfig?.autoPublishCleanUpdates !== false;
+  const webhookKeyMode = VALID_WEBHOOK_KEY_MODES.includes(aiConfig.webhookKeyMode)
+    ? aiConfig.webhookKeyMode
+    : VALID_WEBHOOK_KEY_MODES.includes(ws?.aiConfig?.webhookKeyMode)
+      ? ws.aiConfig.webhookKeyMode
+      : 'managed_pool';
 
-  const cleanRoleModels = {};
-  if (aiConfig.roleModels && typeof aiConfig.roleModels === 'object') {
+  const cleanRoleModels = role === 'lead_dev' ? {} : (ws?.aiConfig?.roleModels || {});
+  if (role === 'lead_dev' && aiConfig.roleModels && typeof aiConfig.roleModels === 'object') {
     for (const r of COUNCIL_ROLES) {
       const entry = aiConfig.roleModels[r];
       if (!entry) continue;
@@ -733,6 +815,7 @@ export const updateWorkspaceAiConfig = onCall(opts, async (request) => {
   const nextAiConfig = {
     defaultPreset,
     autoPublishCleanUpdates,
+    webhookKeyMode,
     roleModels: cleanRoleModels,
     updatedAt: FieldValue.serverTimestamp(),
   };
@@ -746,8 +829,81 @@ export const updateWorkspaceAiConfig = onCall(opts, async (request) => {
     actorRole: role,
     targetType: 'workspace',
     targetId: workspaceId,
-    summary: `Updated AI council config (preset=${defaultPreset}, autoPublish=${autoPublishCleanUpdates})`,
+    summary: `Updated AI council config (preset=${defaultPreset}, autoPublish=${autoPublishCleanUpdates}, webhookKeyMode=${webhookKeyMode})`,
   });
 
-  return { ok: true, aiConfig: { defaultPreset, autoPublishCleanUpdates, roleModels: cleanRoleModels } };
+  return {
+    ok: true,
+    aiConfig: { defaultPreset, autoPublishCleanUpdates, webhookKeyMode, roleModels: cleanRoleModels },
+  };
+});
+
+/** Any dev (lead_dev or developer): fetches their workspace-scoped non-sensitive AI prefs & masked key list. */
+export const getMyWorkspaceAiPrefs = onCall(opts, async (request) => {
+  const { workspaceId } = request.data || {};
+  await requireMember(request, workspaceId, TECH_ROLES);
+  return getMemberAiPrefs({ workspaceId, uid: request.auth.uid });
+});
+
+/** Any dev (lead_dev or developer): saves workspace-scoped roleModels and shareWithWorkspace flag. */
+export const saveMyWorkspaceAiPrefs = onCall(opts, async (request) => {
+  const { workspaceId, roleModels, shareWithWorkspace } = request.data || {};
+  await requireMember(request, workspaceId, TECH_ROLES);
+  const prefs = await saveMemberAiPrefs({
+    workspaceId,
+    uid: request.auth.uid,
+    roleModels,
+    shareWithWorkspace,
+  });
+  return { ok: true, prefs };
+});
+
+/** Any dev (lead_dev or developer): encrypts (AES-256-GCM) and stores a workspace-scoped BYOK API key in server-only aiKeyVault. */
+export const saveMyWorkspaceApiKey = onCall({ ...opts, secrets: [BYOK_ENCRYPTION_KEY] }, async (request) => {
+  const { workspaceId, provider, apiKey } = request.data || {};
+  await requireMember(request, workspaceId, TECH_ROLES);
+  const cleanProvider = String(provider || '').toLowerCase().trim();
+  if (!VAULT_PROVIDERS.includes(cleanProvider)) {
+    throw new HttpsError('invalid-argument', `Unsupported provider "${provider}"`);
+  }
+  const cleanKey = String(apiKey || '').trim();
+  if (cleanKey.length < 8 || cleanKey.length > 512) {
+    throw new HttpsError('invalid-argument', 'API key length must be between 8 and 512 characters');
+  }
+  const encryptionKey = BYOK_ENCRYPTION_KEY.value();
+  if (!encryptionKey || encryptionKey === 'unset' || encryptionKey === 'disabled') {
+    throw new HttpsError('failed-precondition', 'Server BYOK encryption key is not configured');
+  }
+  const result = await saveMemberApiKey({
+    workspaceId,
+    uid: request.auth.uid,
+    provider: cleanProvider,
+    apiKey: cleanKey,
+    encryptionKey,
+  });
+  return { ok: true, ...result };
+});
+
+/** Any dev (lead_dev or developer): deletes a workspace-scoped BYOK API key from aiKeyVault and memberAiPrefs. */
+export const deleteMyWorkspaceApiKey = onCall(opts, async (request) => {
+  const { workspaceId, provider } = request.data || {};
+  await requireMember(request, workspaceId, TECH_ROLES);
+  const cleanProvider = String(provider || '').toLowerCase().trim();
+  if (!VAULT_PROVIDERS.includes(cleanProvider)) {
+    throw new HttpsError('invalid-argument', `Unsupported provider "${provider}"`);
+  }
+  const result = await deleteMemberApiKey({
+    workspaceId,
+    uid: request.auth.uid,
+    provider: cleanProvider,
+  });
+  return { ok: true, ...result };
+});
+
+/** Any dev (lead_dev or developer): returns monthly managed AI quota usage and reset timestamp for the workspace. */
+export const getWorkspaceAiQuota = onCall(opts, async (request) => {
+  const { workspaceId } = request.data || {};
+  const { ws } = await requireMember(request, workspaceId, TECH_ROLES);
+  const plan = await resolveWorkspacePlan({ workspaceId, ws });
+  return getWorkspaceAiQuotaStatus({ workspaceId, plan });
 });

@@ -12,6 +12,12 @@ const PLAN_RANK = {
   agency: 2,
 };
 
+export const MONTHLY_MANAGED_AI_QUOTAS = {
+  free: 15,
+  pro: 150,
+  agency: 600,
+};
+
 export const PLANS = {
   free: {
     id: 'free',
@@ -22,6 +28,7 @@ export const PLANS = {
     maxMembersPerWorkspace: 3,
     maxLeadDevsPerWorkspace: 1,
     feedHistoryLimit: 15,
+    monthlyManagedAiRuns: MONTHLY_MANAGED_AI_QUOTAS.free,
     unlimitedHistory: false,
     roadmapUnlocked: false,
     executiveDigestUnlocked: false,
@@ -38,6 +45,7 @@ export const PLANS = {
     maxMembersPerWorkspace: Infinity,
     maxLeadDevsPerWorkspace: 1,
     feedHistoryLimit: null,
+    monthlyManagedAiRuns: MONTHLY_MANAGED_AI_QUOTAS.pro,
     unlimitedHistory: true,
     roadmapUnlocked: true,
     executiveDigestUnlocked: true,
@@ -54,6 +62,7 @@ export const PLANS = {
     maxMembersPerWorkspace: Infinity,
     maxLeadDevsPerWorkspace: 3,
     feedHistoryLimit: null,
+    monthlyManagedAiRuns: MONTHLY_MANAGED_AI_QUOTAS.agency,
     unlimitedHistory: true,
     roadmapUnlocked: true,
     executiveDigestUnlocked: true,
@@ -73,6 +82,10 @@ export function normalizeAccountStatus(status) {
 
 export function getPlanEntitlements(plan) {
   return PLANS[normalizePlan(plan)];
+}
+
+export function getMonthlyAiQuota(plan) {
+  return MONTHLY_MANAGED_AI_QUOTAS[normalizePlan(plan)];
 }
 
 /**

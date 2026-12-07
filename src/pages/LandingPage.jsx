@@ -564,6 +564,13 @@ export function LandingPage() {
               </div>
             ))}
           </div>
+
+          <div className="mx-auto mt-8 max-w-3xl rounded-2xl bg-ink-50/80 px-5 py-3.5 text-center ring-1 ring-inset ring-ink-200/80 dark:bg-slate-900 dark:ring-slate-800">
+            <p className="flex flex-wrap items-center justify-center gap-2 text-xs font-medium text-ink-700 sm:text-sm dark:text-slate-300">
+              <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+              <span>{t('landing.pricing.byokCallout')}</span>
+            </p>
+          </div>
         </div>
       </section>
 

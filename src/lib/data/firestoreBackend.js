@@ -591,6 +591,14 @@ export function createFirestoreBackend() {
       call('runCouncilOnUpdate', { workspaceId: wsId, updateId, ...opts }),
     updateWorkspaceAiConfig: (wsId, patch) =>
       call('updateWorkspaceAiConfig', { workspaceId: wsId, ...patch }),
+    getMyWorkspaceAiPrefs: (wsId) => call('getMyWorkspaceAiPrefs', { workspaceId: wsId }),
+    saveMyWorkspaceAiPrefs: (wsId, patch) =>
+      call('saveMyWorkspaceAiPrefs', { workspaceId: wsId, ...patch }),
+    saveMyWorkspaceApiKey: (wsId, provider, apiKey) =>
+      call('saveMyWorkspaceApiKey', { workspaceId: wsId, provider, apiKey }),
+    deleteMyWorkspaceApiKey: (wsId, provider) =>
+      call('deleteMyWorkspaceApiKey', { workspaceId: wsId, provider }),
+    getWorkspaceAiQuota: (wsId) => call('getWorkspaceAiQuota', { workspaceId: wsId }),
 
     async getCustomAiConfig(wsId) {
       const snap = await getDoc(doc(ws(wsId), 'private', 'aiConfig'));

@@ -4,6 +4,7 @@ import {
   Bot,
   CheckCircle2,
   ChevronDown,
+  Cpu,
   RefreshCw,
   ShieldCheck,
   Sparkles,
@@ -44,6 +45,25 @@ const AGENT_STATUS_STYLES = {
   flag: {
     pill: 'bg-amber-50 text-amber-800 ring-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:ring-amber-500/30',
     labelKey: 'council.statusFlagged',
+  },
+};
+
+const BILLING_SOURCE_META = {
+  managed_pool: {
+    labelKey: 'council.billingManaged',
+    cls: 'bg-brand-50 text-brand-700 ring-brand-200 dark:bg-brand-500/15 dark:text-brand-300 dark:ring-brand-500/30',
+  },
+  free_fallback: {
+    labelKey: 'council.billingFreeFallback',
+    cls: 'bg-emerald-50 text-emerald-700 ring-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:ring-emerald-500/30',
+  },
+  byok_personal: {
+    labelKey: 'council.billingPersonalByok',
+    cls: 'bg-violet-50 text-violet-700 ring-violet-200 dark:bg-violet-500/15 dark:text-violet-300 dark:ring-violet-500/30',
+  },
+  byok_workspace: {
+    labelKey: 'council.billingWorkspaceByok',
+    cls: 'bg-sky-50 text-sky-700 ring-sky-200 dark:bg-sky-500/15 dark:text-sky-300 dark:ring-sky-500/30',
   },
 };
 
@@ -213,9 +233,27 @@ export function CouncilReviewCard({ update }) {
           )}
 
           <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-            <span className="text-[11px] text-ink-400 dark:text-slate-400">
-              {t('council.devOnlyHint')}
-            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              {review?.billingSource && (
+                <span
+                  className={cn(
+                    'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ring-inset',
+                    (BILLING_SOURCE_META[review.billingSource] || BILLING_SOURCE_META.managed_pool).cls,
+                  )}
+                >
+                  <Cpu className="h-3 w-3 shrink-0" aria-hidden="true" />
+                  <span>
+                    {t((BILLING_SOURCE_META[review.billingSource] || BILLING_SOURCE_META.managed_pool).labelKey)}
+                  </span>
+                  {review.providerUsed && (
+                    <span className="opacity-75">· {review.providerUsed}</span>
+                  )}
+                </span>
+              )}
+              <span className="text-[11px] text-ink-400 dark:text-slate-400">
+                {t('council.devOnlyHint')}
+              </span>
+            </div>
             <Button
               size="sm"
               variant="secondary"

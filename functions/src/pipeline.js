@@ -5,6 +5,8 @@ import { db } from './admin.js';
 import { writeAuditLog } from './audit.js';
 import { compileMultiCommitChange } from './ai/complexity.js';
 import { runAdaptiveCouncil } from './ai/council.js';
+import { resolveManualKeyContext, resolveWebhookKeyContext } from './ai/keyResolver.js';
+import { recordAiUsage } from './ai/quotas.js';
 import { buildUpdateDoc } from './shared/github-events.js';
 import { matchesMasterRepo } from './shared/master-repo.js';
 import { heuristicTranslate } from './shared/translator-core.js';
@@ -12,12 +14,19 @@ import { createGitHubApp } from './github.js';
 import { translateChange } from './translator.js';
 import {
   AI_INCLUDE_DIFFS,
+  AI_SECRETS,
+  ANTHROPIC_API_KEY,
+  BYOK_ENCRYPTION_KEY,
+  DEEPSEEK_API_KEY,
   GEMINI_API_KEY,
   GEMINI_FAST_MODEL,
   GEMINI_MODEL,
   GEMINI_STRONG_MODEL,
   GITHUB_APP_ID,
   GITHUB_PRIVATE_KEY,
+  OPENAI_API_KEY,
+  OPENCODE_API_KEY,
+  OPENROUTER_API_KEY,
 } from './config.js';
 
 const SKIP_DIFF = /(^|\/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|.*\.min\.(js|css)|.*\.(png|jpe?g|gif|svg|ico|woff2?|pdf))$/i;
@@ -64,9 +73,23 @@ export function translate(change, customAi = null) {
   return translateChange(change, { apiKey: GEMINI_API_KEY.value(), model: GEMINI_MODEL.value(), customAi });
 }
 
+function safeSecret(secretParam) {
+  try {
+    return secretParam.value() || '';
+  } catch {
+    return '';
+  }
+}
+
 export function getCouncilDefaults() {
   return {
-    geminiApiKey: GEMINI_API_KEY.value(),
+    geminiApiKey: safeSecret(GEMINI_API_KEY),
+    openrouterApiKey: safeSecret(OPENROUTER_API_KEY),
+    opencodeApiKey: safeSecret(OPENCODE_API_KEY),
+    deepseekApiKey: safeSecret(DEEPSEEK_API_KEY),
+    openaiApiKey: safeSecret(OPENAI_API_KEY),
+    anthropicApiKey: safeSecret(ANTHROPIC_API_KEY),
+    byokEncryptionKey: safeSecret(BYOK_ENCRYPTION_KEY),
     fastModel: GEMINI_FAST_MODEL.value() || GEMINI_MODEL.value() || 'gemini-2.5-flash',
     strongModel: GEMINI_STRONG_MODEL.value() || GEMINI_MODEL.value() || 'gemini-2.5-pro',
   };
@@ -108,19 +131,44 @@ export async function getRecentUpdatesForCouncil(workspaceId, maxCount = 8) {
 export async function runCouncilForWorkspace(
   workspaceId,
   change,
-  { ws = null, preset = null, forceFullCouncil = false } = {},
+  { ws = null, preset = null, forceFullCouncil = false, actorUid = null } = {},
 ) {
   const [aiConfig, recentUpdates] = await Promise.all([
     getMergedAiConfig(workspaceId, ws),
     getRecentUpdatesForCouncil(workspaceId, 8),
   ]);
-  return runAdaptiveCouncil(change, {
+  const defaults = getCouncilDefaults();
+  const keyContext = actorUid
+    ? await resolveManualKeyContext({
+        workspaceId,
+        actorUid,
+        ws,
+        encryptionKey: defaults.byokEncryptionKey,
+      })
+    : await resolveWebhookKeyContext({
+        workspaceId,
+        ws,
+        aiConfig,
+        change,
+        encryptionKey: defaults.byokEncryptionKey,
+      });
+
+  const result = await runAdaptiveCouncil(change, {
     aiConfig,
     recentUpdates,
     preset,
     forceFullCouncil,
-    defaults: getCouncilDefaults(),
+    defaults,
+    keyContext,
   });
+
+  // Record atomic monthly usage (BYOK runs never count against managed quota)
+  await recordAiUsage({
+    workspaceId,
+    billingSource: result?.councilReview?.billingSource || keyContext?.billingSource || 'managed_pool',
+  }).catch((err) => logger.warn('Failed to record AI usage', { workspaceId, error: err.message }));
+
+  return result;
 }
 
 /**
@@ -220,7 +268,7 @@ export async function backfillRepositoryActivity(workspaceId, installationId, re
  * The update doc ID is the GitHub delivery ID, so retried deliveries are idempotent.
  */
 export const processWebhookLog = onDocumentCreated(
-  { document: 'workspaces/{workspaceId}/webhookLogs/{logId}', secrets: [GITHUB_PRIVATE_KEY, GEMINI_API_KEY], timeoutSeconds: 120, retry: false },
+  { document: 'workspaces/{workspaceId}/webhookLogs/{logId}', secrets: [GITHUB_PRIVATE_KEY, ...AI_SECRETS], timeoutSeconds: 180, retry: false },
   async (event) => {
     const log = event.data?.data();
     if (!log || log.status !== 'queued' || !log.change) return;

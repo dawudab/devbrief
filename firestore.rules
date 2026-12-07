@@ -153,6 +153,11 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // Encrypted workspace-scoped BYOK API key vault (`aiKeyVault/{workspaceId}_{uid}`). Strictly server-only.
+    match /aiKeyVault/{vaultId} {
+      allow read, write: if false;
+    }
+
     // Public Pilot & Waitlist leads — anyone may submit a validated request; only Super Admin can read/manage.
     match /pilotRequests/{reqId} {
       allow create: if request.resource.data.keys().hasOnly([
@@ -455,6 +460,20 @@ service cloud.firestore {
       match /private/{docId} {
         allow read, write: if isMember(wsId) && roleIn(wsId) in techRoles();
         allow delete: if isSuperAdmin();
+      }
+
+      // Per-developer non-sensitive AI preferences & masked BYOK metadata (no raw/encrypted keys).
+      match /memberAiPrefs/{uid} {
+        allow read: if isSuperAdmin() || (
+          isMember(wsId) && (request.auth.uid == uid || roleIn(wsId) == 'lead_dev')
+        );
+        allow write: if false;
+      }
+
+      // Monthly managed AI quota counters (`aiUsage/{YYYY-MM}`). Server-only writes, readable by tech roles.
+      match /aiUsage/{month} {
+        allow read: if isSuperAdmin() || (isMember(wsId) && roleIn(wsId) in techRoles());
+        allow write: if false;
       }
     }
   }

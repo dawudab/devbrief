@@ -18,6 +18,11 @@ export {
   restyleUpdateWithPreset,
   runCouncilOnUpdate,
   updateWorkspaceAiConfig,
+  getMyWorkspaceAiPrefs,
+  saveMyWorkspaceAiPrefs,
+  saveMyWorkspaceApiKey,
+  deleteMyWorkspaceApiKey,
+  getWorkspaceAiQuota,
 } from './src/callables.js';
 export { adminLogin } from './src/adminAuth.js';
 export {

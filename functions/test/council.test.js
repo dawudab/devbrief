@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { classifyUpdateComplexity, compileMultiCommitChange } from '../src/ai/complexity.js';
-import { resolveRoleModel } from '../src/ai/modelRouter.js';
+import { invokeRoleModel, isQuotaOrBillingError, resolveRoleModel } from '../src/ai/modelRouter.js';
 import {
   STYLE_PRESETS,
   restyleWithPreset,
@@ -504,4 +504,68 @@ test('runAdaptiveCouncil & restyleWithPreset: produce sanitized trilingual en/fr
   assert.equal(restyled.summary.preset, 'executive_brief');
   assert.ok(restyled.translations.fr.headline.length > 0);
   assert.ok(restyled.translations.ar.headline.length > 0);
+});
+
+// ---- 7. Automatic 402/429 Provider Failover ------------------------------------------------------
+
+test('invokeRoleModel: automatically fails over from Gemini 429/402 to OpenRouter or DeepSeek', async () => {
+  const calls = [];
+  const fakeFetch = async (url) => {
+    calls.push(url);
+    if (url.includes('generativelanguage.googleapis.com')) {
+      return {
+        ok: false,
+        status: 429,
+        text: async () => '{"error":{"status":"RESOURCE_EXHAUSTED"}}',
+      };
+    }
+    if (url.includes('openrouter.ai')) {
+      return {
+        ok: false,
+        status: 402,
+        text: async () => '{"error":"Insufficient credits"}',
+      };
+    }
+    if (url.includes('api.deepseek.com')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          choices: [{ message: { content: JSON.stringify({ ok: true, from: 'deepseek' }) } }],
+        }),
+      };
+    }
+    throw new Error(`Unexpected URL: ${url}`);
+  };
+
+  // Gemini 429 -> OpenRouter 402 -> DeepSeek 200
+  const res = await invokeRoleModel({
+    role: 'drafter',
+    complexity: 'simple',
+    systemPrompt: 'Test',
+    userPrompt: 'Hello',
+    defaults: { geminiApiKey: 'gem-test', fastModel: 'gemini-2.5-flash' },
+    env: { OPENROUTER_API_KEY: 'or-test', DEEPSEEK_API_KEY: 'ds-test' },
+    fetchImpl: fakeFetch,
+  });
+
+  assert.equal(res.provider, 'deepseek');
+  assert.equal(res.fallbackUsed, true);
+  assert.deepEqual(res.data, { ok: true, from: 'deepseek' });
+  assert.equal(calls.length, 3);
+
+  // When no fallback keys are configured, rethrows a detectable quota/billing error
+  await assert.rejects(
+    () =>
+      invokeRoleModel({
+        role: 'drafter',
+        complexity: 'simple',
+        systemPrompt: 'Test',
+        userPrompt: 'Hello',
+        defaults: { geminiApiKey: 'gem-test', fastModel: 'gemini-2.5-flash' },
+        env: {},
+        fetchImpl: fakeFetch,
+      }),
+    (err) => isQuotaOrBillingError(err) && err.status === 429,
+  );
 });

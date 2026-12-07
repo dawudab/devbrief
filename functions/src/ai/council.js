@@ -247,6 +247,7 @@ export async function runAdaptiveCouncil(
     defaults = {},
     env = process.env,
     fetchImpl = globalThis.fetch,
+    keyContext = null,
   } = {},
 ) {
   const started = Date.now();
@@ -262,14 +263,7 @@ export async function runAdaptiveCouncil(
   const complexityInfo = classifyUpdateComplexity(change);
   const tier = forceFullCouncil ? 'complex' : complexityInfo.tier;
 
-  // Offline / no-AI-key graceful fallback (never auto-publishes without council verification unless clean)
-  const hasAnyKey = Boolean(
-    defaults?.mockInvoke ||
-      (defaults?.geminiApiKey && defaults.geminiApiKey !== 'disabled') ||
-      (aiConfig?.apiKey && aiConfig.apiKey.trim()) ||
-      aiConfig?.roleModels,
-  );
-  if (!hasAnyKey) {
+  const buildDeterministicFallbackResult = (reason = 'offline_fallback') => {
     const enBlock = sanitizeLangBlock(fallback, fallback);
     const arBlock = sanitizeLangBlock(fallback.ar, fallback.ar);
     const translations = { en: enBlock, fr: enBlock, ar: arBlock };
@@ -288,10 +282,13 @@ export async function runAdaptiveCouncil(
     const councilReview = {
       tier,
       preset: activePreset,
-      overallVerdict: summary.hasSemanticWarning ? 'needs_review' : 'needs_review',
+      overallVerdict: 'needs_review',
       confidence: 60,
       revisionLoops: 0,
       factCheckerFlags: 0,
+      billingSource: 'free_fallback',
+      providerUsed: 'deterministic_fallback',
+      fallbackReason: reason,
       agents: [],
       totalDurationMs: Date.now() - started,
       generatedAt: Date.now(),
@@ -304,14 +301,50 @@ export async function runAdaptiveCouncil(
       councilReview,
       autoPublish: false,
     };
+  };
+
+  // Offline / no-AI-key graceful fallback (never auto-publishes without council verification)
+  const hasKeyVal = (v) => Boolean(v && String(v).trim() && v !== 'disabled' && v !== 'unset');
+  const hasAnyKey = Boolean(
+    defaults?.mockInvoke ||
+      hasKeyVal(defaults?.geminiApiKey) ||
+      hasKeyVal(defaults?.openrouterApiKey) ||
+      hasKeyVal(defaults?.opencodeApiKey) ||
+      hasKeyVal(defaults?.deepseekApiKey) ||
+      hasKeyVal(defaults?.openaiApiKey) ||
+      hasKeyVal(defaults?.anthropicApiKey) ||
+      hasKeyVal(env?.GEMINI_API_KEY) ||
+      hasKeyVal(env?.OPENROUTER_API_KEY) ||
+      hasKeyVal(env?.OPENCODE_API_KEY) ||
+      hasKeyVal(aiConfig?.apiKey) ||
+      aiConfig?.roleModels ||
+      (keyContext?.byokKeys && Object.values(keyContext.byokKeys).some(hasKeyVal)),
+  );
+  if (!hasAnyKey) {
+    return buildDeterministicFallbackResult('no_api_keys');
   }
 
   const sourceText = formatSourceContext(change);
   const recentText = formatRecentUpdates(recentUpdates);
   const agentLogs = [];
+  let effectiveBillingSource = keyContext?.billingSource || 'managed_pool';
+  let primaryProviderUsed = null;
 
-  // ---- Step 1: Initial Drafter -----------------------------------------------------------------
-  const drafterSystem = `You are the Initial Drafter for DevBrief. Write a clear, specific, plain-language update strictly grounded in the SOURCE.
+  const trackCallMeta = (res) => {
+    if (!res) return;
+    if (res.provider) primaryProviderUsed = res.provider;
+    if (res.billingSource === 'free_fallback') {
+      effectiveBillingSource = 'free_fallback';
+    } else if (res.billingSource && !primaryProviderUsed) {
+      effectiveBillingSource = res.billingSource;
+    } else if (res.billingSource && effectiveBillingSource !== 'free_fallback') {
+      effectiveBillingSource = res.billingSource;
+    }
+  };
+
+  try {
+    // ---- Step 1: Initial Drafter -----------------------------------------------------------------
+    const drafterSystem = `You are the Initial Drafter for DevBrief. Write a clear, specific, plain-language update strictly grounded in the SOURCE.
 Style preset (${presetInfo.id}): ${presetInfo.instruction}
 Rules:
 - Never use raw Markdown formatting (no **, ##, backticks, or HTML).
@@ -319,251 +352,275 @@ Rules:
 - If the change is a small UI/CSS/copy tweak, explain the exact tweak clearly—never write generic filler.
 - Return JSON matching { headline, bullets[3], detailedBreakdown[], impact, area, risk }.`;
 
-  const draftRes = await invokeRoleModel({
-    role: 'drafter',
-    complexity: tier,
-    aiConfig,
-    systemPrompt: drafterSystem,
-    userPrompt: `SOURCE:\n${sourceText}`,
-    temperature: 0.15,
-    jsonSchema: DRAFT_SCHEMA,
-    defaults,
-    env,
-    fetchImpl,
-  });
-  let currentDraft = coerceEnglishDraft(draftRes.data, fallback);
-  agentLogs.push({
-    role: 'drafter',
-    status: 'pass',
-    confidence: 90,
-    issues: [],
-    suggestions: [],
-    provider: draftRes.provider,
-    model: draftRes.model,
-    durationMs: draftRes.durationMs,
-  });
-
-  // ---- Step 2: Adaptive Parallel Critic Council ------------------------------------------------
-  let criticRoles;
-  if (tier === 'simple') {
-    criticRoles = ['factChecker'];
-  } else if (tier === 'standard') {
-    criticRoles = ['factChecker', 'clarity', 'antiMonotony'];
-  } else {
-    criticRoles = ['factChecker', 'clarity', 'antiMonotony', 'businessImpact', 'redactor'];
-  }
-
-  const draftJson = JSON.stringify(currentDraft);
-  const criticResults = await Promise.all(
-    criticRoles.map(async (role) => {
-      const prompt =
-        tier === 'simple' && role === 'factChecker'
-          ? {
-              system:
-                'You are the Fast-Pass Fact-Checker & Anti-Monotony Critic. Verify every claim matches SOURCE (zero fabricated features/domains) and ensure the wording is specific and not recycled from recent updates. Return JSON { role: "factChecker", status: "pass"|"revise"|"flag", confidence: 0-100, issues: [], suggestions: [] }.',
-              user: `SOURCE:\n${sourceText}\n\nRECENT UPDATES:\n${recentText}\n\nDRAFT:\n${draftJson}`,
-            }
-          : CRITIC_PROMPTS[role](sourceText, draftJson, recentText);
-
-      try {
-        const res = await invokeRoleModel({
-          role,
-          complexity: tier,
-          aiConfig,
-          systemPrompt: prompt.system,
-          userPrompt: prompt.user,
-          temperature: 0.1,
-          jsonSchema: CRITIC_SCHEMA,
-          defaults,
-          env,
-          fetchImpl,
-        });
-        return normalizeCriticVerdict(res.data, role, res);
-      } catch (err) {
-        logger.warn(`Council critic "${role}" failed; continuing`, { error: err.message });
-        return normalizeCriticVerdict(
-          { status: 'revise', confidence: 50, issues: [`Critic ${role} unavailable`], suggestions: [] },
-          role,
-        );
-      }
-    }),
-  );
-  agentLogs.push(...criticResults);
-
-  // ---- Step 3: Lead Editor Synthesizer ---------------------------------------------------------
-  const needsLeadSynthesis = tier !== 'simple' || criticResults.some((c) => c.status !== 'pass');
-  if (needsLeadSynthesis) {
-    const editorRes = await invokeRoleModel({
-      role: 'leadEditor',
+    const draftRes = await invokeRoleModel({
+      role: 'drafter',
       complexity: tier,
       aiConfig,
-      systemPrompt: `You are the Lead Editor (Synthesizer) of the DevBrief AI Council.
-Produce the final polished, detailed, plain-language English update using the Initial Draft and all Critic Verdicts.
-Priority hierarchy when critics conflict: Fact-Checker > Redactor > Business Impact > Clarity > Anti-Monotony.
-Style preset (${presetInfo.id}): ${presetInfo.instruction}
-Do NOT use Markdown tokens (**, ##, backticks) or raw HTML. Return JSON matching { headline, bullets[3], detailedBreakdown[], impact, area, risk }.`,
-      userPrompt: `SOURCE:\n${sourceText}\n\nINITIAL DRAFT:\n${draftJson}\n\nCRITIC VERDICTS:\n${JSON.stringify(criticResults)}`,
-      temperature: 0.1,
+      systemPrompt: drafterSystem,
+      userPrompt: `SOURCE:\n${sourceText}`,
+      temperature: 0.15,
       jsonSchema: DRAFT_SCHEMA,
       defaults,
       env,
       fetchImpl,
+      keyContext,
     });
-    currentDraft = coerceEnglishDraft(editorRes.data, fallback);
+    trackCallMeta(draftRes);
+    let currentDraft = coerceEnglishDraft(draftRes.data, fallback);
     agentLogs.push({
-      role: 'leadEditor',
+      role: 'drafter',
       status: 'pass',
-      confidence: 95,
+      confidence: 90,
       issues: [],
       suggestions: [],
-      provider: editorRes.provider,
-      model: editorRes.model,
-      durationMs: editorRes.durationMs,
+      provider: draftRes.provider,
+      model: draftRes.model,
+      durationMs: draftRes.durationMs,
     });
-  }
 
-  // ---- Step 4: Bounded Hallucination Revision Loop (Max 2 Loops) -------------------------------
-  let revisionLoops = 0;
-  let semanticCheck = detectSemanticMismatch(currentDraft, change);
-  let lastFactCheck = criticResults.find((c) => c.role === 'factChecker') || { status: 'pass', issues: [], confidence: 90 };
+    // ---- Step 2: Adaptive Parallel Critic Council ------------------------------------------------
+    let criticRoles;
+    if (tier === 'simple') {
+      criticRoles = ['factChecker'];
+    } else if (tier === 'standard') {
+      criticRoles = ['factChecker', 'clarity', 'antiMonotony'];
+    } else {
+      criticRoles = ['factChecker', 'clarity', 'antiMonotony', 'businessImpact', 'redactor'];
+    }
 
-  const shouldVerifyLoop =
-    semanticCheck.hasSemanticWarning ||
-    lastFactCheck.status === 'flag' ||
-    (tier !== 'simple' && lastFactCheck.status === 'revise');
+    const draftJson = JSON.stringify(currentDraft);
+    const criticResults = await Promise.all(
+      criticRoles.map(async (role) => {
+        const prompt =
+          tier === 'simple' && role === 'factChecker'
+            ? {
+                system:
+                  'You are the Fast-Pass Fact-Checker & Anti-Monotony Critic. Verify every claim matches SOURCE (zero fabricated features/domains) and ensure the wording is specific and not recycled from recent updates. Return JSON { role: "factChecker", status: "pass"|"revise"|"flag", confidence: 0-100, issues: [], suggestions: [] }.',
+                user: `SOURCE:\n${sourceText}\n\nRECENT UPDATES:\n${recentText}\n\nDRAFT:\n${draftJson}`,
+              }
+            : CRITIC_PROMPTS[role](sourceText, draftJson, recentText);
 
-  if (shouldVerifyLoop) {
-    while (revisionLoops < MAX_REVISION_LOOPS) {
-      const violations = [
-        ...semanticCheck.semanticWarnings.map((w) => `Unsupported domain claim "${w.term}" (${w.label}) in ${w.field}`),
-        ...(lastFactCheck.status === 'flag' || lastFactCheck.status === 'revise' ? lastFactCheck.issues : []),
-      ];
-      if (!violations.length) break;
+        try {
+          const res = await invokeRoleModel({
+            role,
+            complexity: tier,
+            aiConfig,
+            systemPrompt: prompt.system,
+            userPrompt: prompt.user,
+            temperature: 0.1,
+            jsonSchema: CRITIC_SCHEMA,
+            defaults,
+            env,
+            fetchImpl,
+            keyContext,
+          });
+          trackCallMeta(res);
+          return normalizeCriticVerdict(res.data, role, res);
+        } catch (err) {
+          if (err?.isByokError) throw err;
+          logger.warn(`Council critic "${role}" failed; continuing`, { error: err.message });
+          return normalizeCriticVerdict(
+            { status: 'revise', confidence: 50, issues: [`Critic ${role} unavailable`], suggestions: [] },
+            role,
+          );
+        }
+      }),
+    );
+    agentLogs.push(...criticResults);
 
-      revisionLoops++;
-      const revRes = await invokeRoleModel({
+    // ---- Step 3: Lead Editor Synthesizer ---------------------------------------------------------
+    const needsLeadSynthesis = tier !== 'simple' || criticResults.some((c) => c.status !== 'pass');
+    if (needsLeadSynthesis) {
+      const editorRes = await invokeRoleModel({
         role: 'leadEditor',
         complexity: tier,
         aiConfig,
-        systemPrompt: `You are the Lead Editor executing Revision Loop #${revisionLoops} to eliminate factual or semantic violations.
-Remove EVERY unsupported claim listed below and keep ONLY claims directly proven by SOURCE. No Markdown tokens. Return JSON { headline, bullets[3], detailedBreakdown[], impact, area, risk }.`,
-        userPrompt: `SOURCE:\n${sourceText}\n\nCURRENT DRAFT:\n${JSON.stringify(currentDraft)}\n\nVIOLATIONS TO FIX:\n${violations.map((v) => `- ${v}`).join('\n')}`,
-        temperature: 0.05,
+        systemPrompt: `You are the Lead Editor (Synthesizer) of the DevBrief AI Council.
+Produce the final polished, detailed, plain-language English update using the Initial Draft and all Critic Verdicts.
+Priority hierarchy when critics conflict: Fact-Checker > Redactor > Business Impact > Clarity > Anti-Monotony.
+Style preset (${presetInfo.id}): ${presetInfo.instruction}
+Do NOT use Markdown tokens (**, ##, backticks) or raw HTML. Return JSON matching { headline, bullets[3], detailedBreakdown[], impact, area, risk }.`,
+        userPrompt: `SOURCE:\n${sourceText}\n\nINITIAL DRAFT:\n${draftJson}\n\nCRITIC VERDICTS:\n${JSON.stringify(criticResults)}`,
+        temperature: 0.1,
         jsonSchema: DRAFT_SCHEMA,
         defaults,
         env,
         fetchImpl,
+        keyContext,
       });
-      currentDraft = coerceEnglishDraft(revRes.data, fallback);
-      semanticCheck = detectSemanticMismatch(currentDraft, change);
+      trackCallMeta(editorRes);
+      currentDraft = coerceEnglishDraft(editorRes.data, fallback);
+      agentLogs.push({
+        role: 'leadEditor',
+        status: 'pass',
+        confidence: 95,
+        issues: [],
+        suggestions: [],
+        provider: editorRes.provider,
+        model: editorRes.model,
+        durationMs: editorRes.durationMs,
+      });
+    }
 
-      // Re-run Fact-Checker verification on the revised draft
-      const recheckPrompt = CRITIC_PROMPTS.factChecker(sourceText, JSON.stringify(currentDraft));
-      const recheckRes = await invokeRoleModel({
-        role: 'factChecker',
+    // ---- Step 4: Bounded Hallucination Revision Loop (Max 2 Loops) -------------------------------
+    let revisionLoops = 0;
+    let semanticCheck = detectSemanticMismatch(currentDraft, change);
+    let lastFactCheck = criticResults.find((c) => c.role === 'factChecker') || { status: 'pass', issues: [], confidence: 90 };
+
+    const shouldVerifyLoop =
+      semanticCheck.hasSemanticWarning ||
+      lastFactCheck.status === 'flag' ||
+      (tier !== 'simple' && lastFactCheck.status === 'revise');
+
+    if (shouldVerifyLoop) {
+      while (revisionLoops < MAX_REVISION_LOOPS) {
+        const violations = [
+          ...semanticCheck.semanticWarnings.map((w) => `Unsupported domain claim "${w.term}" (${w.label}) in ${w.field}`),
+          ...(lastFactCheck.status === 'flag' || lastFactCheck.status === 'revise' ? lastFactCheck.issues : []),
+        ];
+        if (!violations.length) break;
+
+        revisionLoops++;
+        const revRes = await invokeRoleModel({
+          role: 'leadEditor',
+          complexity: tier,
+          aiConfig,
+          systemPrompt: `You are the Lead Editor executing Revision Loop #${revisionLoops} to eliminate factual or semantic violations.
+Remove EVERY unsupported claim listed below and keep ONLY claims directly proven by SOURCE. No Markdown tokens. Return JSON { headline, bullets[3], detailedBreakdown[], impact, area, risk }.`,
+          userPrompt: `SOURCE:\n${sourceText}\n\nCURRENT DRAFT:\n${JSON.stringify(currentDraft)}\n\nVIOLATIONS TO FIX:\n${violations.map((v) => `- ${v}`).join('\n')}`,
+          temperature: 0.05,
+          jsonSchema: DRAFT_SCHEMA,
+          defaults,
+          env,
+          fetchImpl,
+          keyContext,
+        });
+        trackCallMeta(revRes);
+        currentDraft = coerceEnglishDraft(revRes.data, fallback);
+        semanticCheck = detectSemanticMismatch(currentDraft, change);
+
+        // Re-run Fact-Checker verification on the revised draft
+        const recheckPrompt = CRITIC_PROMPTS.factChecker(sourceText, JSON.stringify(currentDraft));
+        const recheckRes = await invokeRoleModel({
+          role: 'factChecker',
+          complexity: tier,
+          aiConfig,
+          systemPrompt: recheckPrompt.system,
+          userPrompt: recheckPrompt.user,
+          temperature: 0.05,
+          jsonSchema: CRITIC_SCHEMA,
+          defaults,
+          env,
+          fetchImpl,
+          keyContext,
+        });
+        trackCallMeta(recheckRes);
+        lastFactCheck = normalizeCriticVerdict(recheckRes.data, 'factChecker', recheckRes);
+        agentLogs.push({ ...lastFactCheck, role: `factChecker.loop${revisionLoops}` });
+
+        if (!semanticCheck.hasSemanticWarning && lastFactCheck.status === 'pass') {
+          break;
+        }
+      }
+    }
+
+    // ---- Step 5: Trilingual Generation (en / fr / ar) --------------------------------------------
+    let frBlock = sanitizeLangBlock(currentDraft, fallback);
+    let arBlock = sanitizeLangBlock(fallback.ar, fallback.ar);
+    try {
+      const trRes = await invokeRoleModel({
+        role: 'translator',
         complexity: tier,
         aiConfig,
-        systemPrompt: recheckPrompt.system,
-        userPrompt: recheckPrompt.user,
-        temperature: 0.05,
-        jsonSchema: CRITIC_SCHEMA,
+        systemPrompt:
+          'You are a professional bilingual translator for DevBrief. Translate the verified English product update into natural French ("fr") and Modern Standard Arabic ("ar"). Preserve 100% factual accuracy—NEVER add claims, features, or bug fixes not in the English text. No Markdown tokens. Return JSON { fr: { headline, bullets[3], detailedBreakdown[] }, ar: { headline, bullets[3], detailedBreakdown[] } }.',
+        userPrompt: `VERIFIED ENGLISH UPDATE:\n${JSON.stringify({
+          headline: currentDraft.headline,
+          bullets: currentDraft.bullets,
+          detailedBreakdown: currentDraft.detailedBreakdown,
+        })}`,
+        temperature: 0.1,
+        jsonSchema: TRILINGUAL_SCHEMA,
         defaults,
         env,
         fetchImpl,
+        keyContext,
       });
-      lastFactCheck = normalizeCriticVerdict(recheckRes.data, 'factChecker', recheckRes);
-      agentLogs.push({ ...lastFactCheck, role: `factChecker.loop${revisionLoops}` });
-
-      if (!semanticCheck.hasSemanticWarning && lastFactCheck.status === 'pass') {
-        break;
-      }
+      trackCallMeta(trRes);
+      frBlock = sanitizeLangBlock(trRes.data?.fr, currentDraft);
+      arBlock = sanitizeLangBlock(trRes.data?.ar, fallback.ar);
+    } catch (trErr) {
+      if (trErr?.isByokError) throw trErr;
+      logger.warn('Trilingual translation failed; using English/heuristic fallback', { error: trErr.message });
     }
-  }
 
-  // ---- Step 5: Trilingual Generation (en / fr / ar) --------------------------------------------
-  let frBlock = sanitizeLangBlock(currentDraft, fallback);
-  let arBlock = sanitizeLangBlock(fallback.ar, fallback.ar);
-  try {
-    const trRes = await invokeRoleModel({
-      role: 'translator',
-      complexity: tier,
-      aiConfig,
-      systemPrompt:
-        'You are a professional bilingual translator for DevBrief. Translate the verified English product update into natural French ("fr") and Modern Standard Arabic ("ar"). Preserve 100% factual accuracy—NEVER add claims, features, or bug fixes not in the English text. No Markdown tokens. Return JSON { fr: { headline, bullets[3], detailedBreakdown[] }, ar: { headline, bullets[3], detailedBreakdown[] } }.',
-      userPrompt: `VERIFIED ENGLISH UPDATE:\n${JSON.stringify({
-        headline: currentDraft.headline,
-        bullets: currentDraft.bullets,
-        detailedBreakdown: currentDraft.detailedBreakdown,
-      })}`,
-      temperature: 0.1,
-      jsonSchema: TRILINGUAL_SCHEMA,
-      defaults,
-      env,
-      fetchImpl,
-    });
-    frBlock = sanitizeLangBlock(trRes.data?.fr, currentDraft);
-    arBlock = sanitizeLangBlock(trRes.data?.ar, fallback.ar);
-  } catch (trErr) {
-    logger.warn('Trilingual translation failed; using English/heuristic fallback', { error: trErr.message });
-  }
+    const enBlock = sanitizeLangBlock(currentDraft, fallback);
+    const translations = { en: enBlock, fr: frBlock, ar: arBlock };
 
-  const enBlock = sanitizeLangBlock(currentDraft, fallback);
-  const translations = { en: enBlock, fr: frBlock, ar: arBlock };
+    const summary = withSemanticCheck(
+      {
+        headline: enBlock.headline,
+        bullets: enBlock.bullets,
+        detailedBreakdown: enBlock.detailedBreakdown,
+        ar: arBlock,
+        fr: frBlock,
+        translations,
+        impact: currentDraft.impact,
+        area: currentDraft.area,
+        risk: currentDraft.risk,
+        breaking: currentDraft.breaking,
+        preset: activePreset,
+        source: 'council',
+        reviewed: true,
+      },
+      change,
+    );
 
-  const summary = withSemanticCheck(
-    {
-      headline: enBlock.headline,
-      bullets: enBlock.bullets,
-      detailedBreakdown: enBlock.detailedBreakdown,
-      ar: arBlock,
-      fr: frBlock,
-      translations,
-      impact: currentDraft.impact,
-      area: currentDraft.area,
-      risk: currentDraft.risk,
-      breaking: currentDraft.breaking,
+    // Compute final verdict & confidence
+    const factCheckerFlags = lastFactCheck.status === 'flag' ? Math.max(1, lastFactCheck.issues.length) : 0;
+    const unresolvedFlags =
+      factCheckerFlags > 0 ||
+      summary.hasSemanticWarning ||
+      (lastFactCheck.status !== 'pass' && revisionLoops >= MAX_REVISION_LOOPS) ||
+      criticResults.some((c) => c.role === 'redactor' && c.status === 'flag' && revisionLoops === 0 && !needsLeadSynthesis);
+
+    const criticConfidences = criticResults.map((c) => c.confidence).filter((n) => typeof n === 'number');
+    const avgConfidence = criticConfidences.length
+      ? Math.round(criticConfidences.reduce((a, b) => a + b, 0) / criticConfidences.length)
+      : 85;
+
+    const councilReview = {
+      tier,
       preset: activePreset,
-      source: 'council',
-      reviewed: true,
-    },
-    change,
-  );
+      overallVerdict: unresolvedFlags ? 'needs_review' : 'passed',
+      confidence: summary.hasSemanticWarning ? Math.min(avgConfidence, 45) : avgConfidence,
+      revisionLoops,
+      factCheckerFlags,
+      billingSource: effectiveBillingSource,
+      providerUsed: primaryProviderUsed || 'gemini',
+      agents: agentLogs,
+      totalDurationMs: Date.now() - started,
+      generatedAt: Date.now(),
+    };
 
-  // Compute final verdict & confidence
-  const factCheckerFlags = lastFactCheck.status === 'flag' ? Math.max(1, lastFactCheck.issues.length) : 0;
-  const unresolvedFlags =
-    factCheckerFlags > 0 ||
-    summary.hasSemanticWarning ||
-    (lastFactCheck.status !== 'pass' && revisionLoops >= MAX_REVISION_LOOPS) ||
-    criticResults.some((c) => c.role === 'redactor' && c.status === 'flag' && revisionLoops === 0 && !needsLeadSynthesis);
+    const autoPublish = shouldAutoPublish({ councilReview, summary, aiConfig });
 
-  const criticConfidences = criticResults.map((c) => c.confidence).filter((n) => typeof n === 'number');
-  const avgConfidence = criticConfidences.length
-    ? Math.round(criticConfidences.reduce((a, b) => a + b, 0) / criticConfidences.length)
-    : 85;
-
-  const councilReview = {
-    tier,
-    preset: activePreset,
-    overallVerdict: unresolvedFlags ? 'needs_review' : 'passed',
-    confidence: summary.hasSemanticWarning ? Math.min(avgConfidence, 45) : avgConfidence,
-    revisionLoops,
-    factCheckerFlags,
-    agents: agentLogs,
-    totalDurationMs: Date.now() - started,
-    generatedAt: Date.now(),
-  };
-
-  const autoPublish = shouldAutoPublish({ councilReview, summary, aiConfig });
-
-  return {
-    change,
-    complexity: complexityInfo,
-    summary,
-    translations,
-    councilReview,
-    autoPublish,
-  };
+    return {
+      change,
+      complexity: complexityInfo,
+      summary,
+      translations,
+      councilReview,
+      autoPublish,
+    };
+  } catch (err) {
+    // Surface BYOK auth/quota failures cleanly to the calling developer
+    if (err?.isByokError) throw err;
+    logger.warn('All remote AI providers failed; falling back to deterministic grounded translator', {
+      error: err.message,
+    });
+    return buildDeterministicFallbackResult('all_remote_providers_failed');
+  }
 }
 
 /**
@@ -578,6 +635,7 @@ export async function restyleWithPreset({
   defaults = {},
   env = process.env,
   fetchImpl = globalThis.fetch,
+  keyContext = null,
 }) {
   const activePreset = VALID_PRESETS.includes(preset) ? preset : 'detailed_brief';
   const presetInfo = STYLE_PRESETS[activePreset];
@@ -598,6 +656,7 @@ Return JSON { headline, bullets[3], detailedBreakdown[], impact, area, risk }.`,
     defaults,
     env,
     fetchImpl,
+    keyContext,
   });
 
   const restyled = coerceEnglishDraft(restyleRes.data, fallback);
@@ -613,6 +672,7 @@ Return JSON { headline, bullets[3], detailedBreakdown[], impact, area, risk }.`,
     defaults,
     env,
     fetchImpl,
+    keyContext,
   });
   const factVerdict = normalizeCriticVerdict(fcRes.data, 'factChecker', fcRes);
 
@@ -632,6 +692,7 @@ Return JSON { headline, bullets[3], detailedBreakdown[], impact, area, risk }.`,
     defaults,
     env,
     fetchImpl,
+    keyContext,
   });
 
   const enBlock = sanitizeLangBlock(restyled, fallback);
@@ -658,5 +719,7 @@ Return JSON { headline, bullets[3], detailedBreakdown[], impact, area, risk }.`,
     translations,
     factCheck: factVerdict,
     passedVerification: factVerdict.status !== 'flag' && !summary.hasSemanticWarning,
+    billingSource: restyleRes.billingSource || keyContext?.billingSource || 'managed_pool',
+    providerUsed: restyleRes.provider || 'gemini',
   };
 }

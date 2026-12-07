@@ -954,6 +954,8 @@ export function createLocalBackend() {
         confidence: hasWarning ? 62 : 96,
         revisionLoops: hasWarning ? 1 : 0,
         factCheckerFlags: hasWarning ? 1 : 0,
+        billingSource: 'managed_pool',
+        providerUsed: 'gemini',
         totalDurationMs: 740,
         generatedAt: Date.now(),
         agents: [
@@ -1043,7 +1045,16 @@ export function createLocalBackend() {
     },
 
     async updateWorkspaceAiConfig(wsId, patch = {}) {
-      const { user, role } = assertMember(wsId, ['lead_dev']);
+      const { user, role } = assertMember(wsId, TECH_ROLES);
+      const onlyWebhookMode =
+        role !== 'lead_dev' &&
+        patch.defaultPreset === undefined &&
+        patch.autoPublishCleanUpdates === undefined &&
+        patch.roleModels === undefined &&
+        patch.webhookKeyMode !== undefined;
+      if (role !== 'lead_dev' && !onlyWebhookMode) {
+        throw new Error('Only Lead Developers can modify workspace-wide AI council settings');
+      }
       const ws = store.get(wsPath(wsId));
       const nextAiConfig = {
         ...(ws?.aiConfig || {}),
@@ -1051,6 +1062,7 @@ export function createLocalBackend() {
           ? { autoPublishCleanUpdates: patch.autoPublishCleanUpdates }
           : {}),
         ...(patch.defaultPreset ? { defaultPreset: patch.defaultPreset } : {}),
+        ...(patch.webhookKeyMode ? { webhookKeyMode: patch.webhookKeyMode } : {}),
         ...(patch.roleModels ? { roleModels: patch.roleModels } : {}),
         updatedAt: Date.now(),
         updatedBy: user.uid,
@@ -1066,6 +1078,108 @@ export function createLocalBackend() {
         summary: 'Updated AI Council & Presets workspace settings',
       });
       return { ok: true, aiConfig: nextAiConfig };
+    },
+
+    async getMyWorkspaceAiPrefs(wsId) {
+      const { user } = assertMember(wsId, TECH_ROLES);
+      const existing = store.get(`${wsPath(wsId)}/memberAiPrefs/${user.uid}`);
+      if (existing) return existing;
+      return {
+        uid: user.uid,
+        workspaceId: wsId,
+        roleModels: {},
+        configuredProviders: {},
+        shareWithWorkspace: false,
+        updatedAt: null,
+      };
+    },
+
+    async saveMyWorkspaceAiPrefs(wsId, { roleModels, shareWithWorkspace } = {}) {
+      const { user } = assertMember(wsId, TECH_ROLES);
+      const path = `${wsPath(wsId)}/memberAiPrefs/${user.uid}`;
+      const existing = store.get(path) || {
+        uid: user.uid,
+        workspaceId: wsId,
+        roleModels: {},
+        configuredProviders: {},
+        shareWithWorkspace: false,
+      };
+      const next = {
+        ...existing,
+        uid: user.uid,
+        workspaceId: wsId,
+        ...(roleModels !== undefined ? { roleModels } : {}),
+        ...(typeof shareWithWorkspace === 'boolean' ? { shareWithWorkspace } : {}),
+        updatedAt: Date.now(),
+      };
+      store.set(path, next);
+      return { ok: true, prefs: next };
+    },
+
+    async saveMyWorkspaceApiKey(wsId, provider, apiKey) {
+      const { user } = assertMember(wsId, TECH_ROLES);
+      const clean = String(apiKey || '').trim();
+      if (clean.length < 8) throw new Error('API key must be at least 8 characters');
+      const sep = clean.search(/[-_]/);
+      const prefix = clean.slice(0, sep > 0 && sep <= 3 ? sep + 1 : 3);
+      const masked = `${prefix}...${clean.slice(-4)}`;
+      const now = Date.now();
+      const path = `${wsPath(wsId)}/memberAiPrefs/${user.uid}`;
+      const existing = store.get(path) || {
+        uid: user.uid,
+        workspaceId: wsId,
+        roleModels: {},
+        configuredProviders: {},
+        shareWithWorkspace: false,
+      };
+      const next = {
+        ...existing,
+        configuredProviders: {
+          ...(existing.configuredProviders || {}),
+          [provider]: { masked, updatedAt: now },
+        },
+        updatedAt: now,
+      };
+      store.set(path, next);
+      return { ok: true, provider, masked, updatedAt: now };
+    },
+
+    async deleteMyWorkspaceApiKey(wsId, provider) {
+      const { user } = assertMember(wsId, TECH_ROLES);
+      const path = `${wsPath(wsId)}/memberAiPrefs/${user.uid}`;
+      const existing = store.get(path);
+      if (existing?.configuredProviders?.[provider]) {
+        const nextProviders = { ...existing.configuredProviders };
+        delete nextProviders[provider];
+        store.set(path, { ...existing, configuredProviders: nextProviders, updatedAt: Date.now() });
+      }
+      return { ok: true, provider, deleted: true };
+    },
+
+    async getWorkspaceAiQuota(wsId) {
+      const { ws } = assertMember(wsId, TECH_ROLES);
+      const plan = effectiveWorkspacePlan(ws);
+      const limits = { free: 15, pro: 150, agency: 600 };
+      const limit = limits[plan] || 15;
+      const now = new Date();
+      const month = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}`;
+      const usage = store.get(`${wsPath(wsId)}/aiUsage/${month}`) || {
+        managedRunsUsed: plan === 'free' ? 8 : plan === 'pro' ? 42 : 118,
+        freeFallbackRunsUsed: 2,
+        byokRunsUsed: 3,
+      };
+      const resetAt = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)).toISOString();
+      return {
+        plan,
+        month,
+        limit,
+        managedRunsUsed: usage.managedRunsUsed,
+        freeFallbackRunsUsed: usage.freeFallbackRunsUsed,
+        byokRunsUsed: usage.byokRunsUsed,
+        remainingManagedRuns: Math.max(0, limit - usage.managedRunsUsed),
+        isManagedQuotaExhausted: usage.managedRunsUsed >= limit,
+        resetAt,
+      };
     },
 
     subscribeComments(wsId, updateId, cb) {
