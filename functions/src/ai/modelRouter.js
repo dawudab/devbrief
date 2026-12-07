@@ -383,6 +383,7 @@ async function callOpenAICompatibleAdapter({
   timeoutMs = CANDIDATE_TIMEOUT_MS,
   fetchImpl,
   returnRawMeta = false,
+  retriedReasoning = false,
 }) {
   const payload = {
     model,
@@ -410,8 +411,36 @@ async function callOpenAICompatibleAdapter({
     signal: AbortSignal.timeout(timeoutMs),
   });
   if (!res.ok) {
+    const errText = (await res.text()).slice(0, 300);
+    if (
+      provider === 'openrouter' &&
+      res.status === 400 &&
+      !retriedReasoning &&
+      /reasoning/i.test(errText)
+    ) {
+      logger.warn('OpenRouter rejected reasoning parameter (400); retrying once with minimal/default reasoning', {
+        model,
+        previousEffort: reasoningEffort,
+      });
+      return callOpenAICompatibleAdapter({
+        apiKey,
+        model,
+        endpointUrl,
+        provider,
+        extraHeaders,
+        systemPrompt,
+        userPrompt,
+        temperature,
+        maxTokens: Math.max(maxTokens || 512, 512),
+        reasoningEffort: reasoningEffort === 'minimal' ? null : 'minimal',
+        timeoutMs,
+        fetchImpl,
+        returnRawMeta,
+        retriedReasoning: true,
+      });
+    }
     throw makeProviderError(
-      `AI provider (${provider}/${model}) responded ${res.status}: ${(await res.text()).slice(0, 300)}`,
+      `AI provider (${provider}/${model}) responded ${res.status}: ${errText}`,
       res.status,
       provider,
     );
@@ -710,7 +739,7 @@ export async function invokeRoleModel({
 
 /**
  * Live diagnostic ping for Super Admin (`adminTestPlatformProvider`):
- * Executes a lightweight completion (`max_tokens: 256`, `reasoning: { effort: 'none' }` on OpenRouter, 15s timeout)
+ * Executes a lightweight completion (`max_tokens: 512`, `reasoning: { effort: 'minimal' }` on OpenRouter, 15s timeout)
  * and returns structured status, latency, and the actual model ID that answered.
  */
 export async function pingProviderModel({
@@ -760,8 +789,8 @@ export async function pingProviderModel({
       systemPrompt: 'Respond with JSON {"pong":true}.',
       userPrompt: 'Ping',
       temperature: 0,
-      maxTokens: 256,
-      reasoningEffort: 'none',
+      maxTokens: 512,
+      reasoningEffort: 'minimal',
       timeoutMs,
       fetchImpl,
       returnRawMeta: cleanProvider === 'openrouter' || cleanProvider === 'opencode' || cleanProvider === 'openai' || cleanProvider === 'deepseek',

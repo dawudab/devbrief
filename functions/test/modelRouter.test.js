@@ -254,14 +254,19 @@ test('platformConfig & pingProviderModel: encrypts platform keys, loads live sta
   const loadedStages = await getGlobalStageModels({ firestore, bypassCache: true });
   assert.equal(loadedStages.drafter.primary, 'openrouter:custom/coder:free');
 
-  // Live ping diagnostic: sends max_tokens 256, reasoning effort none, and returns actual model ID
+  // Live ping diagnostic: sends max_tokens 512, reasoning effort minimal, and retries 400 "Reasoning is mandatory"
   let pingPayload = null;
+  let pingAttempts = 0;
   const okPing = await pingProviderModel({
     provider: 'openrouter',
     model: '',
     apiKey: 'sk-or-test',
     fetchImpl: async (_url, init) => {
+      pingAttempts += 1;
       pingPayload = JSON.parse(init.body);
+      if (pingAttempts === 1) {
+        return { ok: false, status: 400, text: async () => '{"error":"Reasoning is mandatory for this endpoint"}' };
+      }
       return {
         ok: true,
         status: 200,
@@ -275,8 +280,8 @@ test('platformConfig & pingProviderModel: encrypts platform keys, loads live sta
   assert.equal(okPing.ok, true);
   assert.equal(okPing.status, 200);
   assert.equal(okPing.model, 'nvidia/nemotron-3.5-lightning:free');
-  assert.equal(pingPayload.max_tokens, 256);
-  assert.deepEqual(pingPayload.reasoning, { effort: 'none' });
+  assert.equal(pingAttempts, 2);
+  assert.equal(pingPayload.max_tokens, 512);
 
   const errPing = await pingProviderModel({
     provider: 'openrouter',
