@@ -2,12 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import {
-  OPENCODE_FREE_MODELS,
   OPENROUTER_FREE_MODEL,
   PROVIDER_ADAPTERS,
+  extractJson,
   invokeRoleModel,
   isAuthError,
   isQuotaOrBillingError,
+  resolveRoleModel,
 } from '../src/ai/modelRouter.js';
 import {
   decryptApiKey,
@@ -115,56 +116,90 @@ test('keyVault: AES-256-GCM encrypt/decrypt round-trip, tamper rejection, and ke
 
 // ---- 2. All 6 Provider Adapters & Automatic Free-Model Failover ----------------------------------
 
-test('modelRouter: registers all 6 providers and fails over 402/429 -> openrouter/free -> opencode free', async () => {
+test('modelRouter: routes Role-Matched Free Fleet per role and fails over to openrouter/free on 402/429', async () => {
   for (const p of ['gemini', 'openrouter', 'opencode', 'deepseek', 'openai', 'anthropic']) {
     assert.equal(typeof PROVIDER_ADAPTERS[p], 'function', `Missing adapter for ${p}`);
   }
 
+  const freeDefaults = {
+    geminiApiKey: 'gem-key',
+    openrouterApiKey: 'or-key',
+    opencodeApiKey: 'oc-key',
+  };
+
+  // Role-Matched Free Fleet defaults when OpenRouter + OpenCode keys are configured
+  const drafter = resolveRoleModel({ role: 'drafter', defaults: freeDefaults });
+  assert.equal(drafter.provider, 'opencode');
+  assert.equal(drafter.model, 'deepseek-v4.1-flash-free');
+
+  const factChecker = resolveRoleModel({ role: 'factChecker', defaults: freeDefaults });
+  assert.equal(factChecker.provider, 'openrouter');
+  assert.equal(factChecker.model, 'nvidia/nemotron-3-ultra-550b-a55b:free');
+
+  const clarity = resolveRoleModel({ role: 'clarity', defaults: freeDefaults });
+  assert.equal(clarity.provider, 'openrouter');
+  assert.equal(clarity.model, 'google/gemma-4-26b-a4b-it:free');
+
+  // Failover chain for drafter: opencode:deepseek-v4.1-flash-free (429) -> openrouter:gemma-4-31b (402) -> openrouter/free (200)
   const visited = [];
   const fakeFetch = async (url, init) => {
     const body = init?.body ? JSON.parse(init.body) : {};
-    visited.push({ url, model: body.model || 'gemini' });
+    visited.push({ url, model: body.model });
 
-    if (url.includes('generativelanguage.googleapis.com')) {
-      return { ok: false, status: 429, text: async () => '{"error":{"status":"RESOURCE_EXHAUSTED"}}' };
+    if (url.includes('opencode.ai')) {
+      return { ok: false, status: 429, text: async () => '{"error":"Rate limited"}' };
     }
-    if (url.includes('openrouter.ai')) {
-      assert.equal(body.model, OPENROUTER_FREE_MODEL);
-      return { ok: false, status: 402, text: async () => '{"error":"Payment Required"}' };
+    if (url.includes('openrouter.ai') && body.model === 'google/gemma-4-31b-it:free') {
+      return { ok: false, status: 402, text: async () => '{"error":"Quota exceeded"}' };
     }
-    if (url.includes('opencode.ai/zen/v1/chat/completions')) {
-      assert.equal(body.model, OPENCODE_FREE_MODELS[0]);
+    if (url.includes('openrouter.ai') && body.model === OPENROUTER_FREE_MODEL) {
       return {
         ok: true,
         status: 200,
         json: async () => ({
-          choices: [{ message: { content: JSON.stringify({ ok: true, engine: 'opencode-zen' }) } }],
+          choices: [{ message: { content: 'Sure! Here is the JSON:\n```json\n{"ok":true,"engine":"openrouter-free"}\n```' } }],
         }),
       };
     }
-    throw new Error(`Unexpected URL: ${url}`);
+    throw new Error(`Unexpected call: ${url} (${body.model})`);
   };
 
   const res = await invokeRoleModel({
     role: 'drafter',
-    complexity: 'simple',
+    complexity: 'light',
     systemPrompt: 'Test',
     userPrompt: 'Hello',
-    defaults: {
-      geminiApiKey: 'gem-key',
-      openrouterApiKey: 'or-key',
-      opencodeApiKey: 'oc-key',
-      fastModel: 'gemini-2.5-flash',
-    },
+    defaults: freeDefaults,
     fetchImpl: fakeFetch,
   });
 
-  assert.equal(res.provider, 'opencode');
-  assert.equal(res.model, OPENCODE_FREE_MODELS[0]);
+  assert.equal(res.provider, 'openrouter');
+  assert.equal(res.model, OPENROUTER_FREE_MODEL);
   assert.equal(res.billingSource, 'free_fallback');
   assert.equal(res.fallbackUsed, true);
-  assert.deepEqual(res.data, { ok: true, engine: 'opencode-zen' });
+  assert.deepEqual(res.data, { ok: true, engine: 'openrouter-free' });
   assert.equal(visited.length, 3);
+
+  // Robust JSON extraction strips preamble + fences and retries once on malformed JSON
+  assert.deepEqual(extractJson('Here you go:\n```json\n{"a":1}\n```\nDone!'), { a: 1 });
+  let attempts = 0;
+  const retryFetch = async () => {
+    attempts += 1;
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        choices: [{ message: { content: attempts === 1 ? 'not json at all' : '{"recovered":true}' } }],
+      }),
+    };
+  };
+  const recovered = await invokeRoleModel({
+    role: 'drafter',
+    defaults: { opencodeApiKey: 'oc-key' },
+    fetchImpl: retryFetch,
+  });
+  assert.equal(attempts, 2);
+  assert.deepEqual(recovered.data, { recovered: true });
 });
 
 test('runAdaptiveCouncil: falls back to deterministic grounded translator when all remote providers fail', async () => {
@@ -185,6 +220,8 @@ test('runAdaptiveCouncil: falls back to deterministic grounded translator when a
   assert.equal(result.councilReview.overallVerdict, 'needs_review');
   assert.equal(result.councilReview.billingSource, 'free_fallback');
   assert.equal(result.councilReview.providerUsed, 'deterministic_fallback');
+  assert.equal(result.councilReview.fallbackReason, 'All remote providers unreachable or rate-limited');
+  assert.notEqual(result.councilReview.confidence, 60);
   assert.equal(result.autoPublish, false);
   assert.ok(result.summary.headline.length > 0);
 });

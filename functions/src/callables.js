@@ -6,10 +6,8 @@ import { createGitHubApp, exchangeOAuthCode, signState, userCanAccessInstallatio
 import {
   backfillRepositoryActivity,
   getCouncilDefaults,
-  getCustomAiConfig,
   getMergedAiConfig,
   runCouncilForWorkspace,
-  translate,
 } from './pipeline.js';
 import { VALID_PRESETS, restyleWithPreset } from './ai/council.js';
 import { VALID_WEBHOOK_KEY_MODES, resolveManualKeyContext } from './ai/keyResolver.js';
@@ -482,11 +480,22 @@ export const retranslateUpdate = onCall({ ...opts, secrets: AI_SECRETS, timeoutS
   const ref = db.doc(`workspaces/${workspaceId}/updates/${updateId}`);
   const snap = await ref.get();
   if (!snap.exists) throw new HttpsError('not-found', 'Update not found');
-  const customAi = await getCustomAiConfig(workspaceId);
-  const summary = await translate(snap.data(), customAi);
+  let councilResult;
+  try {
+    councilResult = await runCouncilForWorkspace(workspaceId, snap.data(), {
+      ws,
+      actorUid: request.auth.uid,
+    });
+  } catch (err) {
+    throw mapAiCallableError(err);
+  }
+  const { summary, translations, councilReview } = councilResult;
   const patch = {
     summary,
     draftSummary: summary,
+    translations,
+    councilReview,
+    preset: councilReview.preset,
     hasSemanticWarning: Boolean(summary?.hasSemanticWarning),
     semanticWarnings: Array.isArray(summary?.semanticWarnings) ? summary.semanticWarnings : [],
     evidenceDomains: Array.isArray(summary?.evidenceDomains) ? summary.evidenceDomains : [],
@@ -502,7 +511,7 @@ export const retranslateUpdate = onCall({ ...opts, secrets: AI_SECRETS, timeoutS
     actorRole: role,
     targetType: 'update',
     targetId: updateId,
-    summary: `Regenerated AI summary for update ${snap.data()?.sourceTitle || updateId}`,
+    summary: `Regenerated AI Council summary (${councilReview.tier}) for update ${snap.data()?.sourceTitle || updateId}`,
   });
   return summary;
 });
@@ -511,7 +520,6 @@ export const retranslateUpdate = onCall({ ...opts, secrets: AI_SECRETS, timeoutS
 export const retranslateAllUpdates = onCall({ ...opts, secrets: AI_SECRETS, timeoutSeconds: 300 }, async (request) => {
   const { workspaceId } = request.data || {};
   const { ws, role, userData } = await requireMember(request, workspaceId, ['lead_dev']);
-  const customAi = await getCustomAiConfig(workspaceId);
   const snap = await db.collection(`workspaces/${workspaceId}/updates`).orderBy('createdAt', 'desc').limit(30).get();
   let updated = 0;
   let skippedPublished = 0;
@@ -521,10 +529,16 @@ export const retranslateAllUpdates = onCall({ ...opts, secrets: AI_SECRETS, time
       skippedPublished++;
       continue;
     }
-    const summary = await translate(data, customAi);
+    const { summary, translations, councilReview } = await runCouncilForWorkspace(workspaceId, data, {
+      ws,
+      actorUid: request.auth.uid,
+    });
     await docSnap.ref.update({
       summary,
       draftSummary: summary,
+      translations,
+      councilReview,
+      preset: councilReview.preset,
       hasSemanticWarning: Boolean(summary?.hasSemanticWarning),
       semanticWarnings: Array.isArray(summary?.semanticWarnings) ? summary.semanticWarnings : [],
       evidenceDomains: Array.isArray(summary?.evidenceDomains) ? summary.evidenceDomains : [],
@@ -565,13 +579,20 @@ function sanitizePreview(change) {
   };
 }
 
-export const translatePreview = onCall({ ...opts, secrets: AI_SECRETS, timeoutSeconds: 60 }, async (request) => {
+export const translatePreview = onCall({ ...opts, secrets: AI_SECRETS, timeoutSeconds: 180 }, async (request) => {
   const { workspaceId, change } = request.data || {};
-  await requireMember(request, workspaceId, TECH_ROLES);
+  const { ws } = await requireMember(request, workspaceId, TECH_ROLES);
   const clean = sanitizePreview(change);
   if (!clean.commits.length) throw new HttpsError('invalid-argument', 'Provide at least one commit message');
-  const customAi = await getCustomAiConfig(workspaceId);
-  return translate(clean, customAi);
+  try {
+    const { summary } = await runCouncilForWorkspace(workspaceId, clean, {
+      ws,
+      actorUid: request.auth.uid,
+    });
+    return summary;
+  } catch (err) {
+    throw mapAiCallableError(err);
+  }
 });
 
 /** Testing aid: queues a realistic fake GitHub delivery through the real translation pipeline. */

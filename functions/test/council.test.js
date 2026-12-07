@@ -13,7 +13,7 @@ import { localizedSummary } from '../src/shared/translator-core.js';
 
 // ---- 1. Adaptive Complexity Classifier -----------------------------------------------------------
 
-test('classifyUpdateComplexity: trivial CSS/copy single-commit push -> simple', () => {
+test('classifyUpdateComplexity: trivial CSS/copy single-commit push -> light', () => {
   const payload = {
     kind: 'push',
     repo: 'acme/web',
@@ -22,10 +22,10 @@ test('classifyUpdateComplexity: trivial CSS/copy single-commit push -> simple', 
     stats: { additions: 6, deletions: 4, filesChanged: 1, files: ['src/styles/header.css'] },
   };
   const result = classifyUpdateComplexity(payload);
-  assert.equal(result.tier, 'simple');
+  assert.equal(result.tier, 'light');
 });
 
-test('classifyUpdateComplexity: medium multi-file push -> standard', () => {
+test('classifyUpdateComplexity: feature push and merged PR -> full', () => {
   const payload = {
     kind: 'push',
     repo: 'acme/web',
@@ -42,10 +42,10 @@ test('classifyUpdateComplexity: medium multi-file push -> standard', () => {
     },
   };
   const result = classifyUpdateComplexity(payload);
-  assert.equal(result.tier, 'standard');
+  assert.equal(result.tier, 'full');
 });
 
-test('classifyUpdateComplexity: multi-commit merged PR across modules -> complex', () => {
+test('classifyUpdateComplexity: multi-commit merged PR across modules -> full', () => {
   const payload = {
     kind: 'pull_request_merged',
     repo: 'acme/web',
@@ -72,7 +72,7 @@ test('classifyUpdateComplexity: multi-commit merged PR across modules -> complex
     },
   };
   const result = classifyUpdateComplexity(payload);
-  assert.equal(result.tier, 'complex');
+  assert.equal(result.tier, 'full');
 });
 
 // ---- 2. Multi-Commit Compiler --------------------------------------------------------------------
@@ -286,13 +286,20 @@ test('runAdaptiveCouncil: revision loop fixes hallucinated payment claim on PR #
     defaults: { mockInvoke },
   });
 
-  assert.equal(result.complexity.tier, 'complex');
+  assert.equal(result.complexity.tier, 'full');
   assert.equal(result.councilReview.revisionLoops, 1);
   assert.equal(result.councilReview.factCheckerFlags, 0);
   assert.equal(result.councilReview.overallVerdict, 'passed');
   assert.equal(result.summary.hasSemanticWarning, false);
   assert.equal(result.autoPublish, true);
   assert.ok(!/stripe|payment|checkout/i.test(result.summary.headline));
+  assert.notEqual(result.councilReview.confidence, 60);
+  assert.ok(Array.isArray(result.councilReview.revisionsMade) && result.councilReview.revisionsMade.length >= 1);
+  for (const agent of result.councilReview.agents) {
+    assert.ok(agent.note && agent.note.length > 10, `Missing concrete note on ${agent.role}`);
+    assert.ok(agent.modelUsed, `Missing modelUsed on ${agent.role}`);
+    assert.ok(agent.providerUsed, `Missing providerUsed on ${agent.role}`);
+  }
 });
 
 test('runAdaptiveCouncil: caps hallucination revision loop strictly at 2 and holds as draft', async () => {
@@ -467,8 +474,13 @@ test('runAdaptiveCouncil & restyleWithPreset: produce sanitized trilingual en/fr
     defaults: { mockInvoke },
   });
 
-  assert.equal(res.complexity.tier, 'simple');
+  assert.equal(res.complexity.tier, 'light');
   assert.equal(res.autoPublish, true);
+  assert.notEqual(res.councilReview.confidence, 60);
+  assert.ok(res.councilReview.agents.some((a) => a.role === 'leadEditor'));
+  for (const agent of res.councilReview.agents) {
+    assert.ok(agent.note && agent.note.length > 10, `Expected non-empty note on light council ${agent.role}`);
+  }
   assert.ok(STYLE_PRESETS.executive_brief);
 
   // Verify trilingual structure and zero raw Markdown tokens

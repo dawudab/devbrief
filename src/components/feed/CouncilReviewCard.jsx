@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   ChevronDown,
   Cpu,
+  FileEdit,
   RefreshCw,
   ShieldCheck,
   Sparkles,
@@ -18,9 +19,11 @@ import { Button } from '@/components/ui/Button';
 import { cn, sanitizeMarkdown } from '@/lib/utils';
 
 const TIER_KEY = {
-  simple: 'council.tierSimple',
+  light: 'council.tierLight',
+  simple: 'council.tierLight',
   standard: 'council.tierStandard',
-  complex: 'council.tierComplex',
+  full: 'council.tierFull',
+  complex: 'council.tierFull',
 };
 
 const ROLE_ORDER = [
@@ -54,8 +57,12 @@ const BILLING_SOURCE_META = {
     cls: 'bg-brand-50 text-brand-700 ring-brand-200 dark:bg-brand-500/15 dark:text-brand-300 dark:ring-brand-500/30',
   },
   free_fallback: {
-    labelKey: 'council.billingFreeFallback',
+    labelKey: 'council.billingFreeOptimized',
     cls: 'bg-emerald-50 text-emerald-700 ring-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:ring-emerald-500/30',
+  },
+  offline_fallback: {
+    labelKey: 'council.billingOfflineFallback',
+    cls: 'bg-amber-50 text-amber-800 ring-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:ring-amber-500/30',
   },
   byok_personal: {
     labelKey: 'council.billingPersonalByok',
@@ -66,6 +73,13 @@ const BILLING_SOURCE_META = {
     cls: 'bg-sky-50 text-sky-700 ring-sky-200 dark:bg-sky-500/15 dark:text-sky-300 dark:ring-sky-500/30',
   },
 };
+
+function shortModelLabel(model = '') {
+  const clean = String(model || '').trim();
+  if (!clean || clean === 'unknown') return '';
+  const parts = clean.split('/');
+  return parts[parts.length - 1];
+}
 
 export function CouncilReviewCard({ update }) {
   const { workspaceId, isDeveloper } = useWorkspace();
@@ -78,18 +92,35 @@ export function CouncilReviewCard({ update }) {
   if (!isDeveloper) return null;
 
   const review = update?.councilReview || null;
-  const tier = review?.tier || 'simple';
+  const tier = review?.tier || 'light';
   const isPassed = review?.overallVerdict === 'passed';
   const isPublished = update?.publishStatus === 'published';
   const confidence = typeof review?.confidence === 'number' ? Math.round(review.confidence) : null;
   const revisionLoops = Number(review?.revisionLoops) || 0;
+  const isOfflineFallback =
+    Boolean(review?.fallbackReason) || review?.providerUsed === 'deterministic_fallback';
+
   const agents = Array.isArray(review?.agents)
     ? [...review.agents].sort((a, b) => {
-        const ai = ROLE_ORDER.indexOf(a.role);
-        const bi = ROLE_ORDER.indexOf(b.role);
+        const baseA = String(a.role || '').split('.')[0];
+        const baseB = String(b.role || '').split('.')[0];
+        const ai = ROLE_ORDER.indexOf(baseA);
+        const bi = ROLE_ORDER.indexOf(baseB);
         return (ai === -1 ? 99 : ai) - (bi === -1 ? 99 : bi);
       })
     : [];
+
+  const leadEditorAgent = agents.find((a) => a.role === 'leadEditor') || null;
+  const revisionsMade = Array.isArray(review?.revisionsMade) && review.revisionsMade.length
+    ? review.revisionsMade
+    : Array.isArray(leadEditorAgent?.revisionsMade)
+      ? leadEditorAgent.revisionsMade
+      : [];
+
+  const billingKey = isOfflineFallback
+    ? 'offline_fallback'
+    : review?.billingSource || 'free_fallback';
+  const billingMeta = BILLING_SOURCE_META[billingKey] || BILLING_SOURCE_META.free_fallback;
 
   const handleRunFullCouncil = async () => {
     if (!isOnline || running) return;
@@ -120,6 +151,7 @@ export function CouncilReviewCard({ update }) {
       aria-label={t('council.title')}
       className="mt-3.5 overflow-hidden rounded-2xl border border-slate-200/90 bg-slate-50/75 dark:border-slate-800 dark:bg-slate-800/50"
     >
+      {/* Collapsed Header Bar */}
       <button
         type="button"
         onClick={() => setExpanded((v) => !v)}
@@ -133,7 +165,7 @@ export function CouncilReviewCard({ update }) {
 
         {review && (
           <span className="inline-flex items-center rounded-full bg-white px-2 py-0.5 text-[11px] font-semibold text-ink-600 ring-1 ring-inset ring-slate-200 dark:bg-slate-900 dark:text-slate-300 dark:ring-slate-700">
-            {t(TIER_KEY[tier] || TIER_KEY.standard)}
+            {t(TIER_KEY[tier] || TIER_KEY.full)}
           </span>
         )}
 
@@ -154,6 +186,18 @@ export function CouncilReviewCard({ update }) {
           )}
           {verdictLabel}
         </span>
+
+        {review && (
+          <span
+            className={cn(
+              'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-semibold ring-1 ring-inset',
+              billingMeta.cls,
+            )}
+          >
+            <Cpu className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
+            {t(billingMeta.labelKey)}
+          </span>
+        )}
 
         <div className="ms-auto flex items-center gap-2 text-[11px] font-semibold text-ink-500 dark:text-slate-400">
           {confidence != null && (
@@ -180,18 +224,57 @@ export function CouncilReviewCard({ update }) {
         </div>
       </button>
 
+      {/* Expanded Panel */}
       {expanded && (
         <div className="space-y-3 border-t border-slate-200/80 px-3.5 py-3 dark:border-slate-800">
+          {/* Fallback Alert Banner */}
+          {isOfflineFallback && (
+            <div className="flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/15 dark:text-amber-200">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+              <div className="min-w-0 flex-1">
+                <p className="font-semibold">{t('council.fallbackAlertTitle')}</p>
+                <p className="mt-0.5 leading-relaxed opacity-90">
+                  {sanitizeMarkdown(review?.fallbackReason) || t('council.fallbackAlertDesc')}
+                </p>
+              </div>
+            </div>
+          )}
+
+          {/* Lead Editor — Revisions Made Box */}
+          {revisionsMade.length > 0 && (
+            <div className="rounded-xl bg-brand-50/60 p-3 ring-1 ring-inset ring-brand-200/70 dark:bg-brand-500/10 dark:ring-brand-500/25">
+              <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-brand-700 dark:text-brand-300">
+                <FileEdit className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                {t('council.revisionsMadeTitle')}
+              </p>
+              {leadEditorAgent?.note && (
+                <p className="mt-1 text-xs font-medium text-ink-800 dark:text-slate-200">
+                  {sanitizeMarkdown(leadEditorAgent.note)}
+                </p>
+              )}
+              <ul className="mt-1.5 space-y-1">
+                {revisionsMade.map((rev, i) => (
+                  <li key={i} className="flex items-start gap-1.5 text-[11.5px] leading-relaxed text-ink-700 dark:text-slate-300">
+                    <span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-brand-500" aria-hidden="true" />
+                    <span>{sanitizeMarkdown(rev)}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {/* Per-Agent Breakdown List */}
           {agents.length > 0 ? (
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               {agents.map((agent, idx) => {
                 const statusInfo = AGENT_STATUS_STYLES[agent.status] || AGENT_STATUS_STYLES.pass;
-                const notes = [
-                  ...(Array.isArray(agent.issues) ? agent.issues : []),
-                  ...(Array.isArray(agent.suggestions) ? agent.suggestions : []),
-                ]
-                  .map((n) => sanitizeMarkdown(n))
-                  .filter(Boolean);
+                const baseRole = String(agent.role || '').split('.')[0];
+                const modelBadge = shortModelLabel(agent.modelUsed || agent.model);
+                const issues = Array.isArray(agent.issues) ? agent.issues.map(sanitizeMarkdown).filter(Boolean) : [];
+                const suggestions = Array.isArray(agent.suggestions)
+                  ? agent.suggestions.map(sanitizeMarkdown).filter(Boolean)
+                  : [];
+                const primaryNote = sanitizeMarkdown(agent.note) || issues[0] || suggestions[0] || '';
 
                 return (
                   <div
@@ -200,11 +283,11 @@ export function CouncilReviewCard({ update }) {
                   >
                     <div className="flex flex-wrap items-center justify-between gap-1.5">
                       <span className="text-xs font-semibold text-ink-800 dark:text-slate-100">
-                        {t(`council.agent.${agent.role}`)}
+                        {t(`council.agent.${baseRole}`)}
                       </span>
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
                         {typeof agent.confidence === 'number' && (
-                          <span className="text-[11px] font-medium text-ink-400 dark:text-slate-400">
+                          <span className="text-[11px] font-semibold text-ink-500 dark:text-slate-400">
                             {Math.round(agent.confidence)}%
                           </span>
                         )}
@@ -219,10 +302,25 @@ export function CouncilReviewCard({ update }) {
                         </span>
                       </div>
                     </div>
-                    {notes.length > 0 && (
-                      <p className="mt-1.5 text-[11px] leading-relaxed text-ink-600 dark:text-slate-300">
-                        {notes[0]}
+
+                    {modelBadge && (
+                      <p className="mt-1 truncate font-mono text-[10px] text-ink-400 dark:text-slate-500">
+                        {modelBadge}
                       </p>
+                    )}
+
+                    {primaryNote && (
+                      <p className="mt-1.5 text-[11.5px] leading-relaxed text-ink-600 dark:text-slate-300">
+                        {primaryNote}
+                      </p>
+                    )}
+
+                    {issues.length > 0 && primaryNote !== issues[0] && (
+                      <ul className="mt-1 space-y-0.5 text-[11px] text-amber-800 dark:text-amber-300">
+                        {issues.slice(0, 2).map((iss, j) => (
+                          <li key={j}>• {iss}</li>
+                        ))}
+                      </ul>
                     )}
                   </div>
                 );
@@ -232,28 +330,11 @@ export function CouncilReviewCard({ update }) {
             <p className="text-xs text-ink-500 dark:text-slate-400">{t('council.noAgentDetails')}</p>
           )}
 
+          {/* Footer Action Row */}
           <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-            <div className="flex flex-wrap items-center gap-2">
-              {review?.billingSource && (
-                <span
-                  className={cn(
-                    'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ring-inset',
-                    (BILLING_SOURCE_META[review.billingSource] || BILLING_SOURCE_META.managed_pool).cls,
-                  )}
-                >
-                  <Cpu className="h-3 w-3 shrink-0" aria-hidden="true" />
-                  <span>
-                    {t((BILLING_SOURCE_META[review.billingSource] || BILLING_SOURCE_META.managed_pool).labelKey)}
-                  </span>
-                  {review.providerUsed && (
-                    <span className="opacity-75">· {review.providerUsed}</span>
-                  )}
-                </span>
-              )}
-              <span className="text-[11px] text-ink-400 dark:text-slate-400">
-                {t('council.devOnlyHint')}
-              </span>
-            </div>
+            <span className="text-[11px] text-ink-400 dark:text-slate-400">
+              {t('council.devOnlyHint')}
+            </span>
             <Button
               size="sm"
               variant="secondary"

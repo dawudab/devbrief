@@ -70,7 +70,10 @@ export async function enrichChange(change, installationId) {
 }
 
 export function translate(change, customAi = null) {
-  return translateChange(change, { apiKey: GEMINI_API_KEY.value(), model: GEMINI_MODEL.value(), customAi });
+  return translateChange(change, {
+    defaults: getCouncilDefaults(),
+    customAi,
+  });
 }
 
 function safeSecret(secretParam) {

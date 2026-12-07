@@ -5,7 +5,6 @@ import { useWorkspace } from '@/context/WorkspaceContext';
 import { backend } from '@/lib/data';
 import { PageHeader } from '@/components/layout/AppShell';
 import { WebhookLogList } from '@/components/dev/WebhookLogList';
-import { TranslatorPlayground } from '@/components/dev/TranslatorPlayground';
 import { SimulateEventButton } from '@/components/dev/SimulateEventButton';
 import { formatDateTime } from '@/lib/utils';
 
@@ -57,8 +56,6 @@ export function ActivityPage() {
           </ul>
         </div>
       </section>
-
-      <TranslatorPlayground key={`tp-${workspaceId}`} />
 
       <section>
         <h2 className="mb-2.5 text-sm font-semibold text-slate-800 dark:text-slate-200">Recent deliveries</h2>

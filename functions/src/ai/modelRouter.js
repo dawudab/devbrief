@@ -12,27 +12,102 @@ export const COUNCIL_ROLES = [
 ];
 
 export const OPENCODE_FREE_MODELS = [
-  'deepseek-v4-flash-free',
-  'qwen3.6-plus-free',
+  'deepseek-v4.1-flash-free',
   'nemotron-3-ultra-free',
+  'beam-free',
 ];
 
 export const OPENROUTER_FREE_MODEL = 'openrouter/free';
 
-const STRONG_ROLES = new Set(['leadEditor']);
+/**
+ * Role-Matched Free Fleet routing chains on OpenRouter and OpenCode Zen.
+ * Each role tries its specialist primary -> secondary -> openrouter/free safety net.
+ */
+export const ROLE_FREE_CHAINS = {
+  drafter: [
+    { provider: 'opencode', model: 'deepseek-v4.1-flash-free' },
+    { provider: 'openrouter', model: 'google/gemma-4-31b-it:free' },
+    { provider: 'openrouter', model: OPENROUTER_FREE_MODEL },
+  ],
+  translator: [
+    { provider: 'opencode', model: 'deepseek-v4.1-flash-free' },
+    { provider: 'openrouter', model: 'google/gemma-4-31b-it:free' },
+    { provider: 'openrouter', model: OPENROUTER_FREE_MODEL },
+  ],
+  factChecker: [
+    { provider: 'openrouter', model: 'nvidia/nemotron-3-ultra-550b-a55b:free' },
+    { provider: 'opencode', model: 'nemotron-3-ultra-free' },
+    { provider: 'opencode', model: 'beam-free' },
+    { provider: 'openrouter', model: OPENROUTER_FREE_MODEL },
+  ],
+  leadEditor: [
+    { provider: 'openrouter', model: 'nvidia/nemotron-3-ultra-550b-a55b:free' },
+    { provider: 'opencode', model: 'nemotron-3-ultra-free' },
+    { provider: 'opencode', model: 'beam-free' },
+    { provider: 'openrouter', model: OPENROUTER_FREE_MODEL },
+  ],
+  clarity: [
+    { provider: 'openrouter', model: 'google/gemma-4-26b-a4b-it:free' },
+    { provider: 'openrouter', model: 'nvidia/nemotron-3.5-lightning:free' },
+    { provider: 'opencode', model: 'deepseek-v4.1-flash-free' },
+    { provider: 'openrouter', model: OPENROUTER_FREE_MODEL },
+  ],
+  businessImpact: [
+    { provider: 'openrouter', model: 'google/gemma-4-26b-a4b-it:free' },
+    { provider: 'openrouter', model: 'nvidia/nemotron-3.5-lightning:free' },
+    { provider: 'opencode', model: 'deepseek-v4.1-flash-free' },
+    { provider: 'openrouter', model: OPENROUTER_FREE_MODEL },
+  ],
+  antiMonotony: [
+    { provider: 'openrouter', model: 'nvidia/nemotron-3.5-lightning:free' },
+    { provider: 'openrouter', model: 'google/gemma-4-26b-a4b-it:free' },
+    { provider: 'opencode', model: 'deepseek-v4.1-flash-free' },
+    { provider: 'openrouter', model: OPENROUTER_FREE_MODEL },
+  ],
+  redactor: [
+    { provider: 'openrouter', model: 'nvidia/nemotron-3.5-lightning:free' },
+    { provider: 'openrouter', model: 'google/gemma-4-26b-a4b-it:free' },
+    { provider: 'opencode', model: 'deepseek-v4.1-flash-free' },
+    { provider: 'openrouter', model: OPENROUTER_FREE_MODEL },
+  ],
+};
+
+const STRONG_ROLES = new Set(['leadEditor', 'factChecker']);
 
 function isValidKey(val) {
   const s = String(val || '').trim();
   return Boolean(s) && s !== 'disabled' && s !== 'unset';
 }
 
+/**
+ * Robust JSON extractor: strips markdown code fences and preamble/postamble prose
+ * around the outermost JSON object. Tags parse failures with `isMalformedJson = true`.
+ */
 export function extractJson(text) {
-  const cleaned = String(text || '')
-    .trim()
+  const raw = String(text || '').trim();
+  const unfenced = raw
     .replace(/^```(?:json)?\s*/i, '')
     .replace(/\s*```$/i, '')
     .trim();
-  return JSON.parse(cleaned);
+
+  try {
+    return JSON.parse(unfenced);
+  } catch {
+    // Fallback: extract first balanced {...} block when models include preamble or trailing commentary
+    const firstBrace = unfenced.indexOf('{');
+    const lastBrace = unfenced.lastIndexOf('}');
+    if (firstBrace !== -1 && lastBrace > firstBrace) {
+      const sliced = unfenced.slice(firstBrace, lastBrace + 1);
+      try {
+        return JSON.parse(sliced);
+      } catch {
+        // fall through to tagged error
+      }
+    }
+    const err = new Error(`Malformed JSON from AI model: ${raw.slice(0, 160)}`);
+    err.isMalformedJson = true;
+    throw err;
+  }
 }
 
 function parseRoleOverride(entry) {
@@ -75,7 +150,7 @@ function providerApiKey(provider, override, aiConfig, defaults, env, keyContext 
 }
 
 function defaultModelFor(provider, role, complexity, defaults) {
-  const useStrong = STRONG_ROLES.has(role) || (role === 'drafter' && complexity === 'complex');
+  const useStrong = STRONG_ROLES.has(role) || (role === 'drafter' && complexity === 'full');
   if (provider === 'gemini') {
     const fast = defaults?.fastModel || 'gemini-2.5-flash';
     const strong = defaults?.strongModel || fast;
@@ -90,12 +165,41 @@ function defaultModelFor(provider, role, complexity, defaults) {
 }
 
 /**
- * Resolves the active provider, model, API key, and billing source for a council role.
- * Gracefully falls back to the default Gemini model if an override provider's key is missing.
+ * Returns the ordered Role-Matched Free Fleet candidates available with the current keys.
+ */
+export function getRoleFreeFleetCandidates(role, defaults = {}, env = process.env) {
+  const chain = ROLE_FREE_CHAINS[role] || ROLE_FREE_CHAINS.drafter;
+  const out = [];
+  const seen = new Set();
+  for (const item of chain) {
+    const key = platformApiKey(item.provider, defaults, env);
+    if (!isValidKey(key)) continue;
+    const id = `${item.provider}:${item.model}`;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    out.push({
+      provider: item.provider,
+      model: item.model,
+      apiKey: key.trim(),
+      endpointUrl: '',
+      billingSource: 'free_fallback',
+    });
+  }
+  return out;
+}
+
+/**
+ * Resolves the primary provider, model, API key, and billing source for a council role.
+ * Priority:
+ *   1. Role-specific BYOK/workspace override (if key configured)
+ *   2. Active BYOK context keys (personal or workspace shared)
+ *   3. Legacy workspace custom AI provider
+ *   4. Role-Matched Free Fleet (OpenRouter / OpenCode Zen) — default active tier when free keys are available
+ *   5. Gemini managed pool fallback (when only GEMINI_API_KEY is configured)
  */
 export function resolveRoleModel({
   role,
-  complexity = 'standard',
+  complexity = 'full',
   aiConfig = null,
   defaults = {},
   env = process.env,
@@ -109,31 +213,7 @@ export function resolveRoleModel({
   const isByokContext =
     keyContext?.billingSource === 'byok_personal' || keyContext?.billingSource === 'byok_workspace';
 
-  // If workspace managed quota is exhausted and no BYOK is active, go straight to free fallback
-  if (keyContext?.forceFreeFallback && !isByokContext) {
-    const orKey = platformApiKey('openrouter', defaults, env);
-    if (isValidKey(orKey)) {
-      return {
-        provider: 'openrouter',
-        model: OPENROUTER_FREE_MODEL,
-        apiKey: orKey.trim(),
-        endpointUrl: '',
-        fallbackUsed: true,
-        billingSource: 'free_fallback',
-      };
-    }
-    const ocKey = platformApiKey('opencode', defaults, env);
-    if (isValidKey(ocKey)) {
-      return {
-        provider: 'opencode',
-        model: OPENCODE_FREE_MODELS[0],
-        apiKey: ocKey.trim(),
-        endpointUrl: '',
-        fallbackUsed: true,
-        billingSource: 'free_fallback',
-      };
-    }
-  }
+  const freeFleet = getRoleFreeFleetCandidates(role, defaults, env);
 
   const fallbackGemini = {
     provider: 'gemini',
@@ -146,6 +226,7 @@ export function resolveRoleModel({
       : 'managed_pool',
   };
 
+  // 1. Explicit per-role override
   const override = parseRoleOverride(mergedRoleModels?.[role]);
   if (override) {
     const key = providerApiKey(override.provider, override, aiConfig, defaults, env, keyContext);
@@ -160,17 +241,20 @@ export function resolveRoleModel({
         billingSource: usingByok ? (keyContext?.billingSource || 'byok_workspace') : 'managed_pool',
       };
     }
-    logger.warn('Role model override API key missing; falling back to default Gemini model', {
+    logger.warn('Role model override API key missing; falling back to default model', {
       role,
       requestedProvider: override.provider,
       requestedModel: override.model,
     });
+    if (freeFleet.length > 0) {
+      return { ...freeFleet[0], fallbackUsed: true };
+    }
     return { ...fallbackGemini, fallbackUsed: true };
   }
 
-  // If caller has BYOK keys configured without an explicit role override, use their first configured BYOK key
+  // 2. Active BYOK context without explicit per-role override
   if (isByokContext && keyContext?.byokKeys) {
-    const byokOrder = ['gemini', 'openrouter', 'deepseek', 'openai', 'anthropic', 'opencode'];
+    const byokOrder = ['openrouter', 'gemini', 'deepseek', 'openai', 'anthropic', 'opencode'];
     for (const p of byokOrder) {
       if (isValidKey(keyContext.byokKeys[p])) {
         return {
@@ -185,7 +269,7 @@ export function resolveRoleModel({
     }
   }
 
-  // Respect legacy workspace custom AI provider when configured
+  // 3. Legacy workspace custom AI provider
   if (aiConfig?.provider && aiConfig.provider !== 'default' && isValidKey(aiConfig?.apiKey)) {
     const provider = String(aiConfig.provider).toLowerCase();
     return {
@@ -198,32 +282,15 @@ export function resolveRoleModel({
     };
   }
 
-  // If Gemini platform key is missing, try other configured managed/free providers automatically
-  if (!isValidKey(fallbackGemini.apiKey)) {
-    const orKey = platformApiKey('openrouter', defaults, env);
-    if (isValidKey(orKey)) {
-      return {
-        provider: 'openrouter',
-        model: OPENROUTER_FREE_MODEL,
-        apiKey: orKey.trim(),
-        endpointUrl: '',
-        fallbackUsed: true,
-        billingSource: 'free_fallback',
-      };
-    }
-    const ocKey = platformApiKey('opencode', defaults, env);
-    if (isValidKey(ocKey)) {
-      return {
-        provider: 'opencode',
-        model: OPENCODE_FREE_MODELS[0],
-        apiKey: ocKey.trim(),
-        endpointUrl: '',
-        fallbackUsed: true,
-        billingSource: 'free_fallback',
-      };
-    }
+  // 4. Role-Matched Free Fleet (default active tier when OpenRouter or OpenCode keys are configured)
+  if (freeFleet.length > 0) {
+    return {
+      ...freeFleet[0],
+      fallbackUsed: Boolean(keyContext?.forceFreeFallback),
+    };
   }
 
+  // 5. Gemini managed pool when OpenRouter/OpenCode keys are not configured
   return fallbackGemini;
 }
 
@@ -251,6 +318,13 @@ export function isQuotaOrBillingError(err) {
   if (status === 402 || status === 429 || status === 503) return true;
   const msg = String(err.message || err);
   return /\b(402|429|503|RESOURCE_EXHAUSTED)\b/i.test(msg);
+}
+
+function isRetryableFailoverError(err) {
+  if (!err) return false;
+  if (isQuotaOrBillingError(err) || err.isMalformedJson) return true;
+  const status = Number(err.status || err.statusCode || err.code);
+  return status === 400 || status === 404 || status === 408 || status >= 500;
 }
 
 async function callGeminiAdapter({ apiKey, model, systemPrompt, userPrompt, temperature, jsonSchema, fetchImpl }) {
@@ -310,7 +384,7 @@ async function callOpenAICompatibleAdapter({
       temperature,
       response_format: { type: 'json_object' },
       messages: [
-        { role: 'system', content: `${systemPrompt || 'You are DevBrief.'}\nRespond strictly with valid JSON.` },
+        { role: 'system', content: `${systemPrompt || 'You are DevBrief.'}\nRespond strictly with a single valid JSON object. No markdown fences, no commentary.` },
         { role: 'user', content: userPrompt },
       ],
     }),
@@ -325,7 +399,11 @@ async function callOpenAICompatibleAdapter({
   }
   const data = await res.json();
   const text = data.choices?.[0]?.message?.content;
-  if (!text) throw new Error(`Empty response from ${provider}`);
+  if (!text) {
+    const err = new Error(`Empty response from ${provider}`);
+    err.isMalformedJson = true;
+    throw err;
+  }
   return extractJson(text);
 }
 
@@ -355,7 +433,11 @@ async function callAnthropicAdapter({ apiKey, model, systemPrompt, userPrompt, t
   }
   const data = await res.json();
   const text = (data.content || []).map((c) => c.text || '').join('');
-  if (!text) throw new Error('Empty response from Anthropic');
+  if (!text) {
+    const err = new Error('Empty response from Anthropic');
+    err.isMalformedJson = true;
+    throw err;
+  }
   return extractJson(text);
 }
 
@@ -395,54 +477,61 @@ export const PROVIDER_ADAPTERS = {
   anthropic: (args) => callAnthropicAdapter(args),
 };
 
-function buildFreeFailoverChain({ excludeProvider, excludeModel, defaults, env, role, complexity }) {
-  const candidates = [];
-
-  // 1. OpenRouter free router (`openrouter/free`)
-  const orKey = platformApiKey('openrouter', defaults, env);
-  if (isValidKey(orKey) && !(excludeProvider === 'openrouter' && excludeModel === OPENROUTER_FREE_MODEL)) {
-    candidates.push({
-      provider: 'openrouter',
-      model: OPENROUTER_FREE_MODEL,
-      apiKey: orKey.trim(),
-      billingSource: 'free_fallback',
+async function invokeAdapterWithJsonRetry(adapter, args) {
+  try {
+    return await adapter(args);
+  } catch (err) {
+    if (!err?.isMalformedJson) throw err;
+    logger.warn('AI model returned malformed JSON; retrying once with stricter JSON instruction', {
+      provider: args.provider,
+      model: args.model,
+    });
+    return adapter({
+      ...args,
+      temperature: 0.05,
+      systemPrompt: `${args.systemPrompt}\n\nCRITICAL: Your previous output was not valid JSON. Output ONLY a single raw JSON object starting with { and ending with }. Do NOT include markdown fences, explanations, or extra text.`,
     });
   }
+}
 
-  // 2. OpenCode Zen free models
-  const ocKey = platformApiKey('opencode', defaults, env);
-  if (isValidKey(ocKey)) {
-    for (const model of OPENCODE_FREE_MODELS) {
-      if (excludeProvider === 'opencode' && excludeModel === model) continue;
-      candidates.push({
-        provider: 'opencode',
-        model,
-        apiKey: ocKey.trim(),
-        billingSource: 'free_fallback',
-      });
-    }
+function buildRoleFailoverChain({ role, complexity, excludeProvider, excludeModel, defaults, env }) {
+  const candidates = [];
+  const seen = new Set([`${excludeProvider}:${excludeModel}`]);
+
+  // 1. Remaining Role-Matched Free Fleet models -> openrouter/free safety net
+  for (const item of getRoleFreeFleetCandidates(role, defaults, env)) {
+    const id = `${item.provider}:${item.model}`;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    candidates.push(item);
   }
 
-  // 3. Secondary managed DeepSeek fallback if configured
+  // 2. Secondary managed DeepSeek fallback if configured
   const dsKey = platformApiKey('deepseek', defaults, env);
   if (isValidKey(dsKey) && excludeProvider !== 'deepseek') {
-    candidates.push({
-      provider: 'deepseek',
-      model: defaultModelFor('deepseek', role, complexity, defaults),
-      apiKey: dsKey.trim(),
-      billingSource: 'managed_pool',
-    });
+    const dsModel = defaultModelFor('deepseek', role, complexity, defaults);
+    const id = `deepseek:${dsModel}`;
+    if (!seen.has(id)) {
+      seen.add(id);
+      candidates.push({
+        provider: 'deepseek',
+        model: dsModel,
+        apiKey: dsKey.trim(),
+        endpointUrl: '',
+        billingSource: 'managed_pool',
+      });
+    }
   }
 
   return candidates;
 }
 
 /**
- * Provider-agnostic role model invocation with automatic free-model failover on 402/429/503.
+ * Provider-agnostic role model invocation with malformed-JSON retry and Role-Matched Free Fleet failover.
  */
 export async function invokeRoleModel({
   role,
-  complexity = 'standard',
+  complexity = 'full',
   aiConfig = null,
   systemPrompt = '',
   userPrompt = '',
@@ -495,7 +584,8 @@ export async function invokeRoleModel({
     resolved.billingSource === 'byok_personal' || resolved.billingSource === 'byok_workspace';
 
   try {
-    const data = await adapter({
+    const data = await invokeAdapterWithJsonRetry(adapter, {
+      provider: resolved.provider,
       apiKey: resolved.apiKey,
       model: resolved.model,
       endpointUrl: resolved.endpointUrl,
@@ -515,39 +605,39 @@ export async function invokeRoleModel({
       billingSource: resolved.billingSource,
     };
   } catch (primaryErr) {
-    // If a user's own BYOK key fails with 401/402/429, tag it as a BYOK error so the caller gets an actionable message
     if (isByok && (isAuthError(primaryErr) || isQuotaOrBillingError(primaryErr))) {
       primaryErr.isByokError = true;
       throw primaryErr;
     }
 
-    if (!isQuotaOrBillingError(primaryErr)) throw primaryErr;
+    if (!isRetryableFailoverError(primaryErr)) throw primaryErr;
 
-    // Automatic free-model failover chain: OpenRouter free -> OpenCode Zen free -> DeepSeek
-    const failoverChain = buildFreeFailoverChain({
+    const failoverChain = buildRoleFailoverChain({
+      role,
+      complexity,
       excludeProvider: resolved.provider,
       excludeModel: resolved.model,
       defaults,
       env,
-      role,
-      complexity,
     });
 
     let lastErr = primaryErr;
     for (const candidate of failoverChain) {
       try {
-        logger.warn('Primary AI provider hit 402/429/503; attempting automatic failover', {
+        logger.warn('Primary AI model failed; failing over to next Role-Matched Free Fleet candidate', {
           role,
           primaryProvider: resolved.provider,
+          primaryModel: resolved.model,
           primaryStatus: primaryErr.status || null,
           fallbackProvider: candidate.provider,
           fallbackModel: candidate.model,
           billingSource: candidate.billingSource,
         });
-        const data = await PROVIDER_ADAPTERS[candidate.provider]({
+        const data = await invokeAdapterWithJsonRetry(PROVIDER_ADAPTERS[candidate.provider], {
+          provider: candidate.provider,
           apiKey: candidate.apiKey,
           model: candidate.model,
-          endpointUrl: '',
+          endpointUrl: candidate.endpointUrl,
           systemPrompt,
           userPrompt,
           temperature,
@@ -570,7 +660,7 @@ export async function invokeRoleModel({
           billingSource: candidate.billingSource,
         };
       } catch (fbErr) {
-        logger.warn('AI fallback provider failed', {
+        logger.warn('AI fallback candidate failed', {
           role,
           fallbackProvider: candidate.provider,
           fallbackModel: candidate.model,

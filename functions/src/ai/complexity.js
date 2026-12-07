@@ -79,10 +79,9 @@ export function compileMultiCommitChange(input) {
 }
 
 /**
- * Classifies an incoming normalized push/PR payload into one of three council tiers:
- * - 'simple'   : Fast Pass (Drafter + Lightweight Fact-Check/Anti-Monotony)
- * - 'standard' : Core Council (Drafter -> 3 Parallel Critics -> Lead Editor)
- * - 'complex'  : Full 6-Agent Council (Drafter -> 5 Parallel Critics -> Lead Editor -> Revision Loop)
+ * Classifies an incoming normalized push/PR payload into one of two council depths:
+ * - 'light' : Light Council (tiny 1–2 file styling/copy tweaks: Drafter -> Fact-Checker, Clarity, Anti-Monotony -> Lead Editor)
+ * - 'full'  : Full 6-Agent Council (everything else: Drafter -> All 5 Parallel Critics -> Lead Editor -> Revision Loop)
  */
 export function classifyUpdateComplexity(eventPayload = {}) {
   const commits = Array.isArray(eventPayload.commits) ? eventPayload.commits : [];
@@ -148,25 +147,15 @@ export function classifyUpdateComplexity(eventPayload = {}) {
     reasons.push('trivial_styling_or_copy');
   }
 
-  let tier = 'standard';
-  if (
-    isMergedPr ||
-    commitCount >= 3 ||
-    filesChanged >= 8 ||
-    linesChanged >= 200 ||
-    moduleCount >= 3 ||
-    score >= 55
-  ) {
-    tier = 'complex';
-  } else if (
+  const isLightCandidate =
     !isPr &&
     commitCount === 1 &&
     filesChanged <= 2 &&
     linesChanged < 30 &&
-    moduleCount <= 1
-  ) {
-    tier = 'simple';
-  }
+    moduleCount <= 1 &&
+    (isTrivialStylingOrCopy || linesChanged <= 15);
+
+  const tier = isLightCandidate ? 'light' : 'full';
 
   return {
     tier,

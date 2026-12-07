@@ -154,89 +154,114 @@ function buildDemoTranslations(summary) {
 }
 
 function buildDemoCouncilReview(change, isPublished, atMs, i) {
-  const tier = !isPublished ? 'complex' : change.kind === 'pull_request_merged' ? 'complex' : i % 3 === 0 ? 'simple' : 'standard';
+  const tier = !isPublished ? 'full' : change.kind === 'pull_request_merged' || i % 3 !== 0 ? 'full' : 'light';
   const isClean = isPublished;
+  const filesCount = change.stats?.filesChanged || change.stats?.files?.length || 2;
+  const firstFile = change.stats?.files?.[0] || 'storefront module';
   const baseAgents = [
     {
       role: 'factChecker',
       status: isClean ? 'pass' : 'flag',
-      confidence: isClean ? 98 : 64,
+      confidence: isClean ? 96 : 64,
+      note: isClean
+        ? `Verified ${filesCount} changed file(s) including ${firstFile}; no fabricated bug fixes or unverified live claims.`
+        : `Flagged 1 claim in ${firstFile} that needs manual confirmation against the commit diff before publishing.`,
       issues: isClean ? [] : ['One detail should be double-checked against the latest commit diff before publishing.'],
       suggestions: isClean ? ['Every claim matches the committed files and PR scope.'] : ['Confirm scope wording or click Run Full Council.'],
-      provider: 'gemini',
-      model: 'gemini-2.5-flash',
+      provider: 'openrouter',
+      model: 'nvidia/nemotron-3-ultra-550b-a55b:free',
+      providerUsed: 'openrouter',
+      modelUsed: 'nvidia/nemotron-3-ultra-550b-a55b:free',
     },
     {
       role: 'clarity',
       status: 'pass',
-      confidence: 95,
+      confidence: 94,
+      note: 'Removed technical jargon so non-technical owners can scan the customer impact in seconds.',
       issues: [],
-      suggestions: ['Removed technical jargon so non-technical owners can scan in seconds.'],
-      provider: 'gemini',
-      model: 'gemini-2.5-flash',
+      suggestions: [],
+      provider: 'openrouter',
+      model: 'google/gemma-4-26b-a4b-it:free',
+      providerUsed: 'openrouter',
+      modelUsed: 'google/gemma-4-26b-a4b-it:free',
     },
     {
       role: 'antiMonotony',
       status: isClean && i % 4 === 0 ? 'revise' : 'pass',
-      confidence: 94,
+      confidence: 92,
+      note: 'Compared against the last 8 workspace updates; headline opening and bullet cadence are distinct.',
       issues: [],
       suggestions: ['Varied headline phrasing from the previous 8 workspace updates.'],
-      provider: 'gemini',
-      model: 'gemini-2.5-flash',
+      provider: 'openrouter',
+      model: 'nvidia/nemotron-3.5-lightning:free',
+      providerUsed: 'openrouter',
+      modelUsed: 'nvidia/nemotron-3.5-lightning:free',
     },
   ];
-  if (tier === 'complex') {
+  if (tier === 'full') {
     baseAgents.push(
       {
         role: 'businessImpact',
         status: 'pass',
-        confidence: 96,
+        confidence: 95,
+        note: 'Framed the update around concrete customer experience and conversion reliability rather than internal code steps.',
         issues: [],
-        suggestions: ['Highlighted clear customer and revenue-path impact.'],
-        provider: 'gemini',
-        model: 'gemini-2.5-flash',
+        suggestions: [],
+        provider: 'openrouter',
+        model: 'google/gemma-4-26b-a4b-it:free',
+        providerUsed: 'openrouter',
+        modelUsed: 'google/gemma-4-26b-a4b-it:free',
       },
       {
         role: 'redactor',
         status: 'pass',
-        confidence: 99,
+        confidence: 98,
+        note: 'Confirmed zero internal file paths, collection names, secrets, or stack traces appear in client prose.',
         issues: [],
-        suggestions: ['Confirmed zero internal paths, tokens, or stack traces exposed.'],
-        provider: 'gemini',
-        model: 'gemini-2.5-flash',
-      },
-      {
-        role: 'leadEditor',
-        status: 'pass',
-        confidence: isClean ? 97 : 78,
-        issues: [],
-        suggestions: ['Synthesized EN, FR, and AR briefs with clean plain-language formatting.'],
-        provider: 'gemini',
-        model: 'gemini-2.5-pro',
+        suggestions: [],
+        provider: 'openrouter',
+        model: 'nvidia/nemotron-3.5-lightning:free',
+        providerUsed: 'openrouter',
+        modelUsed: 'nvidia/nemotron-3.5-lightning:free',
       },
     );
-  } else if (tier === 'standard') {
-    baseAgents.push({
-      role: 'leadEditor',
-      status: 'pass',
-      confidence: 96,
-      issues: [],
-      suggestions: ['Synthesized final trilingual brief after parallel critic checks.'],
-      provider: 'gemini',
-      model: 'gemini-2.5-pro',
-    });
   }
+  const revisionsMade = isClean
+    ? [
+        'Replaced developer commit phrasing with plain-language customer outcomes.',
+        'Removed internal file references and tightened bullets for mobile scanning.',
+      ]
+    : ['Held draft for developer confirmation on scope wording before publishing to client.'];
+
+  baseAgents.push({
+    role: 'leadEditor',
+    status: 'pass',
+    confidence: isClean ? 95 : 78,
+    note: isClean
+      ? `Synthesized verified EN, FR, and AR brief across ${filesCount} changed file(s).`
+      : 'Synthesized draft brief and flagged scope detail for developer review.',
+    revisionsMade,
+    issues: [],
+    suggestions: revisionsMade,
+    provider: 'openrouter',
+    model: 'nvidia/nemotron-3-ultra-550b-a55b:free',
+    providerUsed: 'openrouter',
+    modelUsed: 'nvidia/nemotron-3-ultra-550b-a55b:free',
+  });
+
+  const dynamicScore = isClean ? (tier === 'full' ? 94 + (i % 3) : 91 + (i % 4)) : 68;
   return {
     tier,
     preset: 'detailed_brief',
     overallVerdict: isClean ? 'passed' : 'needs_review',
-    confidence: isClean ? (tier === 'complex' ? 97 : 95) : 68,
+    confidence: dynamicScore,
     revisionLoops: !isClean ? 1 : i % 5 === 0 ? 1 : 0,
     factCheckerFlags: isClean ? 0 : 1,
-    billingSource: i % 4 === 0 ? 'free_fallback' : 'managed_pool',
-    providerUsed: i % 4 === 0 ? 'openrouter' : 'gemini',
+    billingSource: 'free_fallback',
+    providerUsed: 'openrouter',
+    revisionsMade,
     agents: baseAgents,
-    totalDurationMs: tier === 'simple' ? 420 : tier === 'standard' ? 980 : 1640,
+    totalDurationMs: tier === 'light' ? 680 : 1490,
     generatedAt: atMs + 2000,
   };
 }

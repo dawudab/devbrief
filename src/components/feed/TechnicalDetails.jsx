@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { GitBranch, GitCommitHorizontal, GitMerge, GitPullRequest, ExternalLink, FileCode2, RefreshCw, ChevronDown } from 'lucide-react';
-import { useAITranslator } from '@/hooks/useAITranslator';
+import { backend } from '@/lib/data';
+import { useWorkspace } from '@/context/WorkspaceContext';
 import { useLanguage } from '@/context/LanguageContext';
 import { useToast } from '@/context/ToastContext';
 import { AISummary } from './AISummary';
@@ -15,7 +16,8 @@ const KIND_META = {
 
 export function TechnicalDetails({ update }) {
   const [showSummary, setShowSummary] = useState(true);
-  const { regenerate, pending } = useAITranslator();
+  const [pending, setPending] = useState(false);
+  const { workspaceId } = useWorkspace();
   const { t } = useLanguage();
   const toast = useToast();
   const kind = KIND_META[update.kind] || KIND_META.push;
@@ -23,12 +25,15 @@ export function TechnicalDetails({ update }) {
   const stats = update.stats || {};
 
   const onRegenerate = async () => {
+    setPending(true);
     try {
-      await regenerate(update.id);
+      await backend.retranslateUpdate(workspaceId, update.id);
       toast.success('Summary regenerated');
       setShowSummary(true);
     } catch (e) {
       toast.error(e);
+    } finally {
+      setPending(false);
     }
   };
 
