@@ -91,7 +91,9 @@ function resolveActiveBackend() {
  * Audit:      subscribeAuditLogs(wsId, cb) — lead_dev only, adminGetAuditLogs({ workspaceId?, action? }) — Super Admin only.
  * Pilot:      submitPilotRequest(data), adminGetPilotRequests() — Super Admin only.
  * Admin:      adminGetDashboard(), adminGetAuditLogs(filters?), adminGetPilotRequests(), adminSetUserPlan(uid, plan), adminSetUserStatus(uid, status),
- *             adminDeleteUser(uid), adminDeleteWorkspace(wsId)
+ *             adminDeleteUser(uid), adminDeleteWorkspace(wsId), adminAddWorkspaceMember(data), adminUpdateMemberRole(data),
+ *             adminRemoveWorkspaceMember(data), adminManageInvites(data), adminSetWorkspacePlan(data),
+ *             adminResetWorkspaceGithub(data), adminLookupUser(data), adminClearUserGithubInstall(data)
  * Testing:    simulateEvent(wsId)
  */
 export const backend = new Proxy(

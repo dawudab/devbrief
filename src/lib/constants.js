@@ -93,4 +93,5 @@ export const AUDIT_ACTION_META = {
   'member.role_changed': { label: 'Role changed', tone: 'violet' },
   'member.invited': { label: 'Member invited', tone: 'sky' },
   'member.removed': { label: 'Member removed', tone: 'rose' },
+  'workspace.plan_changed': { label: 'Plan changed', tone: 'brand' },
 };

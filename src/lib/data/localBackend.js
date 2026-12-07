@@ -4,6 +4,7 @@ import { heuristicTranslate, withSemanticCheck } from '@shared/translator-core.j
 import { getMasterRepo, masterRepoFields, matchesMasterRepo } from '@shared/master-repo.js';
 import {
   ADMIN_ROLES,
+  ALL_ROLES,
   MAX_LEAD_DEVS,
   TECH_ROLES,
   countLeadDevs,
@@ -1334,6 +1335,227 @@ export function createLocalBackend() {
       }
       store.remove(wsPath(wsId));
       return { ok: true, workspaceId: wsId };
+    },
+
+    async adminAddWorkspaceMember({ workspaceId, email, role }) {
+      assertSuperAdmin();
+      const cleanEmail = String(email || '').trim().toLowerCase();
+      if (!cleanEmail || !cleanEmail.includes('@')) throw new Error('Enter a valid user email address');
+      if (!ALL_ROLES.includes(role)) throw new Error('Invalid workspace role');
+      const ws = store.get(wsPath(workspaceId));
+      if (!ws) throw new Error('Workspace not found');
+      const targetUser = store.list('users').find((u) => String(u.email || '').toLowerCase() === cleanEmail);
+      if (!targetUser) throw new Error(`No DevBrief user found with email ${cleanEmail}`);
+      const uid = targetUser.id;
+      if (role === 'lead_dev' && ws.members?.[uid] !== 'lead_dev' && countLeadDevs(ws.members) >= MAX_LEAD_DEVS) {
+        throw new Error(`This workspace already has the maximum of ${MAX_LEAD_DEVS} Lead Developers.`);
+      }
+      const displayName = targetUser.displayName || cleanEmail.split('@')[0];
+      store.update(wsPath(workspaceId), {
+        members: { ...(ws.members || {}), [uid]: role },
+        profiles: {
+          ...(ws.profiles || {}),
+          [uid]: { name: displayName, title: '', whatsapp: '', email: cleanEmail },
+        },
+        ...(role === 'owner' && !ws.ownerId ? { ownerId: uid } : {}),
+      });
+      setMemberDoc(workspaceId, uid, { role, displayName, email: cleanEmail, joinedAt: Date.now() });
+      const prevIds = targetUser.workspaceIds || [];
+      if (!prevIds.includes(workspaceId)) {
+        store.update(`users/${uid}`, { workspaceIds: [...prevIds, workspaceId] });
+      }
+      auditLog(workspaceId, {
+        action: 'member.role_changed',
+        actorUid: 'devsync-super-admin',
+        actorName: 'Super Admin',
+        actorRole: 'super_admin',
+        targetType: 'member',
+        targetId: uid,
+        summary: `Super Admin added ${displayName} (${cleanEmail}) directly as ${role}`,
+      });
+      return { ok: true, uid, displayName, email: cleanEmail, role };
+    },
+
+    async adminUpdateMemberRole({ workspaceId, targetUid, newRole }) {
+      assertSuperAdmin();
+      if (!ALL_ROLES.includes(newRole)) throw new Error('Invalid role');
+      const ws = store.get(wsPath(workspaceId));
+      if (!ws || !ws.members?.[targetUid]) throw new Error('Member not found');
+      const prevRole = ws.members[targetUid];
+      if (newRole === 'lead_dev' && prevRole !== 'lead_dev' && countLeadDevs(ws.members) >= MAX_LEAD_DEVS) {
+        throw new Error(`A workspace can have at most ${MAX_LEAD_DEVS} Lead Developers.`);
+      }
+      store.update(wsPath(workspaceId), {
+        members: { ...ws.members, [targetUid]: newRole },
+        ...(newRole === 'owner' && !ws.ownerId ? { ownerId: targetUid } : {}),
+      });
+      setMemberDoc(workspaceId, targetUid, { role: newRole });
+      auditLog(workspaceId, {
+        action: 'member.role_changed',
+        actorUid: 'devsync-super-admin',
+        actorName: 'Super Admin',
+        actorRole: 'super_admin',
+        targetType: 'member',
+        targetId: targetUid,
+        summary: `Super Admin changed ${ws.profiles?.[targetUid]?.name || targetUid}'s role from ${prevRole} to ${newRole}`,
+      });
+      return { ok: true, targetUid, newRole };
+    },
+
+    async adminRemoveWorkspaceMember({ workspaceId, targetUid }) {
+      assertSuperAdmin();
+      const ws = store.get(wsPath(workspaceId));
+      if (!ws || !ws.members?.[targetUid]) throw new Error('Member not found');
+      const targetName = ws.profiles?.[targetUid]?.name || targetUid;
+      const targetRole = ws.members[targetUid];
+      const members = { ...ws.members };
+      const profiles = { ...ws.profiles };
+      delete members[targetUid];
+      delete profiles[targetUid];
+      const nextOwner = ws.ownerId === targetUid ? Object.entries(members).find(([, r]) => r === 'owner')?.[0] || null : ws.ownerId;
+      store.update(wsPath(workspaceId), { members, profiles, ownerId: nextOwner });
+      store.remove(memberPath(workspaceId, targetUid));
+      const uDoc = store.get(`users/${targetUid}`);
+      if (uDoc) {
+        store.update(`users/${targetUid}`, { workspaceIds: (uDoc.workspaceIds || []).filter((i) => i !== workspaceId) });
+      }
+      auditLog(workspaceId, {
+        action: 'member.removed',
+        actorUid: 'devsync-super-admin',
+        actorName: 'Super Admin',
+        actorRole: 'super_admin',
+        targetType: 'member',
+        targetId: targetUid,
+        summary: `Super Admin removed ${targetName} (${targetRole}) from workspace`,
+      });
+      return { ok: true, targetUid };
+    },
+
+    async adminManageInvites({ workspaceId, action, role, inviteCode }) {
+      assertSuperAdmin();
+      const ws = store.get(wsPath(workspaceId));
+      if (!ws) throw new Error('Workspace not found');
+      if (action === 'list') {
+        const invites = store
+          .list('invites')
+          .filter((i) => i.workspaceId === workspaceId)
+          .sort(byDesc('createdAt'));
+        return { invites };
+      }
+      if (action === 'create') {
+        if (!ALL_ROLES.includes(role)) throw new Error('Invalid invite role');
+        const code = generateShortInviteCode();
+        const inv = { code, workspaceId, workspaceName: ws.name, role, createdBy: 'devsync-super-admin', usedBy: null, createdAt: Date.now() };
+        store.set(`invites/${code}`, inv);
+        auditLog(workspaceId, {
+          action: 'member.invited',
+          actorUid: 'devsync-super-admin',
+          actorName: 'Super Admin',
+          actorRole: 'super_admin',
+          targetType: 'invite',
+          targetId: code,
+          summary: `Super Admin generated ${role} invite code (${code})`,
+        });
+        return { ok: true, invite: inv };
+      }
+      if (action === 'revoke') {
+        const cleanCode = String(inviteCode || '').trim().toUpperCase();
+        store.remove(`invites/${cleanCode}`);
+        auditLog(workspaceId, {
+          action: 'member.invited',
+          actorUid: 'devsync-super-admin',
+          actorName: 'Super Admin',
+          actorRole: 'super_admin',
+          targetType: 'invite',
+          targetId: cleanCode,
+          summary: `Super Admin revoked invite code (${cleanCode})`,
+        });
+        return { ok: true, code: cleanCode };
+      }
+      throw new Error('Unsupported invite action');
+    },
+
+    async adminSetWorkspacePlan({ workspaceId, plan }) {
+      assertSuperAdmin();
+      if (!PLAN_IDS.includes(plan)) throw new Error('Invalid subscription plan');
+      const ws = store.get(wsPath(workspaceId));
+      if (!ws) throw new Error('Workspace not found');
+      const prevPlan = ws.plan || 'free';
+      store.update(wsPath(workspaceId), { plan, updatedAt: Date.now() });
+      auditLog(workspaceId, {
+        action: 'workspace.plan_changed',
+        actorUid: 'devsync-super-admin',
+        actorName: 'Super Admin',
+        actorRole: 'super_admin',
+        targetType: 'workspace',
+        targetId: workspaceId,
+        summary: `Super Admin changed workspace plan from ${prevPlan} to ${plan}`,
+      });
+      return { ok: true, workspaceId, plan };
+    },
+
+    async adminResetWorkspaceGithub({ workspaceId, clearFeed = true }) {
+      assertSuperAdmin();
+      const ws = store.get(wsPath(workspaceId));
+      if (!ws) throw new Error('Workspace not found');
+      const prevMaster = getMasterRepo(ws);
+      if (prevMaster?.id) {
+        const lock = store.get(`repoLocks/${prevMaster.id}`);
+        if (lock?.workspaceId === workspaceId) store.remove(`repoLocks/${prevMaster.id}`);
+      }
+      store.update(wsPath(workspaceId), { github: null, githubStatus: 'disconnected', ...masterRepoFields(null, null) });
+      let wiped = false;
+      if (clearFeed !== false) {
+        wipeFeed(workspaceId);
+        wiped = true;
+      }
+      auditLog(workspaceId, {
+        action: 'repo.disconnected',
+        actorUid: 'devsync-super-admin',
+        actorName: 'Super Admin',
+        actorRole: 'super_admin',
+        targetType: 'repository',
+        targetId: String(prevMaster?.id || 'none'),
+        summary: `Super Admin force-disconnected ${prevMaster?.fullName || 'GitHub'} and released repo lock${wiped ? ' (feed cleared)' : ' (feed kept)'}`,
+      });
+      return { ok: true, workspaceId, releasedRepoId: prevMaster?.id || null, wiped };
+    },
+
+    async adminLookupUser({ query: q }) {
+      assertSuperAdmin();
+      const needle = String(q || '').trim().toLowerCase();
+      if (!needle) return { users: [] };
+      const rawWorkspaces = store.list('workspaces');
+      const users = store
+        .list('users')
+        .filter((u) => u.id !== 'devsync-super-admin')
+        .filter(
+          (u) =>
+            u.id.toLowerCase().includes(needle) ||
+            String(u.displayName || '').toLowerCase().includes(needle) ||
+            String(u.email || '').toLowerCase().includes(needle),
+        )
+        .map((u) => ({
+          uid: u.id,
+          displayName: u.displayName || 'User',
+          email: u.email || null,
+          plan: normalizePlan(u.plan),
+          status: normalizeAccountStatus(u.status),
+          githubInstallationId: u.githubInstallationId ?? null,
+          githubAccountLogin: u.githubAccountLogin ?? null,
+          workspaces: rawWorkspaces
+            .filter((w) => w.members?.[u.id])
+            .map((w) => ({ id: w.id, name: w.name || w.id, role: w.members[u.id] })),
+        }));
+      return { users };
+    },
+
+    async adminClearUserGithubInstall({ targetUid }) {
+      assertSuperAdmin();
+      const u = store.get(`users/${targetUid}`);
+      const prevInstallId = u?.githubInstallationId ?? null;
+      store.update(`users/${targetUid}`, { githubInstallationId: null, githubAccountLogin: null, updatedAt: Date.now() });
+      return { ok: true, targetUid, clearedInstallationId: prevInstallId };
     },
   };
 }

@@ -18,11 +18,12 @@ import {
   Mail,
   MessageCircle,
   Rocket,
+  Unplug,
 } from 'lucide-react';
 import { Github } from '@/components/ui/GithubIcon';
 import { backend } from '@/lib/data';
 import { PLAN_IDS } from '@/lib/plans';
-import { AUDIT_ACTION_META, roleMeta } from '@/lib/constants';
+import { AUDIT_ACTION_META } from '@/lib/constants';
 import { mailtoLink, whatsappLink } from '@/lib/contact';
 import { useAuth } from '@/context/AuthContext';
 import { useLanguage } from '@/context/LanguageContext';
@@ -34,6 +35,8 @@ import { Sheet } from '@/components/ui/Sheet';
 import { Select } from '@/components/ui/Select';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { AuditLogList } from '@/components/settings/AuditLogList';
+import { WorkspaceControlDrawer } from '@/components/admin/WorkspaceControlDrawer';
+import { ConfirmActionModal } from '@/components/ui/ConfirmActionModal';
 import { CardSkeleton } from '@/components/ui/Feedback';
 import { ThemeToggle } from '@/components/ui/ThemeToggle';
 import { BrandLogo } from '@/components/ui/BrandLogo';
@@ -87,8 +90,15 @@ export function AdminPage() {
   const [statusTarget, setStatusTarget] = useState(null); // { user, nextStatus }
   const [deleteUserTarget, setDeleteUserTarget] = useState(null);
   const [deleteUserConfirmText, setDeleteUserConfirmText] = useState('');
-  const [inspectWs, setInspectWs] = useState(null);
+  const [inspectWsId, setInspectWsId] = useState(null);
   const [deleteWsTarget, setDeleteWsTarget] = useState(null);
+  const [clearGhTarget, setClearGhTarget] = useState(null);
+  const [clearingGh, setClearingGh] = useState(false);
+
+  const inspectWs = useMemo(
+    () => (dashboard?.workspaces || []).find((w) => w.id === inspectWsId) || null,
+    [dashboard, inspectWsId],
+  );
 
   const loadDashboard = useCallback(
     async (silent = false) => {
@@ -237,7 +247,7 @@ export function AdminPage() {
       await backend.adminDeleteWorkspace(deleteWsTarget.id);
       toast.success(t('admin.wsDeleted'));
       setDeleteWsTarget(null);
-      if (inspectWs?.id === deleteWsTarget.id) setInspectWs(null);
+      if (inspectWs?.id === deleteWsTarget.id) setInspectWsId(null);
       await loadDashboard(true);
     } catch (err) {
       toast.error(err);
@@ -453,8 +463,29 @@ export function AdminPage() {
                         <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-500 dark:text-slate-400">
                           {u.email && <span className="truncate">{u.email}</span>}
                           <span>· {t('admin.workspacesCount', { count: u.workspaceCount })}</span>
+                          {u.githubInstallationId && (
+                            <span className="inline-flex items-center gap-1 font-mono text-[11px] text-brand-700 dark:text-brand-300">
+                              <Github className="h-3 w-3" /> #{u.githubInstallationId}
+                              {u.githubAccountLogin ? ` (@${u.githubAccountLogin})` : ''}
+                            </span>
+                          )}
                           {u.createdAt && <span>· {formatDate(u.createdAt, lang)}</span>}
                         </div>
+                        {u.workspaces?.length > 0 && (
+                          <div className="mt-1.5 flex flex-wrap gap-1.5">
+                            {u.workspaces.map((uw) => (
+                              <button
+                                key={uw.id}
+                                type="button"
+                                onClick={() => setInspectWsId(uw.id)}
+                                className="inline-flex items-center gap-1 rounded-full bg-white px-2 py-0.5 text-[11px] font-medium text-ink-700 ring-1 ring-inset ring-ink-200 transition hover:bg-brand-50 hover:text-brand-700 hover:ring-brand-200 dark:bg-slate-900 dark:text-slate-300 dark:ring-slate-700 dark:hover:bg-brand-500/15 dark:hover:text-brand-300"
+                              >
+                                <span className="max-w-[140px] truncate">{uw.name}</span>
+                                <span className="text-ink-400 dark:text-slate-500">· {t(`role.${uw.role}Short`)}</span>
+                              </button>
+                            ))}
+                          </div>
+                        )}
                       </div>
                     </div>
 
@@ -477,6 +508,18 @@ export function AdminPage() {
                           ))}
                         </Select>
                       </label>
+
+                      {/* Reset User's GitHub Link */}
+                      {u.githubInstallationId && (
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          icon={Unplug}
+                          onClick={() => setClearGhTarget(u)}
+                        >
+                          Reset GitHub Link
+                        </Button>
+                      )}
 
                       {/* Suspend / Reactivate */}
                       <Button
@@ -576,7 +619,7 @@ export function AdminPage() {
                       size="sm"
                       variant="secondary"
                       icon={Eye}
-                      onClick={() => setInspectWs(ws)}
+                      onClick={() => setInspectWsId(ws.id)}
                     >
                       {t('admin.inspectBtn')}
                     </Button>
@@ -784,63 +827,43 @@ export function AdminPage() {
         </form>
       </Sheet>
 
-      {/* Inspect Workspace Details Modal */}
-      <Sheet
-        open={Boolean(inspectWs)}
-        onClose={() => setInspectWs(null)}
-        title={inspectWs?.name || t('admin.inspectTitle')}
-        subtitle={inspectWs?.tagline || inspectWs?.id}
-      >
-        {inspectWs && (
-          <div className="space-y-4">
-            <div className="grid grid-cols-3 gap-2 rounded-2xl bg-ink-50 p-3 text-center ring-1 ring-inset ring-ink-200/70 dark:bg-slate-800/70 dark:ring-slate-800">
-              <div>
-                <p className="font-display text-lg font-bold text-ink-900 dark:text-slate-100">{inspectWs.memberCount}</p>
-                <p className="text-[11px] text-ink-500 dark:text-slate-400">{t('admin.wsMembersCount', { count: inspectWs.memberCount })}</p>
-              </div>
-              <div className="border-x border-ink-200/70 dark:border-slate-800">
-                <p className="font-display text-lg font-bold text-ink-900 dark:text-slate-100">{inspectWs.eventCount}</p>
-                <p className="text-[11px] text-ink-500 dark:text-slate-400">{t('nav.feed')}</p>
-              </div>
-              <div>
-                <p className="font-display text-lg font-bold text-ink-900 dark:text-slate-100">{inspectWs.ticketCount}</p>
-                <p className="text-[11px] text-ink-500 dark:text-slate-400">{t('nav.requests')}</p>
-              </div>
-            </div>
+      {/* Workspace Support & Control Drawer */}
+      <WorkspaceControlDrawer
+        workspace={inspectWs}
+        onClose={() => setInspectWsId(null)}
+        onMutated={() => loadDashboard(true)}
+      />
 
-            <div className="rounded-2xl bg-ink-50 p-3.5 text-xs ring-1 ring-inset ring-ink-200/70 dark:bg-slate-800/70 dark:ring-slate-800">
-              <div className="flex items-center justify-between">
-                <span className="font-semibold text-ink-700 dark:text-slate-300">GitHub Master Repo</span>
-                <span className="font-mono text-ink-900 dark:text-slate-100">{inspectWs.masterRepo || t('admin.noRepo')}</span>
-              </div>
-              <div className="mt-2 flex items-center justify-between">
-                <span className="font-semibold text-ink-700 dark:text-slate-300">{t('admin.planLabel')}</span>
-                <Badge tone={PLAN_TONE[inspectWs.plan] || 'ink'}>{t(`plan.${inspectWs.plan || 'free'}`)}</Badge>
-              </div>
-            </div>
-
-            <div>
-              <h4 className="mb-2 text-xs font-semibold uppercase tracking-wider text-ink-400 dark:text-slate-400">
-                {t('admin.wsMembersCount', { count: inspectWs.members?.length || 0 })}
-              </h4>
-              <ul className="space-y-2">
-                {(inspectWs.members || []).map((m) => (
-                  <li
-                    key={m.uid}
-                    className="flex items-center justify-between gap-2 rounded-xl bg-white p-2.5 ring-1 ring-inset ring-ink-200 dark:bg-slate-900 dark:ring-slate-800"
-                  >
-                    <div className="min-w-0">
-                      <p className="truncate text-xs font-semibold text-ink-900 dark:text-slate-100">{m.name}</p>
-                      {m.email && <p className="truncate text-[11px] text-ink-500 dark:text-slate-400">{m.email}</p>}
-                    </div>
-                    <Badge tone={roleMeta(m.role).tone}>{t(`role.${m.role}Short`)}</Badge>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          </div>
-        )}
-      </Sheet>
+      {/* Reset User GitHub Link Confirmation Modal */}
+      <ConfirmActionModal
+        open={Boolean(clearGhTarget)}
+        onClose={() => setClearGhTarget(null)}
+        onConfirm={async () => {
+          if (!clearGhTarget || clearingGh) return;
+          setClearingGh(true);
+          try {
+            await backend.adminClearUserGithubInstall({ targetUid: clearGhTarget.uid });
+            toast.success(`Cleared GitHub installation link for ${clearGhTarget.displayName}`);
+            setClearGhTarget(null);
+            await loadDashboard(true);
+          } catch (err) {
+            toast.error(err);
+          } finally {
+            setClearingGh(false);
+          }
+        }}
+        title={`Reset GitHub link for ${clearGhTarget?.displayName || 'user'}?`}
+        details={
+          clearGhTarget?.githubInstallationId
+            ? `Installation #${clearGhTarget.githubInstallationId}${clearGhTarget.githubAccountLogin ? ` (@${clearGhTarget.githubAccountLogin})` : ''}`
+            : null
+        }
+        impact="Clears this user's saved githubInstallationId so they can cleanly reconnect their own GitHub account without affecting other workspaces."
+        confirmLabel="Reset GitHub Link"
+        cancelLabel={t('feed.cancel')}
+        tone="amber"
+        loading={clearingGh}
+      />
 
       {/* Delete Workspace Confirmation Modal */}
       <Sheet

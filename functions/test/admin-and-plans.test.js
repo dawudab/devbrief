@@ -5,7 +5,20 @@ import {
   verifyAdminCredentials,
   createMemoryRateLimiter,
 } from '../src/adminAuth.js';
-import { requireSuperAdmin } from '../src/adminCallables.js';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+  requireSuperAdmin,
+  adminAddWorkspaceMember,
+  adminUpdateMemberRole,
+  adminRemoveWorkspaceMember,
+  adminManageInvites,
+  adminSetWorkspacePlan,
+  adminResetWorkspaceGithub,
+  adminLookupUser,
+  adminClearUserGithubInstall,
+} from '../src/adminCallables.js';
 import {
   PLANS,
   canAddWorkspaceMember,
@@ -133,4 +146,36 @@ test('3-tier subscription plans enforce Free, Pro, and Agency entitlements', () 
     ]),
     2,
   );
+});
+
+test('all new Super-Admin support callables are exported, reject non-admin callers, and log super_admin audit entries', async () => {
+  const callables = [
+    ['adminAddWorkspaceMember', adminAddWorkspaceMember],
+    ['adminUpdateMemberRole', adminUpdateMemberRole],
+    ['adminRemoveWorkspaceMember', adminRemoveWorkspaceMember],
+    ['adminManageInvites', adminManageInvites],
+    ['adminSetWorkspacePlan', adminSetWorkspacePlan],
+    ['adminResetWorkspaceGithub', adminResetWorkspaceGithub],
+    ['adminLookupUser', adminLookupUser],
+    ['adminClearUserGithubInstall', adminClearUserGithubInstall],
+  ];
+
+  for (const [name, fn] of callables) {
+    assert.ok(fn && typeof fn.run === 'function', `${name} should be a Firebase v2 onCall function`);
+    await assert.rejects(
+      () => fn.run({ auth: { uid: 'regular-user', token: { admin: false } }, data: {} }),
+      /Super Admin/,
+      `${name} must reject non-admin callers`,
+    );
+    await assert.rejects(
+      () => fn.run({ auth: null, data: {} }),
+      /Super Admin/,
+      `${name} must reject unauthenticated callers`,
+    );
+  }
+
+  const srcDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'src');
+  const adminSrc = readFileSync(join(srcDir, 'adminCallables.js'), 'utf8');
+  const superAdminAuditCount = (adminSrc.match(/actorRole:\s*'super_admin'/g) || []).length;
+  assert.ok(superAdminAuditCount >= 7, `Expected >= 7 super_admin audit log writes, found ${superAdminAuditCount}`);
 });

@@ -741,5 +741,13 @@ export function createFirestoreBackend() {
     adminSetUserStatus: (uid, status) => call('adminSetUserStatus', { uid, status }),
     adminDeleteUser: (uid) => call('adminDeleteUser', { uid }),
     adminDeleteWorkspace: (wsId) => call('adminDeleteWorkspace', { workspaceId: wsId }),
+    adminAddWorkspaceMember: ({ workspaceId, email, role }) => call('adminAddWorkspaceMember', { workspaceId, email, role }),
+    adminUpdateMemberRole: ({ workspaceId, targetUid, newRole }) => call('adminUpdateMemberRole', { workspaceId, targetUid, newRole }),
+    adminRemoveWorkspaceMember: ({ workspaceId, targetUid }) => call('adminRemoveWorkspaceMember', { workspaceId, targetUid }),
+    adminManageInvites: ({ workspaceId, action, role, inviteCode }) => call('adminManageInvites', { workspaceId, action, role, inviteCode }),
+    adminSetWorkspacePlan: ({ workspaceId, plan }) => call('adminSetWorkspacePlan', { workspaceId, plan }),
+    adminResetWorkspaceGithub: ({ workspaceId, clearFeed = true }) => call('adminResetWorkspaceGithub', { workspaceId, clearFeed }),
+    adminLookupUser: ({ query: q }) => call('adminLookupUser', { query: q }),
+    adminClearUserGithubInstall: ({ targetUid }) => call('adminClearUserGithubInstall', { targetUid }),
   };
 }

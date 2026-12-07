@@ -24,4 +24,12 @@ export {
   adminSetUserStatus,
   adminDeleteUser,
   adminDeleteWorkspace,
+  adminAddWorkspaceMember,
+  adminUpdateMemberRole,
+  adminRemoveWorkspaceMember,
+  adminManageInvites,
+  adminSetWorkspacePlan,
+  adminResetWorkspaceGithub,
+  adminLookupUser,
+  adminClearUserGithubInstall,
 } from './src/adminCallables.js';
