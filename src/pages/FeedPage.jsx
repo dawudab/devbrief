@@ -20,8 +20,10 @@ import { SimulateEventButton } from '@/components/dev/SimulateEventButton';
 import { CardSkeleton, EmptyState } from '@/components/ui/Feedback';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
+import { ConfirmActionModal } from '@/components/ui/ConfirmActionModal';
 import { PageHeader } from '@/components/layout/AppShell';
 import { cn, deliveryStatus, greeting } from '@/lib/utils';
+import { localizeDemoText } from '@/lib/demoL10n';
 
 const FILTERS = [
   { value: 'all', key: 'feed.filter.all' },
@@ -83,7 +85,9 @@ export function FeedPage() {
   const { milestones } = useMilestones();
   const { digests } = useWeeklyDigests();
   const [filter, setFilter] = useState('all');
+  const [publishFilter, setPublishFilter] = useState('all');
   const [ownerPreview, setOwnerPreview] = useState(false);
+  const [confirmRegenerateAll, setConfirmRegenerateAll] = useState(false);
   const [retranslatingAll, setRetranslatingAll] = useState(false);
   const { hash } = useLocation();
   const highlightId = hash.startsWith('#update-') ? hash.slice(8) : null;
@@ -94,10 +98,14 @@ export function FeedPage() {
   }, [highlightId, loading]);
 
   const updates = useMemo(() => rawUpdates.filter((u) => isFromMasterRepo(workspace, u)), [rawUpdates, workspace]);
-  const filteredUpdates = useMemo(
-    () => (filter === 'all' ? updates : updates.filter((u) => u.summary?.impact === filter)),
-    [updates, filter],
-  );
+  const draftCount = useMemo(() => updates.filter((u) => u.publishStatus !== 'published').length, [updates]);
+  const publishedCount = updates.length - draftCount;
+  const filteredUpdates = useMemo(() => {
+    let list = updates;
+    if (isDeveloper && publishFilter === 'draft') list = list.filter((u) => u.publishStatus !== 'published');
+    else if (isDeveloper && publishFilter === 'published') list = list.filter((u) => u.publishStatus === 'published');
+    return filter === 'all' ? list : list.filter((u) => u.summary?.impact === filter);
+  }, [updates, filter, isDeveloper, publishFilter]);
   const feedCap = limits.feedHistoryLimit;
   const visible = useMemo(
     () => (feedCap ? filteredUpdates.slice(0, feedCap) : filteredUpdates),
@@ -111,7 +119,8 @@ export function FeedPage() {
     setRetranslatingAll(true);
     try {
       const res = await backend.retranslateAllUpdates(workspaceId);
-      toast.success(t('feed.regeneratedAll', { count: res?.updated ?? updates.length }));
+      setConfirmRegenerateAll(false);
+      toast.success(t('feed.regeneratedAll', { count: res?.updated ?? draftCount }));
     } catch (e) {
       toast.error(e);
     } finally {
@@ -120,7 +129,7 @@ export function FeedPage() {
   };
 
   return (
-    <div className="space-y-5">
+    <div className="min-w-0 space-y-5 pb-6 md:pb-0">
       {isDeveloper ? (
         <PageHeader
           title={t('feed.devTitle')}
@@ -143,7 +152,7 @@ export function FeedPage() {
                   variant="secondary"
                   icon={RefreshCw}
                   loading={retranslatingAll}
-                  onClick={handleRegenerateAll}
+                  onClick={() => setConfirmRegenerateAll(true)}
                 >
                   {t('feed.regenerateAll')}
                 </Button>
@@ -153,7 +162,10 @@ export function FeedPage() {
           }
         />
       ) : (
-        <PageHeader title={greeting(user?.displayName, lang)} subtitle={workspace?.businessProfile?.tagline || t('feed.ownerSub')} />
+        <PageHeader
+          title={greeting(user?.displayName, lang)}
+          subtitle={localizeDemoText(workspace?.businessProfile?.tagline, lang) || t('feed.ownerSub')}
+        />
       )}
 
       <DeletionRequestBanner />
@@ -189,6 +201,29 @@ export function FeedPage() {
             <EmptyState icon={Inbox} title={t('feed.waitingDevTitle')}>
               {t('feed.waitingDevDesc')}
             </EmptyState>
+          )}
+
+          {repo && isDeveloper && updates.length > 0 && (
+            <div className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4 pb-1 lg:mx-0 lg:flex-wrap lg:px-0">
+              {[
+                { value: 'all', label: `${t('publish.filterAll')} (${updates.length})` },
+                { value: 'draft', label: `${t('publish.filterDrafts')} (${draftCount})` },
+                { value: 'published', label: `${t('publish.filterPublished')} (${publishedCount})` },
+              ].map((tab) => (
+                <button
+                  key={tab.value}
+                  onClick={() => setPublishFilter(tab.value)}
+                  className={cn(
+                    'h-9 shrink-0 rounded-full px-4 text-sm font-medium ring-1 ring-inset transition',
+                    publishFilter === tab.value
+                      ? 'bg-ink-900 text-white ring-ink-900 dark:bg-slate-100 dark:text-slate-900 dark:ring-slate-100'
+                      : 'bg-white text-ink-600 ring-ink-200 hover:bg-ink-50 dark:bg-slate-900 dark:text-slate-300 dark:ring-slate-800 dark:hover:bg-slate-800',
+                  )}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
           )}
 
           {repo && !isDeveloper && updates.length > 0 && (
@@ -253,6 +288,19 @@ export function FeedPage() {
             )}
           </section>
       </div>
+
+      <ConfirmActionModal
+        open={confirmRegenerateAll}
+        onClose={() => setConfirmRegenerateAll(false)}
+        onConfirm={handleRegenerateAll}
+        title={t('confirm.regenerateAllTitle')}
+        details={draftCount > 0 ? `${draftCount} unpublished draft(s)` : null}
+        impact={t('confirm.regenerateAllImpact')}
+        confirmLabel={t('confirm.regenerateAllBtn')}
+        cancelLabel={t('feed.cancel')}
+        tone="amber"
+        loading={retranslatingAll}
+      />
     </div>
   );
 }

@@ -119,7 +119,7 @@ function seedMembers(docs, wsId, now) {
 
 function seedUpdates(docs, wsId, repo, scenarioIdx, now) {
   const ids = [];
-  scenarioIdx.forEach(([idx, ago, approval = 'pending'], i) => {
+  scenarioIdx.forEach(([idx, ago, approval = 'pending', publishStatus = 'published'], i) => {
     const at = new Date(now - ago);
     const { event, payload } = createSampleEvent(repo, idx, at);
     const { change } = normalizeGithubEvent(event, payload);
@@ -129,8 +129,13 @@ function seedUpdates(docs, wsId, repo, scenarioIdx, now) {
     }
     const id = generateId();
     const deliveryId = crypto.randomUUID();
+    const summary = heuristicTranslate(change);
+    const isPublished = publishStatus === 'published';
     docs[`workspaces/${wsId}/updates/${id}`] = {
-      ...buildUpdateDoc(change, heuristicTranslate(change), { deliveryId }),
+      ...buildUpdateDoc(change, summary, { deliveryId, observedAt: at.getTime(), publishStatus }),
+      publishedByUid: isPublished ? DEMO_PERSONAS.lead_dev.uid : null,
+      publishedByName: isPublished ? DEMO_PERSONAS.lead_dev.displayName : null,
+      publishedAt: isPublished ? at.getTime() + 5 * MIN : null,
       approvalStatus: approval,
       approvedBy: approval === 'approved' ? { uid: DEMO_PERSONAS.owner.uid, name: DEMO_PERSONAS.owner.displayName } : null,
       approvedAt: approval === 'approved' ? at.getTime() + 15 * MIN : null,
@@ -220,19 +225,20 @@ export function buildDemoSeed() {
     [5, 2 * DAY, 'approved'],
     [2, 26 * HOUR, 'changes_requested'],
     [3, 5 * HOUR, 'approved'],
-    [1, 2 * HOUR, 'pending'],
-    [0, 25 * MIN, 'pending'],
+    [1, 2 * HOUR, 'pending', 'published'],
+    [0, 25 * MIN, 'pending', 'published'],
+    [7, 10 * MIN, 'pending', 'draft'],
   ], now);
 
-  const latest = acme[acme.length - 1];
+  const latest = acme[acme.length - 2];
   docs[`workspaces/demo-acme/updates/${latest.id}`].reactions = { '🚀': [owner.uid], '👍': [leadDev.uid, team.uid] };
   const c1 = comment(docs, 'demo-acme', latest.id, owner, 'owner', 'Amazing — a few customers emailed about this last week. Is it live for everyone now?', now - 18 * MIN);
   comment(docs, 'demo-acme', latest.id, leadDev, 'lead_dev', 'Yes! It shipped to production about 20 minutes ago. Let me know if anyone still sees it.', now - 12 * MIN, c1);
 
-   const wallet = acme[acme.length - 2];
+  const wallet = acme[acme.length - 3];
   docs[`workspaces/demo-acme/updates/${wallet.id}`].reactions = { '❤️': [owner.uid, team.uid], '🚀': [owner.uid, developer.uid] };
   comment(docs, 'demo-acme', wallet.id, owner, 'owner', 'Love this. Can we announce it in Friday’s newsletter?', now - 90 * MIN);
-  docs[`workspaces/demo-acme/updates/${acme[acme.length - 4].id}`].reactions = { '👀': [owner.uid] };
+  docs[`workspaces/demo-acme/updates/${acme[acme.length - 5].id}`].reactions = { '👀': [owner.uid] };
 
   // Milestones for Acme Coffee Co.
   const m1 = generateId();

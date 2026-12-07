@@ -5,7 +5,7 @@
 import { after, before, beforeEach, describe, test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { assertFails, assertSucceeds, initializeTestEnvironment } from '@firebase/rules-unit-testing';
-import { arrayUnion, deleteDoc, doc, getDoc, getDocs, collection, increment, serverTimestamp, setDoc, updateDoc, writeBatch, FieldPath, runTransaction } from 'firebase/firestore';
+import { arrayUnion, deleteDoc, doc, getDoc, getDocs, collection, increment, query, where, serverTimestamp, setDoc, updateDoc, writeBatch, FieldPath, runTransaction } from 'firebase/firestore';
 
 let env;
 const OWNER_A = 'owner-a';
@@ -58,7 +58,39 @@ beforeEach(async () => {
       await setDoc(doc(db, `workspaces/A/members/${uid}`), { role, displayName: uid });
     }
     for (const w of ['A', 'B']) {
-      await setDoc(doc(db, `workspaces/${w}/updates/u1`), { summary: { headline: 'x' }, reactions: {}, commentCount: 0, approvalStatus: 'pending' });
+      await setDoc(doc(db, `workspaces/${w}/updates/u1`), {
+        summary: { headline: 'x' },
+        draftSummary: { headline: 'x' },
+        publishedSummary: { headline: 'x' },
+        publishStatus: 'published',
+        hasSemanticWarning: false,
+        semanticWarnings: [],
+        reactions: {},
+        commentCount: 0,
+        approvalStatus: 'pending',
+      });
+      await setDoc(doc(db, `workspaces/${w}/updates/u_draft`), {
+        summary: { headline: 'draft headline' },
+        draftSummary: { headline: 'draft headline' },
+        publishedSummary: null,
+        publishStatus: 'draft',
+        hasSemanticWarning: false,
+        semanticWarnings: [],
+        reactions: {},
+        commentCount: 0,
+        approvalStatus: 'pending',
+      });
+      await setDoc(doc(db, `workspaces/${w}/updates/u_warn`), {
+        summary: { headline: 'Fabricated payment bug' },
+        draftSummary: { headline: 'Fabricated payment bug' },
+        publishedSummary: null,
+        publishStatus: 'draft',
+        hasSemanticWarning: true,
+        semanticWarnings: [{ domain: 'payments', label: 'Payments / billing', term: 'payment', field: 'headline' }],
+        reactions: {},
+        commentCount: 0,
+        approvalStatus: 'pending',
+      });
       await setDoc(doc(db, `workspaces/${w}/events/e1`), { summary: { headline: 'x' } });
       await setDoc(doc(db, `workspaces/${w}/tickets/t1`), { number: 1, title: 't', kind: 'change_request', status: 'todo', activity: [{ type: 'created' }] });
       await setDoc(doc(db, `workspaces/${w}/milestones/m1`), { title: 'Phase 1', progress: 0, status: 'planned', order: 0 });
@@ -74,7 +106,7 @@ describe('tenant isolation', () => {
   test('members can read their workspace and allowed subcollections', async () => {
     const db = as(OWNER_A);
     await assertSucceeds(getDoc(doc(db, 'workspaces/A')));
-    await assertSucceeds(getDocs(collection(db, 'workspaces/A/updates')));
+    await assertSucceeds(getDocs(query(collection(db, 'workspaces/A/updates'), where('publishStatus', '==', 'published'))));
     await assertSucceeds(getDocs(collection(db, 'workspaces/A/tickets')));
     await assertSucceeds(getDocs(collection(db, 'workspaces/A/milestones')));
     // webhookLogs are strictly technical-role-only (lead_dev & developer)
@@ -265,6 +297,86 @@ describe('feed updates & approvals & comments & lead_dev deletion', () => {
     await assertFails(deleteDoc(doc(as(DEV_A), 'workspaces/A/events/e1')));
     await assertSucceeds(deleteDoc(doc(as(LEAD_A), 'workspaces/A/updates/u1')));
     await assertSucceeds(deleteDoc(doc(as(LEAD_A), 'workspaces/A/events/e1')));
+  });
+
+  test('draft updates are hidden from owner, team_member, and investor; lead_dev and developer can edit and publish', async () => {
+    // Non-technical roles CANNOT read draft updates (neither single doc nor unfiltered list)
+    for (const uid of [OWNER_A, TEAM_A, INVESTOR_A]) {
+      const db = as(uid);
+      await assertFails(getDoc(doc(db, 'workspaces/A/updates/u_draft')));
+      await assertFails(getDocs(collection(db, 'workspaces/A/updates')));
+      await assertSucceeds(getDocs(query(collection(db, 'workspaces/A/updates'), where('publishStatus', '==', 'published'))));
+      await assertSucceeds(getDoc(doc(db, 'workspaces/A/updates/u1')));
+    }
+
+    // Non-technical roles CANNOT edit or publish drafts
+    for (const uid of [OWNER_A, TEAM_A, INVESTOR_A]) {
+      await assertFails(
+        updateDoc(doc(as(uid), 'workspaces/A/updates/u_draft'), {
+          publishStatus: 'published',
+          publishedSummary: { headline: 'Published' },
+          publishedByUid: uid,
+          publishedByName: uid,
+          publishedAt: serverTimestamp(),
+        }),
+      );
+    }
+
+    // Both developer and lead_dev CAN read, edit, and publish drafts
+    await assertSucceeds(getDoc(doc(as(DEV_A), 'workspaces/A/updates/u_draft')));
+    await assertSucceeds(getDoc(doc(as(LEAD_A), 'workspaces/A/updates/u_draft')));
+    await assertSucceeds(
+      updateDoc(doc(as(DEV_A), 'workspaces/A/updates/u_draft'), {
+        summary: { headline: 'Edited by dev' },
+        draftSummary: { headline: 'Edited by dev' },
+        hasSemanticWarning: false,
+        semanticWarnings: [],
+      }),
+    );
+    await assertSucceeds(
+      updateDoc(doc(as(DEV_A), 'workspaces/A/updates/u_draft'), {
+        summary: { headline: 'Edited by dev' },
+        draftSummary: { headline: 'Edited by dev' },
+        publishedSummary: { headline: 'Edited by dev' },
+        publishStatus: 'published',
+        publishedByUid: DEV_A,
+        publishedByName: 'Dev A',
+        publishedAt: serverTimestamp(),
+        hasSemanticWarning: false,
+        semanticWarnings: [],
+        semanticVerifiedByUid: null,
+        semanticVerifiedByName: null,
+        semanticVerifiedAt: null,
+      }),
+    );
+
+    // Once published, owner can now read it
+    await assertSucceeds(getDoc(doc(as(OWNER_A), 'workspaces/A/updates/u_draft')));
+
+    // Draft with unresolved semantic warning CANNOT be published without explicit verification provenance
+    await assertFails(
+      updateDoc(doc(as(LEAD_A), 'workspaces/A/updates/u_warn'), {
+        publishedSummary: { headline: 'Fabricated payment bug' },
+        publishStatus: 'published',
+        publishedByUid: LEAD_A,
+        publishedByName: 'Lead A',
+        publishedAt: serverTimestamp(),
+        hasSemanticWarning: true,
+      }),
+    );
+    await assertSucceeds(
+      updateDoc(doc(as(LEAD_A), 'workspaces/A/updates/u_warn'), {
+        publishedSummary: { headline: 'Verified payment update' },
+        publishStatus: 'published',
+        publishedByUid: LEAD_A,
+        publishedByName: 'Lead A',
+        publishedAt: serverTimestamp(),
+        hasSemanticWarning: true,
+        semanticVerifiedByUid: LEAD_A,
+        semanticVerifiedByName: 'Lead A',
+        semanticVerifiedAt: serverTimestamp(),
+      }),
+    );
   });
 
   test('members can react with allowed emoji only', async () => {
@@ -541,5 +653,100 @@ describe('3-tier plans, suspended accounts & super-admin security', () => {
         githubInstallationId: 9001,
       }),
     );
+  });
+
+  test('auditLogs are append-only, readable only by lead_dev and Super Admin, and cannot be updated or deleted', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'workspaces/A/auditLogs/a1'), {
+        action: 'update.published',
+        actorUid: LEAD_A,
+        actorName: 'Lead A',
+        actorRole: 'lead_dev',
+        targetType: 'update',
+        targetId: 'u1',
+        summary: 'Published update u1',
+        createdAt: serverTimestamp(),
+      });
+    });
+
+    // Only lead_dev and Super Admin can read auditLogs
+    await assertSucceeds(getDoc(doc(as(LEAD_A), 'workspaces/A/auditLogs/a1')));
+    await assertSucceeds(getDocs(collection(as(LEAD_A), 'workspaces/A/auditLogs')));
+    await assertSucceeds(getDoc(doc(asSuperAdmin(), 'workspaces/A/auditLogs/a1')));
+    await assertFails(getDoc(doc(as(OWNER_A), 'workspaces/A/auditLogs/a1')));
+    await assertFails(getDocs(collection(as(OWNER_A), 'workspaces/A/auditLogs')));
+    await assertFails(getDoc(doc(as(DEV_A), 'workspaces/A/auditLogs/a1')));
+    await assertFails(getDoc(doc(as(TEAM_A), 'workspaces/A/auditLogs/a1')));
+    await assertFails(getDoc(doc(as(INVESTOR_A), 'workspaces/A/auditLogs/a1')));
+    await assertFails(getDoc(doc(as(OWNER_B), 'workspaces/A/auditLogs/a1')));
+
+    // Authorized member can append a valid audit entry as themselves with their real role
+    await assertSucceeds(
+      setDoc(doc(as(DEV_A), 'workspaces/A/auditLogs/a2'), {
+        action: 'update.published',
+        actorUid: DEV_A,
+        actorName: 'Dev A',
+        actorRole: 'developer',
+        targetType: 'update',
+        targetId: 'u_draft',
+        summary: 'Published draft update',
+        createdAt: serverTimestamp(),
+      }),
+    );
+    // Spoofing actorUid or actorRole fails
+    await assertFails(
+      setDoc(doc(as(DEV_A), 'workspaces/A/auditLogs/a_spoof'), {
+        action: 'update.published',
+        actorUid: LEAD_A,
+        actorName: 'Lead A',
+        actorRole: 'lead_dev',
+        targetType: 'update',
+        targetId: 'u_draft',
+        summary: 'Spoofed',
+        createdAt: serverTimestamp(),
+      }),
+    );
+
+    // Strictly immutable: update and delete are denied for all clients
+    await assertFails(updateDoc(doc(as(LEAD_A), 'workspaces/A/auditLogs/a1'), { summary: 'tampered' }));
+    await assertFails(deleteDoc(doc(as(LEAD_A), 'workspaces/A/auditLogs/a1')));
+    await assertFails(deleteDoc(doc(as(OWNER_A), 'workspaces/A/auditLogs/a1')));
+    await assertFails(deleteDoc(doc(as(DEV_A), 'workspaces/A/auditLogs/a1')));
+  });
+
+  test('pilotRequests allows validated public create, and read/update/delete only by Super Admin', async () => {
+    const anonDb = env.unauthenticatedContext().firestore();
+    const validLead = {
+      name: 'Taylor Brooks',
+      company: 'Northstar Studio',
+      contactType: 'email',
+      contact: 'taylor@northstar.dev',
+      planInterest: 'pilot_30_day',
+      notes: 'Managing 5 client repos',
+      status: 'new',
+      createdAt: serverTimestamp(),
+    };
+
+    // Unauthenticated visitor can submit a valid pilot request
+    await assertSucceeds(setDoc(doc(anonDb, 'pilotRequests/p1'), validLead));
+
+    // Invalid payloads fail validation
+    await assertFails(setDoc(doc(anonDb, 'pilotRequests/p_bad_plan'), { ...validLead, planInterest: 'enterprise' }));
+    await assertFails(setDoc(doc(anonDb, 'pilotRequests/p_bad_status'), { ...validLead, status: 'approved' }));
+    await assertFails(setDoc(doc(anonDb, 'pilotRequests/p_empty'), { ...validLead, name: '' }));
+
+    // Unauthenticated visitors and regular members CANNOT read, update, or delete pilotRequests
+    await assertFails(getDoc(doc(anonDb, 'pilotRequests/p1')));
+    await assertFails(getDoc(doc(as(OWNER_A), 'pilotRequests/p1')));
+    await assertFails(getDocs(collection(as(LEAD_A), 'pilotRequests')));
+    await assertFails(updateDoc(doc(as(OWNER_A), 'pilotRequests/p1'), { status: 'contacted' }));
+    await assertFails(deleteDoc(doc(as(LEAD_A), 'pilotRequests/p1')));
+
+    // Super Admin CAN read, update, and delete pilotRequests
+    const adminDb = asSuperAdmin();
+    await assertSucceeds(getDoc(doc(adminDb, 'pilotRequests/p1')));
+    await assertSucceeds(getDocs(collection(adminDb, 'pilotRequests')));
+    await assertSucceeds(updateDoc(doc(adminDb, 'pilotRequests/p1'), { status: 'contacted' }));
+    await assertSucceeds(deleteDoc(doc(adminDb, 'pilotRequests/p1')));
   });
 });

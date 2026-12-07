@@ -81,3 +81,16 @@ export const MILESTONE_STATUSES = [
   { value: 'in_progress', label: 'In Progress', tone: 'sky' },
   { value: 'completed', label: 'Completed', tone: 'emerald' },
 ];
+
+export const AUDIT_ACTION_META = {
+  'update.published': { label: 'Published', tone: 'emerald' },
+  'update.approved': { label: 'Approved', tone: 'emerald' },
+  'update.tweaks_requested': { label: 'Tweaks requested', tone: 'amber' },
+  'update.deleted': { label: 'Post deleted', tone: 'rose' },
+  'update.regenerated': { label: 'Regenerated', tone: 'sky' },
+  'repo.connected': { label: 'Repo connected', tone: 'brand' },
+  'repo.disconnected': { label: 'Repo disconnected', tone: 'rose' },
+  'member.role_changed': { label: 'Role changed', tone: 'violet' },
+  'member.invited': { label: 'Member invited', tone: 'sky' },
+  'member.removed': { label: 'Member removed', tone: 'rose' },
+};

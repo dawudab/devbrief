@@ -72,13 +72,14 @@ workspaces/{wsId}                        { name, ownerId, members{uid:role}, pro
 
 ### Security model
 
-- **Tenant isolation**: every read requires `request.auth.uid in workspaces/{ws}.members`. There are no collection-group or cross-tenant queries. See `firestore.rules` and the test suite in `tests/firestore.rules.test.js`.
-- **Server-only writes**: feed updates, webhook logs, installation mappings, and `workspace.github` are written only by Cloud Functions. Clients can only react, comment (as themselves, with their real role), and manage tickets (field-whitelisted).
+- **5-role RBAC & Tenant isolation**: every workspace enforces 5 roles (`owner`, `lead_dev` [max 3 per workspace], `developer`, `team_member`, `investor`). Every read requires `request.auth.uid in workspaces/{ws}.members` and non-suspended status. See `firestore.rules` and `tests/firestore.rules.test.js`.
+- **Draft → Review → Publish gate**: incoming GitHub webhook events always land with `publishStatus: 'draft'` and event provenance (`sourceType`, `sourceNumber`, `sourceTitle`, `sourceUrl`, `observedAt`). Drafts are hidden from `owner`, `team_member`, and `investor` in both Firestore queries and `firestore.rules`. Both `lead_dev` and `developer` can edit drafts, resolve semantic mismatch warnings, and publish to clients (`publishStatus: 'published'`).
+- **Server-only writes**: feed update creation, webhook logs, `repoLocks`, installation mappings, and user `githubInstallationId` are written only by Cloud Functions. Clients can only react, comment (as themselves, with their real role), manage tickets (field-whitelisted), and (for `lead_dev` / `developer`) edit & publish draft summaries.
 - **Webhooks**: `X-Hub-Signature-256` is verified against the raw body with a constant-time compare before any processing. Deliveries are idempotent because the GitHub delivery ID is the document ID.
 - **Installation linking** (`/api/github/setup`):
-  1. `state` is an HMAC-signed, 15-minute token from `createInstallUrl`. It binds the workspace and the DevSync user, and only owners can mint one.
-  2. The OAuth `code` returned during installation is exchanged for a user token. DevSync then checks `GET /user/installations` to confirm the installing GitHub user can actually access that installation. Without this check, someone could link another account's installation ID to their own workspace.
-  3. The installation is verified with an App JWT. An installation already linked to another workspace is rejected.
+  1. `state` is an HMAC-signed, 15-minute token from `createInstallUrl`. It binds the workspace and the user, and **only `lead_dev`** can call `createInstallUrl` and `selectRepository` — keeping non-technical Business Owners completely isolated from GitHub OAuth.
+  2. The OAuth `code` returned during installation is exchanged for a user token. DevBrief then checks `GET /user/installations` to confirm the installing GitHub user can actually access that installation.
+  3. The installation is verified with an App JWT and stored per-user (`users/{uid}`), while the chosen repository is globally locked 1-to-1 in `repoLocks/{repoId}`.
 - **Tokens**: installation tokens are minted on demand, kept only in memory, and never written to Firestore. The OAuth user token is used once and discarded.
 - **Secrets**: private key, client secret, webhook secret, state secret, and Gemini key live in Cloud Secret Manager (`defineSecret`).
 
@@ -227,6 +228,6 @@ devsync/
 ## Notes & limitations
 
 - After editing anything in `/shared`, run `npm --prefix functions run sync-shared`. It also runs automatically on deploy.
-- Each workspace follows one repository. The installation can grant access to several repos, and the owner picks which one.
+- Each workspace follows one master repository locked globally via `repoLocks/{repoId}`. Only a `lead_dev` connects GitHub and selects the master repository, keeping non-technical Business Owners isolated from GitHub OAuth.
 - Developers join with the workspace invite code (Settings → Team) and get the `developer` role.
 - When diffs are enabled (`AI_INCLUDE_DIFFS=true`), truncated code diffs are sent to Gemini. Lockfiles and binaries are excluded. Set it to `false` to send only commit messages and file names.

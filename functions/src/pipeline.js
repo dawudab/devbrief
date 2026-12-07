@@ -112,7 +112,7 @@ export async function backfillRepositoryActivity(workspaceId, installationId, re
       batch.set(
         updateRef,
         {
-          ...buildUpdateDoc(change, summary, { deliveryId }),
+          ...buildUpdateDoc(change, summary, { deliveryId, observedAt: committedMs, publishStatus: 'draft' }),
           approvalStatus: 'pending',
           createdAt: Timestamp.fromMillis(committedMs),
         },
@@ -182,10 +182,11 @@ export const processWebhookLog = onDocumentCreated(
       const customAi = await getCustomAiConfig(workspaceId);
       const summary = await translate(change, customAi);
       const updateRef = db.doc(`workspaces/${workspaceId}/updates/${log.deliveryId}`);
+      const observedAt = log.createdAtMs || Date.now();
       const createdAt = log.createdAtMs ? Timestamp.fromMillis(log.createdAtMs) : FieldValue.serverTimestamp();
       await updateRef.set(
         {
-          ...buildUpdateDoc(change, summary, { deliveryId: log.deliveryId }),
+          ...buildUpdateDoc(change, summary, { deliveryId: log.deliveryId, observedAt, publishStatus: 'draft' }),
           approvalStatus: 'pending',
           createdAt,
         },

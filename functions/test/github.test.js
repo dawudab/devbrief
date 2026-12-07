@@ -2,11 +2,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { verifyWebhookSignature, signState, verifyState, createAppJwt, toRepoMeta } from '../src/github.js';
-import { normalizeGithubEvent } from '../src/shared/github-events.js';
+import { assertSimulationAllowed } from '../src/config.js';
+import { buildUpdateDoc, normalizeGithubEvent } from '../src/shared/github-events.js';
 import { getMasterRepo, isFromMasterRepo, masterRepoFields, matchesMasterRepo } from '../src/shared/master-repo.js';
 import { ALL_ROLES, MAX_LEAD_DEVS, countLeadDevs, creatorRoleFor, invitableRoles, validateRoleAssignment, validateSelfRoleChange } from '../src/shared/roles.js';
 import { createSampleEvent } from '../src/shared/sample-events.js';
-import { heuristicTranslate, coerceTranslation, localizedSummary } from '../src/shared/translator-core.js';
+import { classifyInternalChange, detectSemanticMismatch, heuristicTranslate, coerceTranslation, localizedSummary } from '../src/shared/translator-core.js';
 
 const SECRET = 'test-secret';
 const sign = (body, secret = SECRET) => `sha256=${crypto.createHmac('sha256', secret).update(body).digest('hex')}`;
@@ -206,4 +207,147 @@ test('global 1-repo-per-workspace lock, release on disconnect/delete, and strict
   assert.equal(repoLocks.has('501'), false);
   claimRepo('wsA', repo1, 9001, 'lead-1');
   assert.equal(repoLocks.get('501')?.workspaceId, 'wsA');
+});
+
+test('Phase 1 P0: incoming webhooks default to publishStatus=draft with full event provenance', () => {
+  const repo = { fullName: 'acme/nexus', id: 309 };
+  const prEvent = createSampleEvent(repo, 1);
+  const { change: prChange } = normalizeGithubEvent(prEvent.event, prEvent.payload);
+  const prSummary = heuristicTranslate(prChange);
+  const prDoc = buildUpdateDoc(prChange, prSummary, { deliveryId: 'del-pr-1', observedAt: 1700000000000 });
+
+  assert.equal(prDoc.publishStatus, 'draft');
+  assert.equal(prDoc.sourceType, 'pr');
+  assert.equal(prDoc.sourceNumber, prChange.pr.number);
+  assert.equal(prDoc.sourceTitle, prChange.pr.title);
+  assert.equal(prDoc.sourceUrl, prChange.pr.url);
+  assert.equal(prDoc.observedAt, 1700000000000);
+  assert.deepEqual(prDoc.draftSummary, prSummary);
+  assert.equal(prDoc.publishedSummary, null);
+  assert.equal(prDoc.publishedByUid, null);
+  assert.equal(prDoc.publishedByName, null);
+  assert.equal(prDoc.publishedAt, null);
+
+  const pushEvent = createSampleEvent(repo, 0);
+  const { change: pushChange } = normalizeGithubEvent(pushEvent.event, pushEvent.payload);
+  const pushSummary = heuristicTranslate(pushChange);
+  const pushDoc = buildUpdateDoc(pushChange, pushSummary, { deliveryId: 'del-push-1' });
+  assert.equal(pushDoc.publishStatus, 'draft');
+  assert.equal(pushDoc.sourceType, 'push');
+  assert.equal(pushDoc.sourceNumber, null);
+  assert.ok(pushDoc.sourceTitle.length > 0);
+  assert.ok(typeof pushDoc.observedAt === 'number');
+});
+
+test('Phase 1 P0: PR #309 regression stays strictly grounded and never fabricates payment or date/time bugs', () => {
+  const pr309 = {
+    kind: 'pull_request_merged',
+    repo: 'acme/nexus',
+    branch: 'main',
+    defaultBranch: 'main',
+    pr: {
+      number: 309,
+      title: 'Fix stale Nexus approval regression assertions',
+      body: 'Update stale expected payload assertions in the Nexus approval regression suite.',
+      url: 'https://github.com/acme/nexus/pull/309',
+      baseBranch: 'main',
+      headBranch: 'fix/nexus-assertions',
+    },
+    commits: [{ sha: 'abc1234', message: 'Fix stale Nexus approval regression assertions' }],
+    stats: {
+      additions: 14,
+      deletions: 12,
+      filesChanged: 1,
+      files: ['tests/nexus-approval.test.js'],
+    },
+  };
+
+  assert.equal(classifyInternalChange(pr309), 'testing');
+  const out = heuristicTranslate(pr309);
+  assert.equal(out.impact, 'maintenance');
+  assert.equal(out.hasSemanticWarning, false);
+  assert.deepEqual(out.semanticWarnings, []);
+  const combinedEn = [out.headline, ...out.bullets, ...out.detailedBreakdown].join(' ').toLowerCase();
+  assert.doesNotMatch(combinedEn, /\b(payment|billing|checkout|refund|dates? and times?|timezone)\b/);
+  const combinedAr = [out.ar.headline, ...out.ar.bullets, ...out.ar.detailedBreakdown].join(' ');
+  assert.doesNotMatch(combinedAr, /(الدفع|المدفوعات|التواريخ|الأوقات)/);
+});
+
+test('Phase 1 P0: semantic mismatch detector flags unsupported claims and clears when grounded or edited', () => {
+  const pr309 = {
+    kind: 'pull_request_merged',
+    repo: 'acme/nexus',
+    branch: 'main',
+    defaultBranch: 'main',
+    pr: { number: 309, title: 'Fix stale Nexus approval regression assertions', body: '' },
+    commits: [{ sha: 'abc1234', message: 'Fix stale Nexus approval regression assertions' }],
+    stats: { files: ['tests/nexus-approval.test.js'] },
+  };
+
+  // Hallucinated AI output mentioning payment + date/time bugs with zero source evidence
+  const hallucinated = coerceTranslation(
+    {
+      headline: 'We fixed an issue where customers had trouble completing a payment.',
+      bullets: [
+        'Resolved a checkout failure affecting card charges.',
+        'Fixed a bug where some dates and times were showing incorrectly.',
+        'Updated internal checks.',
+      ],
+      detailedBreakdown: ['Fixed payment completion and timezone display.'],
+      headlineAr: 'أصلحنا مشكلة حيث واجه بعض العملاء صعوبة في إتمام الدفع.',
+      bulletsAr: ['إصلاح الدفع', 'إصلاح التواريخ والأوقات', 'تحديث داخلي'],
+      detailedBreakdownAr: ['إصلاح المدفوعات'],
+      impact: 'fix',
+      area: 'payments & checkout',
+      risk: 'medium',
+    },
+    pr309,
+  );
+
+  assert.equal(hallucinated.hasSemanticWarning, true);
+  const domains = hallucinated.semanticWarnings.map((w) => w.domain);
+  assert.ok(domains.includes('payments'));
+  assert.ok(domains.includes('checkout'));
+  assert.ok(domains.includes('datetime'));
+
+  // Editing the summary to remove unsupported claims clears the warning
+  const cleaned = detectSemanticMismatch(
+    {
+      headline: 'We updated the automated tests for the Nexus approval flow — an internal testing improvement.',
+      bullets: ['Updated stale regression assertions.', 'Only test files changed.', 'Nothing changes for customers.'],
+    },
+    pr309,
+  );
+  assert.equal(cleaned.hasSemanticWarning, false);
+  assert.deepEqual(cleaned.semanticWarnings, []);
+
+  // When the source PR actually mentions payments/Stripe, payment claims are grounded (no warning)
+  const realPaymentPr = {
+    kind: 'pull_request_merged',
+    pr: { number: 310, title: 'Fix Stripe payment checkout retry', body: '' },
+    commits: [{ sha: 'def5678', message: 'fix(billing): handle declined Stripe card payment' }],
+    stats: { files: ['src/payments/checkout.js'] },
+  };
+  const groundedCheck = detectSemanticMismatch(
+    {
+      headline: 'We fixed an issue where customers had trouble completing a payment at checkout.',
+      bullets: ['Fixed card payment retries.', 'Improved checkout reliability.', 'No extra steps needed.'],
+    },
+    realPaymentPr,
+  );
+  assert.equal(groundedCheck.hasSemanticWarning, false);
+});
+
+test('Phase 2: assertSimulationAllowed blocks production and defaults to disabled', () => {
+  // Disabled by default
+  assert.throws(() => assertSimulationAllowed({ allowSimulation: false, env: { NODE_ENV: 'development' } }), /Simulation is disabled/);
+  // Strictly blocked in production even if allowSimulation is true
+  assert.throws(() => assertSimulationAllowed({ allowSimulation: true, env: { NODE_ENV: 'production' } }), /disabled in production/);
+  // Allowed in local emulator mode when explicitly enabled
+  assert.doesNotThrow(() =>
+    assertSimulationAllowed({ allowSimulation: true, env: { NODE_ENV: 'production', FUNCTIONS_EMULATOR: 'true' } }),
+  );
+  assert.doesNotThrow(() =>
+    assertSimulationAllowed({ allowSimulation: true, env: { NODE_ENV: 'development' } }),
+  );
 });

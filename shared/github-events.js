@@ -106,12 +106,47 @@ function skip(reason) {
   return { change: null, skipReason: reason };
 }
 
-/** Shape stored at workspaces/{id}/updates/{updateId}. `createdAt` is set by the backend. */
-export function buildUpdateDoc(change, summary, { deliveryId = null } = {}) {
+/** Extracts canonical event provenance from a normalized change. */
+export function buildProvenance(change, { observedAt = null } = {}) {
+  const isPr = Boolean(change?.pr || change?.kind === 'pull_request_opened' || change?.kind === 'pull_request_merged');
+  const firstCommit = (change?.commits || [])[0] || null;
+  const firstCommitTitle = firstCommit?.message ? String(firstCommit.message).split('\n')[0].trim() : null;
+  return {
+    sourceType: isPr ? 'pr' : 'push',
+    sourceNumber: isPr ? (change?.pr?.number ?? null) : null,
+    sourceTitle: isPr ? (change?.pr?.title || firstCommitTitle || 'Pull request') : (firstCommitTitle || 'Code push'),
+    sourceUrl: isPr ? (change?.pr?.url || change?.compareUrl || null) : (change?.compareUrl || firstCommit?.url || null),
+    observedAt: observedAt ?? Date.now(),
+  };
+}
+
+/**
+ * Shape stored at workspaces/{id}/updates/{updateId}. `createdAt` is set by the backend.
+ * Every incoming GitHub event defaults to `publishStatus: 'draft'` until a developer reviews & publishes it.
+ */
+export function buildUpdateDoc(change, summary, { deliveryId = null, observedAt = null, publishStatus = 'draft' } = {}) {
   const { diffExcerpt: _omit, ...rest } = change;
+  const provenance = buildProvenance(change, { observedAt });
+  const hasSemanticWarning = Boolean(summary?.hasSemanticWarning);
+  const semanticWarnings = Array.isArray(summary?.semanticWarnings) ? summary.semanticWarnings : [];
+  const evidenceDomains = Array.isArray(summary?.evidenceDomains) ? summary.evidenceDomains : [];
+  const isPublished = publishStatus === 'published';
   return {
     ...rest,
+    ...provenance,
     summary,
+    draftSummary: summary,
+    publishedSummary: isPublished ? summary : null,
+    publishStatus: isPublished ? 'published' : 'draft',
+    publishedByUid: null,
+    publishedByName: null,
+    publishedAt: null,
+    hasSemanticWarning,
+    semanticWarnings,
+    evidenceDomains,
+    semanticVerifiedByUid: null,
+    semanticVerifiedByName: null,
+    semanticVerifiedAt: null,
     deliveryId,
     reactions: {},
     commentCount: 0,

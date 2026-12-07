@@ -4,26 +4,43 @@ import { Lock, Globe, ShieldCheck, Eye, GitPullRequest, Unplug, RefreshCw, Exter
 import { backend } from '@/lib/data';
 import { useAuth } from '@/context/AuthContext';
 import { useWorkspace } from '@/context/WorkspaceContext';
+import { useLanguage } from '@/context/LanguageContext';
 import { useToast } from '@/context/ToastContext';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { Select } from '@/components/ui/Select';
+import { ConfirmActionModal } from '@/components/ui/ConfirmActionModal';
 import { formatDateTime } from '@/lib/utils';
 
 const PERMISSIONS = [
-  { icon: Eye, text: 'Read-only access to code & commit history' },
-  { icon: GitPullRequest, text: 'Read pull requests to explain merged work' },
-  { icon: ShieldCheck, text: 'No write access — DevBrief can never change your code' },
+  {
+    icon: Eye,
+    title: 'What GitHub data is read',
+    text: 'Read-only commits, pull requests, and diff metadata for the 1 master repository you choose. DevBrief can never write or modify code.',
+  },
+  {
+    icon: GitPullRequest,
+    title: 'What is shared with clients',
+    text: 'Only reviewed, published plain-English summaries — never raw source code, diffs, or unreviewed drafts.',
+  },
+  {
+    icon: ShieldCheck,
+    title: 'Disconnect & revoke anytime',
+    text: 'Disconnect in Settings to release the repo lock and clear feed posts, or revoke the GitHub App installation directly on GitHub.',
+  },
 ];
 
 export function GitHubConnection() {
   const { account } = useAuth();
   const { workspaceId, workspace, isDeveloper, isLeadDev } = useWorkspace();
+  const { t } = useLanguage();
   const toast = useToast();
 
   const [connecting, setConnecting] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [selecting, setSelecting] = useState(false);
+  const [disconnecting, setDisconnecting] = useState(false);
+  const [confirmAction, setConfirmAction] = useState(null); // null | { kind: 'disconnect' } | { kind: 'switch', repoId, targetName }
   const [changing, setChanging] = useState(false);
   const [loadingRepos, setLoadingRepos] = useState(false);
   const [catalog, setCatalog] = useState(null); // { connected, installationId, accountLogin, manageUrl, repos }
@@ -123,29 +140,13 @@ export function GitHubConnection() {
     }
   };
 
-  const handleSelectRepo = async (e) => {
-    e?.preventDefault?.();
-    if (!canManage || !selectedRepoId) return;
-    const repos = catalog?.repos || [];
-    const targetRepo = repos.find((r) => String(r.id) === String(selectedRepoId));
-    if (targetRepo?.inUseByOtherWorkspace) {
-      toast.error('This repository is already connected to another workspace. Each repository can only be linked to one workspace at a time.');
-      return;
-    }
-
-    const currentRepo = gh?.selectedRepo;
-    const isSwitching = Boolean(activeMasterRepoId) && String(activeMasterRepoId) !== String(selectedRepoId);
-    if (isSwitching) {
-      const confirmed = window.confirm(
-        `Switch master repository from "${currentRepo?.fullName || workspace?.masterRepoFullName}" to "${targetRepo?.fullName || selectedRepoId}"?\n\nWarning: Switching the master repository will permanently clear all existing feed posts and webhook logs from the previous repository before importing the new repository.`,
-      );
-      if (!confirmed) return;
-    }
-
+  const executeSelectRepo = async (repoIdToSelect) => {
+    if (!canManage || !repoIdToSelect) return;
     setSelecting(true);
     try {
-      const res = await backend.selectRepository(workspaceId, selectedRepoId);
+      const res = await backend.selectRepository(workspaceId, repoIdToSelect);
       setChanging(false);
+      setConfirmAction(null);
       toast.success(
         res?.wiped
           ? `Switched master repository · cleared previous feed and imported ${res.imported || 0} recent commits`
@@ -161,24 +162,72 @@ export function GitHubConnection() {
     }
   };
 
-  const disconnect = async () => {
-    if (!canManage) return;
-    const repoName = gh?.selectedRepo?.fullName || workspace?.masterRepoFullName || 'this repository';
-    const confirmed = window.confirm(
-      `Disconnect "${repoName}" from this workspace?\n\nWarning: Disconnecting the master repository will permanently wipe all existing feed posts and webhook logs for this workspace and release the repository lock.`,
-    );
-    if (!confirmed) return;
+  const handleSelectRepo = async (e) => {
+    e?.preventDefault?.();
+    if (!canManage || !selectedRepoId) return;
+    const repos = catalog?.repos || [];
+    const targetRepo = repos.find((r) => String(r.id) === String(selectedRepoId));
+    if (targetRepo?.inUseByOtherWorkspace) {
+      toast.error('This repository is already connected to another workspace. Each repository can only be linked to one workspace at a time.');
+      return;
+    }
+
+    const isSwitching = Boolean(activeMasterRepoId) && String(activeMasterRepoId) !== String(selectedRepoId);
+    if (isSwitching) {
+      setConfirmAction({
+        kind: 'switch',
+        repoId: selectedRepoId,
+        targetName: targetRepo?.fullName || selectedRepoId,
+      });
+      return;
+    }
+    await executeSelectRepo(selectedRepoId);
+  };
+
+  const executeDisconnect = async () => {
+    if (!canManage || disconnecting) return;
+    setDisconnecting(true);
     try {
       await backend.disconnectGithub(workspaceId);
       setChanging(false);
+      setConfirmAction(null);
       toast.success('Master repository disconnected and lock released');
       if (userInstallationId) {
         await fetchRepos();
       }
     } catch (e) {
       toast.error(e);
+    } finally {
+      setDisconnecting(false);
     }
   };
+
+  const disconnect = () => {
+    if (!canManage) return;
+    setConfirmAction({ kind: 'disconnect' });
+  };
+
+  const confirmModal = (
+    <ConfirmActionModal
+      open={Boolean(confirmAction)}
+      onClose={() => setConfirmAction(null)}
+      onConfirm={() => {
+        if (confirmAction?.kind === 'switch') executeSelectRepo(confirmAction.repoId);
+        else if (confirmAction?.kind === 'disconnect') executeDisconnect();
+      }}
+      title={confirmAction?.kind === 'switch' ? t('confirm.switchRepoTitle') : t('confirm.disconnectRepoTitle')}
+      details={
+        confirmAction?.kind === 'switch'
+          ? `${workspace?.masterRepoFullName || gh?.selectedRepo?.fullName} → ${confirmAction.targetName}`
+          : workspace?.masterRepoFullName || gh?.selectedRepo?.fullName || null
+      }
+      impact={t('confirm.repoImpact')}
+      confirmLabel={confirmAction?.kind === 'switch' ? t('confirm.switchRepoBtn') : t('confirm.disconnectRepoBtn')}
+      cancelLabel={t('feed.cancel')}
+      tone="danger"
+      loading={selecting || disconnecting}
+    />
+  );
 
   // State 1: Connected workspace (has a locked master repository and not currently switching)
   if (activeMasterRepoId && gh?.selectedRepo && !changing) {
@@ -246,6 +295,7 @@ export function GitHubConnection() {
             </Button>
           )}
         </div>
+        {confirmModal}
       </div>
     );
   }
@@ -366,6 +416,7 @@ export function GitHubConnection() {
             </div>
           </div>
         )}
+        {confirmModal}
       </form>
     );
   }
@@ -386,10 +437,14 @@ export function GitHubConnection() {
           </p>
         </div>
       </div>
-      <ul className="space-y-2 rounded-2xl bg-ink-50 p-3">
-        {PERMISSIONS.map(({ icon: Icon, text }) => (
-          <li key={text} className="flex items-center gap-2.5 text-sm text-ink-700">
-            <Icon className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-300" /> {text}
+      <ul className="space-y-2.5 rounded-2xl bg-ink-50 p-3.5 ring-1 ring-inset ring-ink-100 dark:bg-slate-800/60 dark:ring-slate-800">
+        {PERMISSIONS.map(({ icon: Icon, title, text }) => (
+          <li key={title} className="flex items-start gap-2.5 text-xs leading-relaxed text-ink-700 dark:text-slate-300">
+            <Icon className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+            <div>
+              <p className="font-semibold text-ink-900 dark:text-slate-100">{title}</p>
+              <p className="text-ink-600 dark:text-slate-400">{text}</p>
+            </div>
           </li>
         ))}
       </ul>

@@ -43,23 +43,36 @@ test('firestore.rules has balanced blocks and enforces Super Admin, suspension, 
   assert.match(rules, /request\.resource\.data\.status\s*==\s*resource\.data\.status/);
 });
 
-test('LanguageContext.jsx maintains 100% EN <-> AR key parity', () => {
+test('LanguageContext.jsx maintains 100% EN <-> AR <-> FR key parity', () => {
   const src = readFileSync(join(ROOT, 'src/context/LanguageContext.jsx'), 'utf8');
-  const enBlockMatch = src.match(/en:\s*\{([\s\S]*?)\n\s*\},\n\s*ar:\s*\{([\s\S]*?)\n\s*\},\n\};/);
-  assert.ok(enBlockMatch, 'Could not locate en and ar dictionary blocks in LanguageContext.jsx');
+  const frSrc = readFileSync(join(ROOT, 'src/context/frDictionary.js'), 'utf8');
+  const enBlockMatch = src.match(/en:\s*\{([\s\S]*?)\n\s*\},\n\s*ar:\s*\{([\s\S]*?)\n\s*\},\n\s*fr:\s*FR_DICT,\n\};/);
+  assert.ok(enBlockMatch, 'Could not locate en, ar, and fr dictionary blocks in LanguageContext.jsx');
 
   const extractKeys = (block) =>
     [...block.matchAll(/^\s*'([^']+)':/gm)].map((m) => m[1]);
 
   const enKeys = new Set(extractKeys(enBlockMatch[1]));
   const arKeys = new Set(extractKeys(enBlockMatch[2]));
+  const frKeys = new Set(extractKeys(frSrc));
 
   const missingInAr = [...enKeys].filter((k) => !arKeys.has(k));
-  const missingInEn = [...arKeys].filter((k) => !enKeys.has(k));
+  const missingInEnFromAr = [...arKeys].filter((k) => !enKeys.has(k));
+  const missingInFr = [...enKeys].filter((k) => !frKeys.has(k));
+  const missingInEnFromFr = [...frKeys].filter((k) => !enKeys.has(k));
 
   assert.deepEqual(missingInAr, [], `Keys missing in Arabic dictionary: ${missingInAr.join(', ')}`);
-  assert.deepEqual(missingInEn, [], `Keys missing in English dictionary: ${missingInEn.join(', ')}`);
-  assert.ok(enKeys.size > 250, 'Expected comprehensive bilingual dictionary');
+  assert.deepEqual(missingInEnFromAr, [], `Keys missing in English dictionary (present in AR): ${missingInEnFromAr.join(', ')}`);
+  assert.deepEqual(missingInFr, [], `Keys missing in French dictionary: ${missingInFr.join(', ')}`);
+  assert.deepEqual(missingInEnFromFr, [], `Keys missing in English dictionary (present in FR): ${missingInEnFromFr.join(', ')}`);
+  assert.ok(enKeys.size > 250, 'Expected comprehensive trilingual dictionary');
+});
+
+test('sanitizeMarkdown strips raw markdown tokens, HTML tags, and unsafe javascript: URLs', async () => {
+  const { sanitizeMarkdown } = await import('../../src/lib/utils.js');
+  assert.equal(sanitizeMarkdown('## Summary\n**Fixed** `login` [Click](javascript:alert(1))'), 'Summary\nFixed login Click');
+  assert.equal(sanitizeMarkdown('Safe **bold** and _clean_ <script>alert(1)</script> text'), 'Safe bold and _clean_ alert(1) text');
+  assert.equal(sanitizeMarkdown('[Open docs](https://devbrief.app)'), 'Open docs');
 });
 
 test('No hardcoded admin credentials exist in frontend src/', () => {

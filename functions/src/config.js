@@ -13,6 +13,23 @@ export const ALLOW_SIMULATION = defineBoolean('ALLOW_SIMULATION', { default: fal
 export const AI_INCLUDE_DIFFS = defineBoolean('AI_INCLUDE_DIFFS', { default: true });
 export const ADMIN_USERNAME = defineString('ADMIN_USERNAME', { default: 'admin', description: 'Super Admin login username' });
 
+export function isEmulatorRuntime(env = process.env) {
+  return env?.FUNCTIONS_EMULATOR === 'true' || Boolean(env?.FIREBASE_EMULATOR_HUB);
+}
+
+/**
+ * Throws if simulation is called in production (unless running in local emulator mode)
+ * or if ALLOW_SIMULATION is not explicitly enabled.
+ */
+export function assertSimulationAllowed({ allowSimulation = ALLOW_SIMULATION.value(), env = process.env } = {}) {
+  if (env?.NODE_ENV === 'production' && !isEmulatorRuntime(env)) {
+    throw new Error('Simulation endpoints are strictly disabled in production.');
+  }
+  if (!allowSimulation) {
+    throw new Error('Simulation is disabled. Set ALLOW_SIMULATION=true in functions/.env for local emulator use.');
+  }
+}
+
 // Secrets (Cloud Secret Manager; functions/.secret.local for the emulator)
 export const GITHUB_PRIVATE_KEY = defineSecret('GITHUB_PRIVATE_KEY');
 export const GITHUB_CLIENT_SECRET = defineSecret('GITHUB_CLIENT_SECRET');

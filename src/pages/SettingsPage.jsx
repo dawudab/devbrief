@@ -11,9 +11,10 @@ import { useLanguage } from '@/context/LanguageContext';
 import { useTheme } from '@/context/ThemeContext';
 import { useToast } from '@/context/ToastContext';
 import { usePlan } from '@/hooks/usePlan';
-import { useInvites } from '@/hooks/useWorkspaceData';
+import { useAuditLogs, useInvites } from '@/hooks/useWorkspaceData';
 import { useWorkspacePresence, PresenceBadge } from '@/hooks/usePresence';
 import { PageHeader } from '@/components/layout/AppShell';
+import { AuditLogList } from '@/components/settings/AuditLogList';
 import { GitHubConnection } from '@/components/settings/GitHubConnection';
 import { DeleteProjectSheet, DeletionRequestBanner } from '@/components/settings/DeleteProjectSheet';
 import { MemberProfileSheet } from '@/components/settings/MemberProfileSheet';
@@ -55,6 +56,7 @@ export function SettingsPage() {
   const toast = useToast();
   const [params, setParams] = useSearchParams();
   const { invites } = useInvites(isAdmin || isDeveloper);
+  const { logs: auditLogs } = useAuditLogs(isLeadDev);
   const { presenceByUid } = useWorkspacePresence();
   const [copiedCode, setCopiedCode] = useState(null);
   const [inviteRole, setInviteRole] = useState('developer');
@@ -400,20 +402,27 @@ export function SettingsPage() {
       </Section>
 
       <Section title={t('settings.language')} description={t('settings.languageDesc')}>
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <span className="flex items-center gap-2 text-sm text-ink-600 dark:text-slate-300">
             <Languages className="h-4 w-4 text-ink-400 dark:text-slate-400" />
-            {lang === 'ar' ? 'العربية' : 'English'}
+            {lang === 'ar' ? 'العربية' : lang === 'fr' ? 'Français' : 'English'}
           </span>
           <SegmentedControl
             ariaLabel="Language"
             value={lang}
             onChange={(next) => {
               setLang(next);
-              toast.success(next === 'ar' ? 'تم تغيير اللغة إلى العربية' : 'Language switched to English');
+              toast.success(
+                next === 'ar'
+                  ? 'تم تغيير اللغة إلى العربية'
+                  : next === 'fr'
+                    ? 'Langue changée en français'
+                    : 'Language switched to English',
+              );
             }}
             options={[
               { value: 'en', label: 'English' },
+              { value: 'fr', label: 'Français' },
               { value: 'ar', label: 'العربية' },
             ]}
           />
@@ -689,7 +698,7 @@ export function SettingsPage() {
                       <button
                         onClick={() => backend.deleteInvite(inv.code).catch(toast.error)}
                         aria-label="Revoke invite"
-                        className="rounded-full p-1.5 text-slate-500 transition hover:bg-rose-50 hover:text-rose-600 dark:text-slate-400 dark:hover:bg-rose-950/60 dark:hover:text-rose-400"
+                        className="rounded-full p-1.5 text-slate-500 transition hover:bg-rose-50 hover:text-rose-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:text-slate-400 dark:hover:bg-rose-950/60 dark:hover:text-rose-400"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
@@ -786,7 +795,7 @@ export function SettingsPage() {
                       <button
                         onClick={() => backend.removeMember(workspaceId, uid).then(() => toast.success('Member removed')).catch(toast.error)}
                         aria-label="Remove member"
-                        className="rounded-full p-1.5 text-slate-500 transition hover:bg-rose-50 hover:text-rose-600 dark:text-slate-400 dark:hover:bg-rose-950/60 dark:hover:text-rose-400"
+                        className="rounded-full p-1.5 text-slate-500 transition hover:bg-rose-50 hover:text-rose-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:text-slate-400 dark:hover:bg-rose-950/60 dark:hover:text-rose-400"
                       >
                         <Trash2 className="h-4 w-4" />
                       </button>
@@ -847,6 +856,12 @@ export function SettingsPage() {
           }
         />
       </Section>
+
+      {isLeadDev && (
+        <Section title={t('audit.title')} description={t('audit.desc')}>
+          <AuditLogList logs={auditLogs} />
+        </Section>
+      )}
 
       {(isOwner || isDeveloper) && (
         <Section

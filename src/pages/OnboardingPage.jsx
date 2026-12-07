@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, Building2, Code2, KeyRound, Languages, Lock } from 'lucide-react';
+import { ArrowLeft, Building2, Code2, KeyRound, Lock } from 'lucide-react';
 import { backend } from '@/lib/data';
 import { creatorRoleFor } from '@shared/roles.js';
 import { useAuth } from '@/context/AuthContext';
@@ -12,6 +12,8 @@ import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { ThemeToggle } from '@/components/ui/ThemeToggle';
+import { BrandLogo } from '@/components/ui/BrandLogo';
+import { LanguageSwitcher } from '@/components/ui/LanguageSwitcher';
 import { cn } from '@/lib/utils';
 
 const inputCls =
@@ -21,7 +23,7 @@ export function OnboardingPage() {
   const { user, signOut } = useAuth();
   const { workspaces, switchWorkspace, activateCreatedWorkspace } = useWorkspace();
   const { userPlan, userLimits, ownedWorkspaceCount, canCreateMoreWorkspaces } = usePlan();
-  const { t, lang, setLang } = useLanguage();
+  const { t } = useLanguage();
   const toast = useToast();
   const navigate = useNavigate();
   const [params] = useSearchParams();
@@ -81,19 +83,12 @@ export function OnboardingPage() {
             <ArrowLeft className="h-5 w-5 rtl:rotate-180" />
           </button>
         ) : (
-          <img src="/favicon.svg" alt="DevBrief" className="h-9 w-9 rounded-xl" />
+          <BrandLogo size="md" showWordmark />
         )}
         <div className="flex items-center gap-2">
           <ThemeToggle />
-          <button
-            type="button"
-            onClick={() => setLang(lang === 'ar' ? 'en' : 'ar')}
-            className="inline-flex h-8 items-center gap-1 rounded-full bg-ink-100 px-2.5 text-xs font-semibold text-ink-700 transition hover:bg-ink-200 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
-          >
-            <Languages className="h-3.5 w-3.5 text-ink-500 dark:text-slate-400" />
-            <span>{lang === 'ar' ? 'EN' : 'عربي'}</span>
-          </button>
-          <button onClick={signOut} className="text-sm font-medium text-ink-500 hover:text-ink-800 dark:text-slate-400">
+          <LanguageSwitcher compact />
+          <button onClick={signOut} className="rounded-lg px-2 py-1 text-sm font-medium text-ink-500 hover:text-ink-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:text-slate-400">
             {t('onboarding.signOut')}
           </button>
         </div>
@@ -160,6 +155,38 @@ export function OnboardingPage() {
         <form onSubmit={submit} className="mt-6 space-y-4">
           {mode === 'create' ? (
             <>
+              <ol
+                aria-label="Setup steps"
+                className="grid grid-cols-3 gap-2 rounded-2xl bg-ink-50/90 p-2.5 ring-1 ring-inset ring-ink-200/70 dark:bg-slate-900 dark:ring-slate-800"
+              >
+                {[
+                  { num: '1', label: t('onboarding.step1'), active: true },
+                  { num: '2', label: t('onboarding.step2'), active: false },
+                  { num: '3', label: t('onboarding.step3'), active: false },
+                ].map((step) => (
+                  <li key={step.num} className="flex flex-col items-start gap-1 rounded-xl px-2 py-1.5">
+                    <span
+                      className={cn(
+                        'flex h-5 w-5 items-center justify-center rounded-full text-[11px] font-bold',
+                        step.active
+                          ? 'bg-brand-600 text-white'
+                          : 'bg-ink-200 text-ink-600 dark:bg-slate-800 dark:text-slate-400',
+                      )}
+                    >
+                      {step.num}
+                    </span>
+                    <span
+                      className={cn(
+                        'text-[11px] leading-tight font-medium',
+                        step.active ? 'text-ink-900 dark:text-slate-100' : 'text-ink-500 dark:text-slate-400',
+                      )}
+                    >
+                      {step.label}
+                    </span>
+                  </li>
+                ))}
+              </ol>
+
               <div>
                 <span className="mb-2 block text-sm font-medium text-ink-700 dark:text-slate-300">{t('onboarding.roleLabel')}</span>
                 <div className="grid grid-cols-2 gap-2.5">
@@ -197,6 +224,7 @@ export function OnboardingPage() {
                   placeholder={t('onboarding.bizPlaceholder')}
                   className={inputCls}
                 />
+                <p className="mt-1.5 text-xs text-ink-500 dark:text-slate-400">{t('onboarding.bizHelper')}</p>
               </label>
 
               {creatorRole === 'owner' && (

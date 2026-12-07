@@ -8,8 +8,10 @@
   },
   "scripts": {
     "sync-shared": "cp ../shared/*.js src/shared/",
+    "check-prod-env": "node scripts/check-prod-env.mjs",
+    "predeploy": "npm run sync-shared && npm run check-prod-env",
     "serve": "npm run sync-shared && firebase emulators:start --only functions,firestore,auth",
-    "deploy": "npm run sync-shared && firebase deploy --only functions",
+    "deploy": "npm run sync-shared && npm run check-prod-env && firebase deploy --only functions",
     "test": "node --test test/*.test.js"
   },
   "dependencies": {

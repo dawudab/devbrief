@@ -320,3 +320,53 @@ export const adminDeleteWorkspace = onCall({ ...opts, timeoutSeconds: 120 }, asy
   await db.recursiveDelete(wsRef);
   return { ok: true, workspaceId };
 });
+
+export const adminGetAuditLogs = onCall(opts, async (request) => {
+  requireSuperAdmin(request);
+  const { workspaceId = null, action = null, limitCount = 200 } = request.data || {};
+  const maxLogs = Math.min(500, Math.max(10, Number(limitCount) || 200));
+
+  let wsDocs = [];
+  if (workspaceId && typeof workspaceId === 'string' && ID.test(workspaceId)) {
+    const snap = await db.doc(`workspaces/${workspaceId}`).get();
+    if (snap.exists) wsDocs = [{ id: snap.id, name: snap.data()?.name || snap.id }];
+  } else {
+    const wsSnap = await db.collection('workspaces').limit(200).get();
+    wsDocs = wsSnap.docs.map((d) => ({ id: d.id, name: d.data()?.name || d.id }));
+  }
+
+  const perWsLimit = wsDocs.length === 1 ? maxLogs : 50;
+  const batches = await Promise.all(
+    wsDocs.map(async (ws) => {
+      const snap = await db
+        .collection(`workspaces/${ws.id}/auditLogs`)
+        .orderBy('createdAt', 'desc')
+        .limit(perWsLimit)
+        .get();
+      return snap.docs.map((d) => {
+        const data = d.data();
+        return {
+          id: d.id,
+          workspaceId: ws.id,
+          workspaceName: ws.name,
+          action: data.action || 'unknown',
+          actorUid: data.actorUid || null,
+          actorName: data.actorName || 'Unknown',
+          actorRole: data.actorRole || 'unknown',
+          targetType: data.targetType || null,
+          targetId: data.targetId || null,
+          summary: data.summary || '',
+          createdAt: toMillis(data.createdAt),
+        };
+      });
+    }),
+  );
+
+  let logs = batches.flat();
+  if (action && typeof action === 'string' && action !== 'all') {
+    logs = logs.filter((l) => l.action === action);
+  }
+  logs.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+
+  return { logs: logs.slice(0, maxLogs) };
+});

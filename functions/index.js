@@ -19,6 +19,7 @@ export {
 export { adminLogin } from './src/adminAuth.js';
 export {
   adminGetDashboard,
+  adminGetAuditLogs,
   adminSetUserPlan,
   adminSetUserStatus,
   adminDeleteUser,

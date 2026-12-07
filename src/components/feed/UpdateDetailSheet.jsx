@@ -1,4 +1,4 @@
-import { Check, Layers, ShieldAlert, ListChecks, GitCommitHorizontal, FileCode2, ExternalLink } from 'lucide-react';
+import { Check, Layers, ShieldAlert, ListChecks, GitCommitHorizontal, FileCode2, ExternalLink, Clock, CheckCircle2, AlertCircle, RotateCcw } from 'lucide-react';
 import { localizedSummary } from '@shared/translator-core.js';
 import { IMPACT_META, approvalMeta } from '@/lib/constants';
 import { useWorkspace } from '@/context/WorkspaceContext';
@@ -7,7 +7,7 @@ import { Sheet } from '@/components/ui/Sheet';
 import { Badge } from '@/components/ui/Badge';
 import { Avatar } from '@/components/ui/Avatar';
 import { AISourceTag } from './AISummary';
-import { cn, deliveryStatus, formatDateTime, shortSha } from '@/lib/utils';
+import { cn, deliveryStatus, formatDateTime, sanitizeMarkdown, shortSha } from '@/lib/utils';
 
 export function UpdateDetailSheet({ update, open, onClose }) {
   const { isDeveloper } = useWorkspace();
@@ -39,22 +39,29 @@ export function UpdateDetailSheet({ update, open, onClose }) {
             <ImpactIcon className="h-3.5 w-3.5" />
             {t(`impact.${impactKey}`)}
           </span>
-          <Badge tone={status.tone} dot>
+          <Badge tone={status.tone} icon={status.label === 'Shipped' ? CheckCircle2 : Clock}>
             {t(`delivery.${deliveryKey}`)}
           </Badge>
-          <Badge tone={approval.tone}>{t(`approval.${approval.value}`)}</Badge>
+          <Badge
+            tone={approval.tone}
+            icon={approval.value === 'approved' ? CheckCircle2 : approval.value === 'changes_requested' ? RotateCcw : AlertCircle}
+          >
+            {t(`approval.${approval.value}`)}
+          </Badge>
         </div>
 
         <section className="rounded-2xl bg-brand-50/70 p-4 ring-1 ring-inset ring-brand-100 dark:bg-brand-500/15 dark:ring-brand-500/30">
           <p className="text-xs font-semibold uppercase tracking-wide text-brand-700 dark:text-brand-300">{t('feed.breakdownOverview')}</p>
-          <h3 className="mt-1.5 text-base font-bold leading-snug text-ink-900 dark:text-slate-100">{display?.headline}</h3>
+          <h3 className="mt-1.5 text-base font-bold leading-snug text-ink-900 dark:text-slate-100">
+            {sanitizeMarkdown(display?.headline)}
+          </h3>
           <ul className="mt-3 space-y-2">
             {(display?.bullets || []).map((b, i) => (
               <li key={i} className="flex gap-2 text-sm leading-relaxed text-ink-700 dark:text-slate-300">
                 <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-emerald-700 dark:text-emerald-300">
-                  <Check className="h-3 w-3" strokeWidth={3} />
+                  <Check className="h-3 w-3" strokeWidth={3} aria-hidden="true" />
                 </span>
-                <span>{b}</span>
+                <span>{sanitizeMarkdown(b)}</span>
               </li>
             ))}
           </ul>
@@ -62,7 +69,7 @@ export function UpdateDetailSheet({ update, open, onClose }) {
 
         <section className="space-y-2.5">
           <h4 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-ink-500 dark:text-slate-400">
-            <ListChecks className="h-4 w-4 text-brand-600 dark:text-brand-300" />
+            <ListChecks className="h-4 w-4 text-brand-600 dark:text-brand-300" aria-hidden="true" />
             {t('feed.breakdownDetails')}
           </h4>
           <ol className="space-y-2.5">
@@ -71,7 +78,7 @@ export function UpdateDetailSheet({ update, open, onClose }) {
                 <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-white text-xs font-bold text-brand-700 ring-1 ring-ink-200 dark:bg-slate-900 dark:ring-slate-800 dark:text-brand-300">
                   {idx + 1}
                 </span>
-                <p className="text-sm leading-relaxed text-ink-800 dark:text-slate-100">{item}</p>
+                <p className="text-sm leading-relaxed text-ink-800 dark:text-slate-100">{sanitizeMarkdown(item)}</p>
               </li>
             ))}
           </ol>

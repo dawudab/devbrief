@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Plus, ClipboardList } from 'lucide-react';
 import { useWorkspace } from '@/context/WorkspaceContext';
 import { useLanguage } from '@/context/LanguageContext';
-import { useTickets } from '@/hooks/useWorkspaceData';
+import { useFeed, useTickets } from '@/hooks/useWorkspaceData';
 import { TICKET_STATUSES, STATUS_ICONS } from '@/lib/constants';
 import { PageHeader } from '@/components/layout/AppShell';
 import { TicketCard } from '@/components/tickets/TicketCard';
@@ -18,9 +18,23 @@ export function RequestsPage() {
   const { isDeveloper, isTeamMember, isInvestor } = useWorkspace();
   const { t } = useLanguage();
   const { tickets, loading } = useTickets();
+  const { updates, loading: feedLoading } = useFeed();
   const [creating, setCreating] = useState(false);
   const [openId, setOpenId] = useState(null);
   const [tab, setTab] = useState('open');
+
+  const updatesById = useMemo(() => new Map(updates.map((u) => [u.id, u])), [updates]);
+  const isLinkedUpdateDraft = (ticket) => {
+    const linked = ticket?.linkedCommit;
+    if (!linked) return false;
+    if (linked.updateId && updatesById.has(linked.updateId)) {
+      return updatesById.get(linked.updateId).publishStatus !== 'published';
+    }
+    if (linked.updatePublishStatus === 'draft') return true;
+    // Non-developers only receive published updates from useFeed(); if updateId isn't in the published list, it's still a draft.
+    if (!isDeveloper && !feedLoading && linked.updateId) return true;
+    return false;
+  };
 
   const openTicket = tickets.find((t) => t.id === openId) || null;
   const counts = useMemo(
@@ -46,7 +60,7 @@ export function RequestsPage() {
   const open = (t) => setOpenId(t.id);
 
   return (
-    <div className="space-y-5">
+    <div className="min-w-0 space-y-5 pb-12 md:pb-0">
       <PageHeader
         title={isDeveloper ? t('requests.board') : t('requests.title')}
         subtitle={
@@ -97,7 +111,7 @@ export function RequestsPage() {
                   <span className="rounded-full bg-ink-200/70 px-2 text-xs text-ink-600 dark:text-slate-300">{g.items.length}</span>
                 </h2>
                 <div className="space-y-2.5">
-                  {g.items.length ? g.items.map((tItem) => <TicketCard key={tItem.id} ticket={tItem} onOpen={open} technical />) : <p className="rounded-2xl border border-dashed border-ink-200 py-6 text-center text-xs text-ink-400 dark:border-slate-800 dark:text-slate-400">{t('requests.emptyCol')}</p>}
+                  {g.items.length ? g.items.map((tItem) => <TicketCard key={tItem.id} ticket={tItem} onOpen={open} technical linkedDraft={isLinkedUpdateDraft(tItem)} />) : <p className="rounded-2xl border border-dashed border-ink-200 py-6 text-center text-xs text-ink-400 dark:border-slate-800 dark:text-slate-400">{t('requests.emptyCol')}</p>}
                 </div>
               </section>
             );
@@ -117,7 +131,7 @@ export function RequestsPage() {
             ]}
           />
           <div className="space-y-2.5">
-            {ownerList.length ? ownerList.map((tItem) => <TicketCard key={tItem.id} ticket={tItem} onOpen={open} />) : <p className="py-8 text-center text-sm text-ink-400 dark:text-slate-400">{t('requests.nothingHere')}</p>}
+            {ownerList.length ? ownerList.map((tItem) => <TicketCard key={tItem.id} ticket={tItem} onOpen={open} linkedDraft={isLinkedUpdateDraft(tItem)} />) : <p className="py-8 text-center text-sm text-ink-400 dark:text-slate-400">{t('requests.nothingHere')}</p>}
           </div>
         </>
       )}
@@ -133,7 +147,7 @@ export function RequestsPage() {
       )}
 
       <NewTicketSheet open={creating} onClose={() => setCreating(false)} />
-      <TicketDetailSheet key={openId} ticket={openTicket} onClose={() => setOpenId(null)} />
+      <TicketDetailSheet key={openId} ticket={openTicket} linkedDraft={isLinkedUpdateDraft(openTicket)} onClose={() => setOpenId(null)} />
     </div>
   );
 }

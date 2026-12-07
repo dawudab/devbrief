@@ -2,6 +2,7 @@ import { Sparkles, CheckCircle2, AlertCircle, Clock, Milestone, Lock } from 'luc
 import { useNow } from '@/hooks/useNow';
 import { usePlan } from '@/hooks/usePlan';
 import { useLanguage } from '@/context/LanguageContext';
+import { localizeDemoText } from '@/lib/demoL10n';
 import { Badge } from '@/components/ui/Badge';
 import { deliveryStatus } from '@/lib/utils';
 
@@ -63,8 +64,8 @@ export function ExecutiveDigestCard({ updates, milestones, digests }) {
           <Badge tone={health.tone}>{t(`feed.health.${healthKey}`)}</Badge>
         </div>
 
-        <h2 className="mt-2.5 text-lg font-bold leading-snug">{headline}</h2>
-        <p className="mt-1.5 text-sm leading-relaxed text-white/80">{summary}</p>
+        <h2 className="mt-2.5 text-lg font-bold leading-snug">{localizeDemoText(headline, lang)}</h2>
+        <p className="mt-1.5 text-sm leading-relaxed text-white/80">{localizeDemoText(summary, lang)}</p>
 
         <div className="mt-4 grid grid-cols-3 gap-2 rounded-2xl bg-white/10 p-3 backdrop-blur-sm">
           <div className="text-center">

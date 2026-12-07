@@ -1,16 +1,21 @@
 import { useEffect } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
-import { Ban, LogOut, Languages } from 'lucide-react';
+import { Ban, LogOut } from 'lucide-react';
 import { AuthProvider, useAuth } from '@/context/AuthContext';
 import { WorkspaceProvider, useWorkspace } from '@/context/WorkspaceContext';
 import { ToastProvider } from '@/context/ToastContext';
 import { LanguageProvider, useLanguage } from '@/context/LanguageContext';
 import { ThemeProvider } from '@/context/ThemeContext';
 import { AppShell } from '@/components/layout/AppShell';
+import { PwaBanners } from '@/components/layout/PwaBanners';
 import { Button } from '@/components/ui/Button';
+import { LanguageSwitcher } from '@/components/ui/LanguageSwitcher';
 import { FullScreenLoader } from '@/components/ui/Feedback';
 import { LandingPage } from '@/pages/LandingPage';
 import { SignInPage } from '@/pages/SignInPage';
+import { PrivacyPage } from '@/pages/PrivacyPage';
+import { TermsPage } from '@/pages/TermsPage';
+import { SecurityPage } from '@/pages/SecurityPage';
 import { AdminPage } from '@/pages/AdminPage';
 import { OnboardingPage } from '@/pages/OnboardingPage';
 import { FeedPage } from '@/pages/FeedPage';
@@ -29,20 +34,13 @@ function DemoSandboxLauncher() {
 
 function SuspendedAccountScreen() {
   const { user, signOut } = useAuth();
-  const { t, lang, setLang } = useLanguage();
+  const { t } = useLanguage();
 
   return (
     <div className="flex min-h-dvh flex-col items-center justify-center bg-ink-50 px-5 py-12 dark:bg-slate-950">
       <div className="w-full max-w-md rounded-3xl bg-white p-7 text-center shadow-elevated ring-1 ring-ink-200/80 dark:bg-slate-900 dark:ring-slate-800">
         <div className="flex justify-end">
-          <button
-            type="button"
-            onClick={() => setLang(lang === 'ar' ? 'en' : 'ar')}
-            className="inline-flex h-8 items-center gap-1 rounded-full bg-ink-100 px-2.5 text-xs font-semibold text-ink-700 hover:bg-ink-200 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
-          >
-            <Languages className="h-3.5 w-3.5 text-ink-500 dark:text-slate-400" />
-            <span>{lang === 'ar' ? 'EN' : 'عربي'}</span>
-          </button>
+          <LanguageSwitcher compact />
         </div>
 
         <span className="mx-auto mt-2 flex h-14 w-14 items-center justify-center rounded-2xl bg-rose-50 text-rose-600 ring-1 ring-rose-200 dark:bg-rose-950/60 dark:text-rose-400 dark:ring-rose-800/60">
@@ -80,6 +78,17 @@ function AppRoutes() {
   const params = new URLSearchParams(location.search);
   const inviteParam = params.get('invite') || params.get('code');
   const isGithubCallback = Boolean(params.get('installation_id') || params.get('github'));
+
+  const isLegalRoute = ['/privacy', '/terms', '/security'].includes(location.pathname);
+  if (isLegalRoute) {
+    return (
+      <Routes>
+        <Route path="/privacy" element={<PrivacyPage />} />
+        <Route path="/terms" element={<TermsPage />} />
+        <Route path="/security" element={<SecurityPage />} />
+      </Routes>
+    );
+  }
 
   if (authLoading) return <FullScreenLoader />;
 
@@ -153,6 +162,7 @@ export default function App() {
           <ToastProvider>
             <AuthProvider>
               <WorkspaceProvider>
+                <PwaBanners />
                 <AppRoutes />
               </WorkspaceProvider>
             </AuthProvider>

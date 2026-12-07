@@ -8,7 +8,7 @@ import { useToast } from '@/context/ToastContext';
 import { useComments } from '@/hooks/useWorkspaceData';
 import { Avatar } from '@/components/ui/Avatar';
 import { Spinner } from '@/components/ui/Feedback';
-import { cn, timeAgo } from '@/lib/utils';
+import { cn, sanitizeMarkdown, timeAgo } from '@/lib/utils';
 
 function RoleTag({ role }) {
   const { t } = useLanguage();
@@ -31,7 +31,9 @@ function Comment({ comment, isReply, onReply, isMine }) {
             <span className="text-[13px] font-semibold text-ink-900 dark:text-slate-100">{comment.authorName}</span>
             <RoleTag role={comment.authorRole} />
           </div>
-          <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-ink-700 dark:text-slate-300">{comment.text}</p>
+          <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-ink-700 dark:text-slate-300">
+            {sanitizeMarkdown(comment.text)}
+          </p>
         </div>
         <div className="mt-1 flex items-center gap-3 ps-1 text-xs text-ink-400 dark:text-slate-400">
           <time>{timeAgo(comment.createdAt, lang)}</time>
@@ -105,7 +107,12 @@ export function CommentThread({ update }) {
           <div className="flex items-center gap-2 rounded-xl bg-ink-50 px-3 py-1.5 text-xs text-ink-500 dark:bg-slate-800/70 dark:text-slate-400">
             <CornerDownRight className="h-3.5 w-3.5 shrink-0 rtl:-scale-x-100" />
             {t('comments.replyingTo')} <span className="font-semibold text-ink-700 dark:text-slate-300">{replyTo.authorName}</span>
-            <button type="button" onClick={() => setReplyTo(null)} className="ms-auto p-1 hover:text-ink-700" aria-label="Cancel reply">
+            <button
+              type="button"
+              onClick={() => setReplyTo(null)}
+              className="ms-auto rounded-full p-1 hover:text-ink-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+              aria-label="Cancel reply"
+            >
               <X className="h-3.5 w-3.5" />
             </button>
           </div>
@@ -132,7 +139,7 @@ export function CommentThread({ update }) {
             <button
               type="submit"
               disabled={!text.trim() || sending}
-              className="m-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-brand-600 text-white transition hover:bg-brand-700 disabled:bg-ink-200"
+              className="m-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-brand-600 text-white transition hover:bg-brand-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:bg-ink-200"
               aria-label="Send comment"
             >
               {sending ? <Spinner className="h-4 w-4 text-white" /> : <SendHorizontal className="h-4 w-4 rtl:rotate-180" />}

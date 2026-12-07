@@ -12,7 +12,7 @@ export function AppShell() {
       <Header />
       <main
         key={workspaceId}
-        className="mx-auto w-full max-w-4xl flex-1 px-4 py-6 pb-24 sm:px-6 lg:pb-8"
+        className="mx-auto w-full min-w-0 max-w-4xl flex-1 px-4 py-6 pb-28 sm:px-6 md:pb-10"
       >
         <Outlet />
       </main>

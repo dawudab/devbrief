@@ -7,7 +7,6 @@ import {
   Sparkles,
   UserRound,
   KeyRound,
-  Languages,
   ArrowLeft,
   ShieldAlert,
   Eye,
@@ -20,6 +19,8 @@ import { useToast } from '@/context/ToastContext';
 import { Button } from '@/components/ui/Button';
 import { Sheet } from '@/components/ui/Sheet';
 import { ThemeToggle } from '@/components/ui/ThemeToggle';
+import { BrandLogo } from '@/components/ui/BrandLogo';
+import { LanguageSwitcher } from '@/components/ui/LanguageSwitcher';
 import { isAuthPopupDismissed } from '@/lib/utils';
 
 const FEATURES = [
@@ -41,7 +42,7 @@ function GoogleIcon() {
 
 export function SignInPage() {
   const { signInWithGoogle, signInAsGuest, adminLogin } = useAuth();
-  const { t, lang, setLang } = useLanguage();
+  const { t } = useLanguage();
   const toast = useToast();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
@@ -115,22 +116,12 @@ export function SignInPage() {
         </Link>
         <div className="flex items-center gap-2">
           <ThemeToggle variant="glass" />
-          <button
-            type="button"
-            onClick={() => setLang(lang === 'ar' ? 'en' : 'ar')}
-            className="inline-flex h-8 items-center gap-1 rounded-full bg-white/15 px-3 text-xs font-semibold text-white ring-1 ring-inset ring-white/20 transition hover:bg-white/25"
-          >
-            <Languages className="h-3.5 w-3.5" />
-            <span>{lang === 'ar' ? 'EN' : 'عربي'}</span>
-          </button>
+          <LanguageSwitcher compact />
         </div>
       </div>
 
       <div className="mx-auto flex w-full max-w-sm flex-1 flex-col md:max-w-md md:flex-initial md:rounded-3xl md:bg-white/10 md:p-8 md:shadow-2xl md:ring-1 md:ring-white/15 md:backdrop-blur-md">
-        <div className="flex items-center gap-2.5">
-          <img src="/favicon.svg" alt="" className="h-10 w-10 rounded-xl ring-2 ring-white/20" />
-          <span className="font-display text-xl font-bold tracking-tight">DevBrief</span>
-        </div>
+        <BrandLogo size="lg" showWordmark inverted iconClassName="rounded-xl ring-2 ring-white/20" />
 
         <h1 className="mt-8 font-display text-[2rem] font-bold leading-tight tracking-tight">{t('signin.headline')}</h1>
         <p className="mt-3 text-white/75">{t('signin.sub')}</p>

@@ -35,9 +35,10 @@ export function Sheet({ open, onClose, title, subtitle, children, footer, classN
             {subtitle && <p className="mt-0.5 text-sm text-ink-500 dark:text-slate-400">{subtitle}</p>}
           </div>
           <button
+            type="button"
             onClick={onClose}
-            className="-mr-2 -mt-1 rounded-full p-2 text-ink-400 hover:bg-ink-100 hover:text-ink-700 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200"
-            aria-label="Close"
+            className="-mr-2 -mt-1 rounded-full p-2 text-ink-400 hover:bg-ink-100 hover:text-ink-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+            aria-label="Close dialog"
           >
             <X className="h-5 w-5" />
           </button>

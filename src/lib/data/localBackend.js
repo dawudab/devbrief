@@ -1,6 +1,6 @@
 import { createSampleEvent } from '@shared/sample-events.js';
 import { normalizeGithubEvent, buildUpdateDoc } from '@shared/github-events.js';
-import { heuristicTranslate } from '@shared/translator-core.js';
+import { heuristicTranslate, withSemanticCheck } from '@shared/translator-core.js';
 import { getMasterRepo, masterRepoFields, matchesMasterRepo } from '@shared/master-repo.js';
 import {
   ADMIN_ROLES,
@@ -143,6 +143,21 @@ export function createLocalBackend() {
     return id;
   }
 
+  function auditLog(wsId, { action, actorUid, actorName, actorRole, targetType, targetId, summary }) {
+    const id = generateId();
+    store.set(`${wsPath(wsId)}/auditLogs/${id}`, {
+      action,
+      actorUid: actorUid || persona().uid,
+      actorName: String(actorName || persona().displayName || 'Member').slice(0, 100),
+      actorRole: actorRole || 'member',
+      targetType: String(targetType || 'workspace').slice(0, 40),
+      targetId: String(targetId || wsId).slice(0, 128),
+      summary: String(summary || action).slice(0, 500),
+      createdAt: Date.now(),
+    });
+    return id;
+  }
+
   function setMemberDoc(wsId, uid, patch) {
     const path = memberPath(wsId, uid);
     const current = store.get(path);
@@ -167,7 +182,7 @@ export function createLocalBackend() {
       change.stats.deletions ??= 4 + i * 6;
       const deliveryId = `backfill-${repo.id}-${i}`;
       store.set(`${wsPath(wsId)}/updates/${generateId()}`, {
-        ...buildUpdateDoc(change, heuristicTranslate(change), { deliveryId }),
+        ...buildUpdateDoc(change, heuristicTranslate(change), { deliveryId, observedAt: at.getTime(), publishStatus: 'draft' }),
         approvalStatus: 'pending',
         createdAt: at.getTime(),
       });
@@ -529,7 +544,7 @@ export function createLocalBackend() {
     },
 
     async createInvite(wsId, workspaceName, role, creatorUid) {
-      const { ws, role: myRole } = assertMember(wsId, [...ADMIN_ROLES, 'developer']);
+      const { ws, role: myRole, user } = assertMember(wsId, [...ADMIN_ROLES, 'developer']);
       if (!invitableRoles(myRole).includes(role)) throw new Error('You cannot create an invite for that role');
       const wsPlan = effectiveWorkspacePlan(ws);
       if (!canAddWorkspaceMember(wsPlan, Object.keys(ws.members || {}).length)) {
@@ -545,6 +560,15 @@ export function createLocalBackend() {
         usedBy: null,
         createdAt: Date.now(),
       });
+      auditLog(wsId, {
+        action: 'member.invited',
+        actorUid: user.uid,
+        actorName: user.displayName,
+        actorRole: myRole,
+        targetType: 'invite',
+        targetId: code,
+        summary: `Created ${role} invite code (${code})`,
+      });
       return code;
     },
 
@@ -557,11 +581,22 @@ export function createLocalBackend() {
     },
 
     async updateMemberRole(wsId, targetUid, role) {
-      const { ws, user } = assertMember(wsId, ADMIN_ROLES);
+      const { ws, role: actorRole, user } = assertMember(wsId, ADMIN_ROLES);
       const error = validateRoleAssignment({ members: ws.members, actorUid: user.uid, targetUid, newRole: role });
       if (error) throw new Error(error);
+      const prevRole = ws.members?.[targetUid] || 'unknown';
+      const targetName = ws.profiles?.[targetUid]?.name || targetUid;
       store.update(wsPath(wsId), { members: { ...ws.members, [targetUid]: role } });
       setMemberDoc(wsId, targetUid, { role });
+      auditLog(wsId, {
+        action: 'member.role_changed',
+        actorUid: user.uid,
+        actorName: user.displayName,
+        actorRole,
+        targetType: 'member',
+        targetId: targetUid,
+        summary: `Changed ${targetName}'s role from ${prevRole} to ${role}`,
+      });
     },
 
     async updateMyRole(wsId, uid, newRole) {
@@ -574,9 +609,11 @@ export function createLocalBackend() {
     },
 
     async removeMember(wsId, targetUid) {
-      const { ws, role } = assertMember(wsId, ADMIN_ROLES);
+      const { ws, role, user } = assertMember(wsId, ADMIN_ROLES);
       if (targetUid === persona().uid) throw new Error('Cannot remove yourself');
       if (role === 'lead_dev' && ws.members?.[targetUid] === 'owner') throw new Error('Only a Business Owner can remove an Owner');
+      const targetName = ws.profiles?.[targetUid]?.name || targetUid;
+      const targetRole = ws.members?.[targetUid] || 'member';
       const members = { ...ws.members };
       const profiles = { ...ws.profiles };
       delete members[targetUid];
@@ -587,6 +624,15 @@ export function createLocalBackend() {
       if (uDoc) {
         store.update(`users/${targetUid}`, { workspaceIds: (uDoc.workspaceIds || []).filter((i) => i !== wsId) });
       }
+      auditLog(wsId, {
+        action: 'member.removed',
+        actorUid: user.uid,
+        actorName: user.displayName,
+        actorRole: role,
+        targetType: 'member',
+        targetId: targetUid,
+        summary: `Removed ${targetName} (${targetRole}) from workspace`,
+      });
     },
 
     subscribeMembers(wsId, cb) {
@@ -600,8 +646,68 @@ export function createLocalBackend() {
       }
     },
 
-    subscribeUpdates(wsId, cb) {
-      return store.watch(() => (store.get(wsPath(wsId))?.members?.[persona().uid] ? store.list(`${wsPath(wsId)}/updates`).sort(byDesc('createdAt')) : []), cb);
+    subscribeUpdates(wsId, cb, { includeDrafts = false } = {}) {
+      return store.watch(() => {
+        const ws = store.get(wsPath(wsId));
+        const role = ws?.members?.[persona().uid];
+        if (!role) return [];
+        const canSeeDrafts = includeDrafts && TECH_ROLES.includes(role);
+        const list = store.list(`${wsPath(wsId)}/updates`).sort(byDesc('createdAt'));
+        return canSeeDrafts ? list : list.filter((u) => u.publishStatus === 'published');
+      }, cb);
+    },
+
+    async updateDraftSummary(wsId, updateId, nextSummary, sourceUpdate) {
+      assertMember(wsId, TECH_ROLES);
+      const existing = store.get(`${wsPath(wsId)}/updates/${updateId}`);
+      const checked = withSemanticCheck(nextSummary, sourceUpdate || existing || {});
+      store.update(`${wsPath(wsId)}/updates/${updateId}`, {
+        summary: checked,
+        draftSummary: checked,
+        hasSemanticWarning: Boolean(checked.hasSemanticWarning),
+        semanticWarnings: checked.semanticWarnings || [],
+        semanticVerifiedByUid: null,
+        semanticVerifiedByName: null,
+        semanticVerifiedAt: null,
+      });
+      return checked;
+    },
+
+    async publishUpdate(wsId, updateId, { summary, verifiedMismatch = false }, author, sourceUpdate) {
+      assertMember(wsId, TECH_ROLES);
+      const existing = store.get(`${wsPath(wsId)}/updates/${updateId}`);
+      const checked = withSemanticCheck(summary, sourceUpdate || existing || {});
+      if (checked.hasSemanticWarning && !verifiedMismatch) {
+        throw new Error('Resolve the semantic mismatch warning or confirm you verified this matches the code before publishing.');
+      }
+      const now = Date.now();
+      const publisherName = (author?.displayName || 'Developer').trim().slice(0, 100);
+      store.update(`${wsPath(wsId)}/updates/${updateId}`, {
+        summary: checked,
+        draftSummary: checked,
+        publishedSummary: checked,
+        publishStatus: 'published',
+        publishedByUid: author.uid,
+        publishedByName: publisherName,
+        publishedAt: now,
+        hasSemanticWarning: Boolean(checked.hasSemanticWarning),
+        semanticWarnings: checked.semanticWarnings || [],
+        semanticVerifiedByUid: checked.hasSemanticWarning && verifiedMismatch ? author.uid : null,
+        semanticVerifiedByName: checked.hasSemanticWarning && verifiedMismatch ? publisherName : null,
+        semanticVerifiedAt: checked.hasSemanticWarning && verifiedMismatch ? now : null,
+      });
+      auditLog(wsId, {
+        action: 'update.published',
+        actorUid: author.uid,
+        actorName: publisherName,
+        actorRole: author.role || 'developer',
+        targetType: 'update',
+        targetId: updateId,
+        summary: checked.hasSemanticWarning && verifiedMismatch
+          ? `Published update "${checked.headline}" (semantic warning verified)`
+          : `Published update "${checked.headline}"`,
+      });
+      return checked;
     },
 
     async toggleReaction(wsId, updateId, emoji, uid, active) {
@@ -622,11 +728,33 @@ export function createLocalBackend() {
         approvedBy: { uid: author.uid, name: author.displayName },
         approvedAt: Date.now(),
       });
+      if (approvalStatus === 'approved' || approvalStatus === 'changes_requested') {
+        auditLog(wsId, {
+          action: approvalStatus === 'approved' ? 'update.approved' : 'update.tweaks_requested',
+          actorUid: author.uid,
+          actorName: author.displayName || 'Owner',
+          actorRole: author.role || 'owner',
+          targetType: 'update',
+          targetId: updateId,
+          summary: approvalStatus === 'approved'
+            ? `Approved published update ${updateId}`
+            : `Requested tweaks on update ${updateId}${approvalNote ? `: ${approvalNote}` : ''}`,
+        });
+      }
     },
 
-    async deleteFeedEvent(wsId, eventId) {
-      assertMember(wsId, ['lead_dev']);
+    async deleteFeedEvent(wsId, eventId, author = null) {
+      const { user, role } = assertMember(wsId, ['lead_dev']);
       store.remove(`${wsPath(wsId)}/updates/${eventId}`);
+      auditLog(wsId, {
+        action: 'update.deleted',
+        actorUid: author?.uid || user.uid,
+        actorName: author?.displayName || user.displayName,
+        actorRole: author?.role || role,
+        targetType: 'update',
+        targetId: eventId,
+        summary: `Deleted feed post ${eventId} and its comments`,
+      });
     },
 
     async translatePreview(wsId, change) {
@@ -636,19 +764,67 @@ export function createLocalBackend() {
     },
 
     async retranslateUpdate(wsId, updateId) {
-      assertMember(wsId, TECH_ROLES);
+      const { user, role } = assertMember(wsId, TECH_ROLES);
       await delay(900);
-      store.update(`${wsPath(wsId)}/updates/${updateId}`, (u) => ({ summary: heuristicTranslate(u) }));
+      const existing = store.get(`${wsPath(wsId)}/updates/${updateId}`);
+      store.update(`${wsPath(wsId)}/updates/${updateId}`, (u) => {
+        const next = heuristicTranslate(u);
+        return {
+          summary: next,
+          draftSummary: next,
+          hasSemanticWarning: Boolean(next.hasSemanticWarning),
+          semanticWarnings: next.semanticWarnings || [],
+          evidenceDomains: next.evidenceDomains || [],
+          semanticVerifiedByUid: null,
+          semanticVerifiedByName: null,
+          semanticVerifiedAt: null,
+        };
+      });
+      auditLog(wsId, {
+        action: 'update.regenerated',
+        actorUid: user.uid,
+        actorName: user.displayName,
+        actorRole: role,
+        targetType: 'update',
+        targetId: updateId,
+        summary: `Regenerated AI summary for update ${existing?.sourceTitle || updateId}`,
+      });
     },
 
     async retranslateAllUpdates(wsId) {
-      assertMember(wsId, ['lead_dev']);
+      const { user, role } = assertMember(wsId, ['lead_dev']);
       await delay(900);
       const list = store.list(`${wsPath(wsId)}/updates`);
+      let updated = 0;
+      let skippedPublished = 0;
       for (const u of list) {
-        store.update(`${wsPath(wsId)}/updates/${u.id}`, { summary: heuristicTranslate(u) });
+        if (u.publishStatus === 'published') {
+          skippedPublished++;
+          continue;
+        }
+        const next = heuristicTranslate(u);
+        store.update(`${wsPath(wsId)}/updates/${u.id}`, {
+          summary: next,
+          draftSummary: next,
+          hasSemanticWarning: Boolean(next.hasSemanticWarning),
+          semanticWarnings: next.semanticWarnings || [],
+          evidenceDomains: next.evidenceDomains || [],
+          semanticVerifiedByUid: null,
+          semanticVerifiedByName: null,
+          semanticVerifiedAt: null,
+        });
+        updated++;
       }
-      return { updated: list.length };
+      auditLog(wsId, {
+        action: 'update.regenerated',
+        actorUid: user.uid,
+        actorName: user.displayName,
+        actorRole: role,
+        targetType: 'workspace',
+        targetId: wsId,
+        summary: `Regenerated ${updated} unpublished draft(s) (${skippedPublished} published update(s) preserved)`,
+      });
+      return { updated, skippedPublished };
     },
 
     subscribeComments(wsId, updateId, cb) {
@@ -855,6 +1031,18 @@ export function createLocalBackend() {
       });
       const hasFeed = store.list(`${wsPath(wsId)}/updates`).length > 0;
       const imported = hasFeed ? 0 : backfill(wsId, repo);
+      const actor = persona();
+      auditLog(wsId, {
+        action: 'repo.connected',
+        actorUid: actor.uid,
+        actorName: actor.displayName,
+        actorRole: 'lead_dev',
+        targetType: 'repository',
+        targetId: String(repo.id),
+        summary: switched
+          ? `Switched master repository to ${repo.fullName} (previous feed cleared)`
+          : `Connected master repository ${repo.fullName}`,
+      });
       return { ok: true, imported, wiped: switched, repo };
     },
 
@@ -878,7 +1066,7 @@ export function createLocalBackend() {
     },
 
     async disconnectGithub(wsId) {
-      const { ws } = assertMember(wsId, ['lead_dev']);
+      const { ws, user, role } = assertMember(wsId, ['lead_dev']);
       const prevMaster = getMasterRepo(ws);
       if (prevMaster?.id) {
         const lock = store.get(`repoLocks/${prevMaster.id}`);
@@ -886,6 +1074,15 @@ export function createLocalBackend() {
       }
       wipeFeed(wsId);
       store.update(wsPath(wsId), { github: null, ...masterRepoFields(null, null) });
+      auditLog(wsId, {
+        action: 'repo.disconnected',
+        actorUid: user.uid,
+        actorName: user.displayName,
+        actorRole: role,
+        targetType: 'repository',
+        targetId: String(prevMaster?.id || 'none'),
+        summary: `Disconnected master repository ${prevMaster?.fullName || '(unknown)'} and cleared workspace feed`,
+      });
       return { ok: true, wiped: true };
     },
 
@@ -894,6 +1091,14 @@ export function createLocalBackend() {
         const ws = store.get(wsPath(wsId));
         if (!TECH_ROLES.includes(ws?.members?.[persona().uid])) return [];
         return store.list(`${wsPath(wsId)}/webhookLogs`).sort(byDesc('receivedAt')).slice(0, 50);
+      }, cb);
+    },
+
+    subscribeAuditLogs(wsId, cb) {
+      return store.watch(() => {
+        const ws = store.get(wsPath(wsId));
+        if (ws?.members?.[persona().uid] !== 'lead_dev') return [];
+        return store.list(`${wsPath(wsId)}/auditLogs`).sort(byDesc('createdAt')).slice(0, 100);
       }, cb);
     },
 
@@ -919,7 +1124,7 @@ export function createLocalBackend() {
       await delay(1100);
       const summary = heuristicTranslate(change);
       store.set(`${wsPath(wsId)}/updates/${generateId()}`, {
-        ...buildUpdateDoc(change, summary, { deliveryId }),
+        ...buildUpdateDoc(change, summary, { deliveryId, observedAt: Date.now(), publishStatus: 'draft' }),
         approvalStatus: 'pending',
         approvedBy: null,
         approvedAt: null,
@@ -933,7 +1138,48 @@ export function createLocalBackend() {
       });
     },
 
+    async submitPilotRequest({ name, company, contactType = 'email', contact, planInterest = 'pilot_30_day', notes = '' }) {
+      await delay(200);
+      const id = generateId();
+      store.set(`pilotRequests/${id}`, {
+        name: String(name || '').trim().slice(0, 100),
+        company: String(company || '').trim().slice(0, 120),
+        contactType: contactType === 'whatsapp' ? 'whatsapp' : 'email',
+        contact: String(contact || '').trim().slice(0, 140),
+        planInterest: ['pilot_30_day', 'pro', 'agency'].includes(planInterest) ? planInterest : 'pilot_30_day',
+        notes: String(notes || '').trim().slice(0, 1000),
+        status: 'new',
+        createdAt: Date.now(),
+      });
+      return { id };
+    },
+
     // ---- Super Admin Panel (strictly requires Super Admin session) ------------------------------
+
+    async adminGetPilotRequests() {
+      assertSuperAdmin();
+      await delay(100);
+      return { requests: store.list('pilotRequests').sort(byDesc('createdAt')).slice(0, 200) };
+    },
+
+    async adminGetAuditLogs({ workspaceId = null, action = null, limitCount = 200 } = {}) {
+      assertSuperAdmin();
+      await delay(100);
+      const rawWorkspaces = store.list('workspaces');
+      const targetWorkspaces = workspaceId ? rawWorkspaces.filter((w) => w.id === workspaceId) : rawWorkspaces;
+      let logs = targetWorkspaces.flatMap((ws) =>
+        store.list(`workspaces/${ws.id}/auditLogs`).map((entry) => ({
+          ...entry,
+          workspaceId: ws.id,
+          workspaceName: ws.name || ws.id,
+        })),
+      );
+      if (action && action !== 'all') {
+        logs = logs.filter((l) => l.action === action);
+      }
+      logs.sort(byDesc('createdAt'));
+      return { logs: logs.slice(0, Math.min(500, Math.max(10, Number(limitCount) || 200))) };
+    },
 
     async adminGetDashboard() {
       assertSuperAdmin();

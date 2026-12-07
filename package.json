@@ -4,14 +4,15 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "build": "vite build",
+    "dev": "npm --prefix functions run sync-shared && vite",
+    "build": "npm --prefix functions run sync-shared && vite build",
     "preview": "vite preview",
     "lint": "eslint .",
+    "test": "npm --prefix functions run sync-shared && npm run test:functions",
     "emulators": "firebase emulators:start",
-    "deploy": "npm run build && firebase deploy",
+    "deploy": "npm run build && npm --prefix functions run check-prod-env && firebase deploy",
     "test:rules": "firebase emulators:exec --only firestore --project demo-devsync 'node --test tests/'",
-    "test:functions": "npm --prefix functions test"
+    "test:functions": "npm --prefix functions run sync-shared && npm --prefix functions test"
   },
   "dependencies": {
     "firebase": "^13.3.0",

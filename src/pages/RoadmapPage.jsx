@@ -14,7 +14,8 @@ import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { Sheet } from '@/components/ui/Sheet';
 import { CardSkeleton, EmptyState } from '@/components/ui/Feedback';
-import { cn } from '@/lib/utils';
+import { cn, sanitizeMarkdown } from '@/lib/utils';
+import { localizeDemoText } from '@/lib/demoL10n';
 
 const STATUS_TONE = Object.fromEntries(MILESTONE_STATUSES.map((s) => [s.value, s]));
 
@@ -199,8 +200,14 @@ export function RoadmapPage() {
                         </span>
                       )}
                     </div>
-                    <h2 className="mt-2 text-base font-semibold text-ink-900 dark:text-slate-100">{m.title}</h2>
-                    {m.description && <p className="mt-1 text-sm text-ink-500 dark:text-slate-400">{m.description}</p>}
+                    <h2 className="mt-2 text-base font-semibold text-ink-900 dark:text-slate-100">
+                      {sanitizeMarkdown(localizeDemoText(m.title, lang))}
+                    </h2>
+                    {m.description && (
+                      <p className="mt-1 text-sm text-ink-500 dark:text-slate-400">
+                        {sanitizeMarkdown(localizeDemoText(m.description, lang))}
+                      </p>
+                    )}
                   </div>
 
                   {isOwner && (

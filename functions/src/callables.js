@@ -1,6 +1,7 @@
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
 import { FieldValue } from 'firebase-admin/firestore';
 import { db } from './admin.js';
+import { resolveActorName, writeAuditLog } from './audit.js';
 import { createGitHubApp, exchangeOAuthCode, signState, userCanAccessInstallation } from './github.js';
 import { backfillRepositoryActivity, getCustomAiConfig, translate } from './pipeline.js';
 import { annotateReposWithLocks, lockRepoInTx, releaseRepoLock, wipeWorkspaceFeed } from './repoLock.js';
@@ -10,7 +11,7 @@ import { ADMIN_ROLES, ALL_ROLES, MAX_LEAD_DEVS, TECH_ROLES, countLeadDevs, valid
 import { canAddWorkspaceMember, normalizeAccountStatus, resolveEffectivePlan } from './shared/plans.js';
 import { createSampleEvent } from './shared/sample-events.js';
 import {
-  ALLOW_SIMULATION,
+  assertSimulationAllowed,
   GEMINI_API_KEY,
   GITHUB_APP_ID,
   GITHUB_APP_SLUG,
@@ -99,7 +100,7 @@ export const listGithubRepos = onCall({ ...opts, secrets: [GITHUB_PRIVATE_KEY] }
 
 export const selectRepository = onCall({ ...opts, secrets: [GITHUB_PRIVATE_KEY] }, async (request) => {
   const { workspaceId, repoId } = request.data || {};
-  const { ref, userData } = await requireMember(request, workspaceId, ['lead_dev']);
+  const { ref, ws, role, userData } = await requireMember(request, workspaceId, ['lead_dev']);
   // Strict per-user isolation: only allow selecting from this Lead Dev's own verified GitHub installation.
   const installationId = Number(userData?.githubInstallationId || 0);
   if (!Number.isSafeInteger(installationId) || installationId <= 0) {
@@ -151,6 +152,17 @@ export const selectRepository = onCall({ ...opts, secrets: [GITHUB_PRIVATE_KEY] 
     await wipeWorkspaceFeed(workspaceId);
   }
   const { imported } = await backfillRepositoryActivity(workspaceId, installationId, repo);
+  await writeAuditLog(workspaceId, {
+    action: 'repo.connected',
+    actorUid: request.auth.uid,
+    actorName: resolveActorName(request, ws, userData),
+    actorRole: role,
+    targetType: 'repository',
+    targetId: String(repo.id),
+    summary: switched
+      ? `Switched master repository to ${repo.fullName} (previous feed cleared)`
+      : `Connected master repository ${repo.fullName}`,
+  });
   return { ok: true, imported, wiped: switched, repo };
 });
 
@@ -242,13 +254,22 @@ export const syncGithubInstallation = onCall({ ...opts, secrets: [GITHUB_PRIVATE
 
 export const disconnectGithub = onCall(opts, async (request) => {
   const { workspaceId } = request.data || {};
-  const { ref, ws } = await requireMember(request, workspaceId, ['lead_dev']);
+  const { ref, ws, role, userData } = await requireMember(request, workspaceId, ['lead_dev']);
   const prevMaster = getMasterRepo(ws);
   if (prevMaster?.id) {
     await releaseRepoLock(prevMaster.id, workspaceId);
   }
   await ref.update({ github: null, ...masterRepoFields(null, null) });
   await wipeWorkspaceFeed(workspaceId);
+  await writeAuditLog(workspaceId, {
+    action: 'repo.disconnected',
+    actorUid: request.auth.uid,
+    actorName: resolveActorName(request, ws, userData),
+    actorRole: role,
+    targetType: 'repository',
+    targetId: String(prevMaster?.id || 'none'),
+    summary: `Disconnected master repository ${prevMaster?.fullName || '(unknown)'} and cleared workspace feed`,
+  });
   return { ok: true, wiped: true };
 });
 
@@ -375,13 +396,15 @@ export const joinWorkspace = onCall(opts, async (request) => {
 
 export const updateMemberRole = onCall(opts, async (request) => {
   const { workspaceId, targetUid, role } = request.data || {};
-  const { ref } = await requireMember(request, workspaceId, ADMIN_ROLES);
+  const { ref, ws, role: actorRole, userData } = await requireMember(request, workspaceId, ADMIN_ROLES);
   if (typeof targetUid !== 'string' || !ID.test(targetUid)) throw new HttpsError('invalid-argument', 'Invalid target member');
+  let previousRole = null;
   await db.runTransaction(async (tx) => {
     const wsSnap = await tx.get(ref);
-    const ws = wsSnap.data();
+    const freshWs = wsSnap.data();
+    previousRole = freshWs?.members?.[targetUid] || null;
     const error = validateRoleAssignment({
-      members: ws?.members,
+      members: freshWs?.members,
       actorUid: request.auth.uid,
       targetUid,
       newRole: role,
@@ -390,17 +413,29 @@ export const updateMemberRole = onCall(opts, async (request) => {
     tx.update(ref, { [`members.${targetUid}`]: role });
     tx.set(ref.collection('members').doc(targetUid), { role }, { merge: true });
   });
+  const targetName = ws?.profiles?.[targetUid]?.name || targetUid;
+  await writeAuditLog(workspaceId, {
+    action: 'member.role_changed',
+    actorUid: request.auth.uid,
+    actorName: resolveActorName(request, ws, userData),
+    actorRole,
+    targetType: 'member',
+    targetId: targetUid,
+    summary: `Changed ${targetName}'s role from ${previousRole || 'unknown'} to ${role}`,
+  });
   return { ok: true };
 });
 
 export const removeMember = onCall(opts, async (request) => {
   const { workspaceId, targetUid } = request.data || {};
-  const { ref, ws, role } = await requireMember(request, workspaceId, ADMIN_ROLES);
+  const { ref, ws, role, userData } = await requireMember(request, workspaceId, ADMIN_ROLES);
   if (!ID.test(targetUid) || targetUid === request.auth.uid) throw new HttpsError('invalid-argument', 'Cannot remove yourself');
   if (!ws.members?.[targetUid]) throw new HttpsError('not-found', 'Member not found');
   if (role === 'lead_dev' && ws.members[targetUid] === 'owner') {
     throw new HttpsError('permission-denied', 'Only a Business Owner can remove an Owner');
   }
+  const targetName = ws.profiles?.[targetUid]?.name || targetUid;
+  const targetRole = ws.members[targetUid];
   const batch = db.batch();
   batch.update(ref, {
     [`members.${targetUid}`]: FieldValue.delete(),
@@ -409,35 +444,87 @@ export const removeMember = onCall(opts, async (request) => {
   batch.delete(ref.collection('members').doc(targetUid));
   batch.update(db.doc(`users/${targetUid}`), { workspaceIds: FieldValue.arrayRemove(workspaceId) });
   await batch.commit();
+  await writeAuditLog(workspaceId, {
+    action: 'member.removed',
+    actorUid: request.auth.uid,
+    actorName: resolveActorName(request, ws, userData),
+    actorRole: role,
+    targetType: 'member',
+    targetId: targetUid,
+    summary: `Removed ${targetName} (${targetRole}) from workspace`,
+  });
   return { ok: true };
 });
 
 export const retranslateUpdate = onCall({ ...opts, secrets: [GEMINI_API_KEY], timeoutSeconds: 60 }, async (request) => {
   const { workspaceId, updateId } = request.data || {};
-  await requireMember(request, workspaceId, TECH_ROLES);
+  const { ws, role, userData } = await requireMember(request, workspaceId, TECH_ROLES);
   if (typeof updateId !== 'string' || !ID.test(updateId)) throw new HttpsError('invalid-argument', 'Invalid update');
   const ref = db.doc(`workspaces/${workspaceId}/updates/${updateId}`);
   const snap = await ref.get();
   if (!snap.exists) throw new HttpsError('not-found', 'Update not found');
   const customAi = await getCustomAiConfig(workspaceId);
   const summary = await translate(snap.data(), customAi);
-  await ref.update({ summary });
+  const patch = {
+    summary,
+    draftSummary: summary,
+    hasSemanticWarning: Boolean(summary?.hasSemanticWarning),
+    semanticWarnings: Array.isArray(summary?.semanticWarnings) ? summary.semanticWarnings : [],
+    evidenceDomains: Array.isArray(summary?.evidenceDomains) ? summary.evidenceDomains : [],
+    semanticVerifiedByUid: null,
+    semanticVerifiedByName: null,
+    semanticVerifiedAt: null,
+  };
+  await ref.update(patch);
+  await writeAuditLog(workspaceId, {
+    action: 'update.regenerated',
+    actorUid: request.auth.uid,
+    actorName: resolveActorName(request, ws, userData),
+    actorRole: role,
+    targetType: 'update',
+    targetId: updateId,
+    summary: `Regenerated AI summary for update ${snap.data()?.sourceTitle || updateId}`,
+  });
   return summary;
 });
 
-/** Lead Dev only: re-generates summaries for existing feed updates using the latest AI + contextual rules. */
+/** Lead Dev only: re-generates AI drafts for unpublished updates only (never overwrites published client updates). */
 export const retranslateAllUpdates = onCall({ ...opts, secrets: [GEMINI_API_KEY], timeoutSeconds: 300 }, async (request) => {
   const { workspaceId } = request.data || {};
-  await requireMember(request, workspaceId, ['lead_dev']);
+  const { ws, role, userData } = await requireMember(request, workspaceId, ['lead_dev']);
   const customAi = await getCustomAiConfig(workspaceId);
   const snap = await db.collection(`workspaces/${workspaceId}/updates`).orderBy('createdAt', 'desc').limit(30).get();
   let updated = 0;
+  let skippedPublished = 0;
   for (const docSnap of snap.docs) {
-    const summary = await translate(docSnap.data(), customAi);
-    await docSnap.ref.update({ summary });
+    const data = docSnap.data();
+    if (data?.publishStatus === 'published') {
+      skippedPublished++;
+      continue;
+    }
+    const summary = await translate(data, customAi);
+    await docSnap.ref.update({
+      summary,
+      draftSummary: summary,
+      hasSemanticWarning: Boolean(summary?.hasSemanticWarning),
+      semanticWarnings: Array.isArray(summary?.semanticWarnings) ? summary.semanticWarnings : [],
+      evidenceDomains: Array.isArray(summary?.evidenceDomains) ? summary.evidenceDomains : [],
+      semanticVerifiedByUid: null,
+      semanticVerifiedByName: null,
+      semanticVerifiedAt: null,
+    });
     updated++;
   }
-  return { updated };
+  await writeAuditLog(workspaceId, {
+    action: 'update.regenerated',
+    actorUid: request.auth.uid,
+    actorName: resolveActorName(request, ws, userData),
+    actorRole: role,
+    targetType: 'workspace',
+    targetId: workspaceId,
+    summary: `Regenerated ${updated} unpublished draft(s) (${skippedPublished} published update(s) preserved)`,
+  });
+  return { updated, skippedPublished };
 });
 
 function sanitizePreview(change) {
@@ -470,7 +557,11 @@ export const translatePreview = onCall({ ...opts, secrets: [GEMINI_API_KEY], tim
 
 /** Testing aid: queues a realistic fake GitHub delivery through the real translation pipeline. */
 export const simulateEvent = onCall(opts, async (request) => {
-  if (!ALLOW_SIMULATION.value()) throw new HttpsError('failed-precondition', 'Simulation is disabled. Set ALLOW_SIMULATION=true in functions/.env');
+  try {
+    assertSimulationAllowed();
+  } catch (err) {
+    throw new HttpsError('failed-precondition', err.message);
+  }
   const { workspaceId } = request.data || {};
   const { ws } = await requireMember(request, workspaceId, TECH_ROLES);
   const repo = ws.github?.selectedRepo;

@@ -1,5 +1,5 @@
 import { NavLink, useNavigate } from 'react-router-dom';
-import { Newspaper, Map as MapIcon, ClipboardList, Activity, Settings, Languages, Sparkles, X } from 'lucide-react';
+import { Newspaper, Map as MapIcon, ClipboardList, Activity, Settings, Sparkles, X } from 'lucide-react';
 import { backend } from '@/lib/data';
 import { useAuth } from '@/context/AuthContext';
 import { useWorkspace } from '@/context/WorkspaceContext';
@@ -10,13 +10,15 @@ import { useNow } from '@/hooks/useNow';
 import { isMemberOnline, roleMeta } from '@/lib/constants';
 import { Badge } from '@/components/ui/Badge';
 import { ThemeToggle } from '@/components/ui/ThemeToggle';
+import { BrandLogo } from '@/components/ui/BrandLogo';
+import { LanguageSwitcher } from '@/components/ui/LanguageSwitcher';
 import { WorkspaceSwitcher } from './WorkspaceSwitcher';
 import { cn } from '@/lib/utils';
 
 export function Header() {
   const { user, isSandbox, exitSandbox } = useAuth();
   const { role, isDeveloper } = useWorkspace();
-  const { t, lang, setLang } = useLanguage();
+  const { t } = useLanguage();
   const { tickets } = useTickets();
   const { presenceByUid } = useWorkspacePresence();
   const now = useNow(15_000);
@@ -84,9 +86,18 @@ export function Header() {
       )}
 
       <div className="mx-auto flex h-16 w-full max-w-6xl items-center justify-between gap-3 px-4 sm:px-6">
-        {/* Left Zone: Compact single-line Workspace Switcher */}
-        <div className="min-w-0 max-w-[160px] shrink-0 xl:max-w-[200px]">
-          <WorkspaceSwitcher />
+        {/* Left Zone: Brand mark + compact single-line Workspace Switcher */}
+        <div className="flex min-w-0 max-w-[200px] shrink-0 items-center gap-1.5 xl:max-w-[240px]">
+          <NavLink
+            to="/"
+            aria-label="DevBrief Home"
+            className="hidden shrink-0 rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 sm:inline-flex"
+          >
+            <BrandLogo size="sm" />
+          </NavLink>
+          <div className="min-w-0 flex-1">
+            <WorkspaceSwitcher />
+          </div>
         </div>
 
         {/* Center Zone: Desktop Navigation Tabs (lg+ only) */}
@@ -119,36 +130,35 @@ export function Header() {
         {/* Right Zone: Compact Utility Controls */}
         <div className="flex shrink-0 items-center gap-2">
           <ThemeToggle className="h-8 w-8 shrink-0" />
-          <button
-            type="button"
-            onClick={() => setLang(lang === 'ar' ? 'en' : 'ar')}
-            aria-label={t('settings.language')}
-            title={lang === 'ar' ? 'Switch to English' : 'التبديل إلى العربية'}
-            className="inline-flex h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-700 transition hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
-          >
-            <Languages className="h-3.5 w-3.5 shrink-0 text-slate-500 dark:text-slate-400" />
-            <span>{lang === 'ar' ? 'EN' : 'عربي'}</span>
-          </button>
+          <LanguageSwitcher compact className="shrink-0" />
 
-          {user && (
-            <span
-              title={online ? t('presence.online') : t('presence.offline')}
-              className={cn(
-                'hidden shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2 py-1 text-xs font-medium ring-1 ring-inset lg:inline-flex',
-                online
-                  ? 'bg-emerald-50 text-emerald-700 ring-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:ring-emerald-500/30'
-                  : 'bg-slate-100 text-slate-500 ring-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:ring-slate-700',
-              )}
-            >
-              <span className={cn('h-2 w-2 shrink-0 rounded-full', online ? 'bg-emerald-500' : 'bg-slate-400')} />
-              <span className="hidden xl:inline">{online ? t('presence.online') : t('presence.offline')}</span>
-            </span>
-          )}
-
-          {role && (
-            <Badge tone={meta.tone} className="hidden shrink-0 whitespace-nowrap px-2.5 py-1 text-xs font-medium sm:inline-flex">
-              {t(`role.${role}`)}
+          {(isSandbox || backend.mode === 'demo') ? (
+            <Badge tone="brand" className="hidden shrink-0 whitespace-nowrap px-2.5 py-1 text-xs font-medium sm:inline-flex">
+              {role === 'owner' ? t('demo.sampleClientView') : t('demo.demoWorkspace')}
             </Badge>
+          ) : (
+            <>
+              {user && (
+                <span
+                  title={online ? t('presence.online') : t('presence.offline')}
+                  className={cn(
+                    'hidden shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2 py-1 text-xs font-medium ring-1 ring-inset lg:inline-flex',
+                    online
+                      ? 'bg-emerald-50 text-emerald-700 ring-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:ring-emerald-500/30'
+                      : 'bg-slate-100 text-slate-500 ring-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:ring-slate-700',
+                  )}
+                >
+                  <span className={cn('h-2 w-2 shrink-0 rounded-full', online ? 'bg-emerald-500' : 'bg-slate-400')} />
+                  <span className="hidden xl:inline">{online ? t('presence.online') : t('presence.offline')}</span>
+                </span>
+              )}
+
+              {role && (
+                <Badge tone={meta.tone} className="hidden shrink-0 whitespace-nowrap px-2.5 py-1 text-xs font-medium sm:inline-flex">
+                  {t(`role.${role}`)}
+                </Badge>
+              )}
+            </>
           )}
         </div>
       </div>

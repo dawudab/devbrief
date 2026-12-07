@@ -33,6 +33,7 @@ import {
 import { httpsCallable } from 'firebase/functions';
 import { getFirebase } from '@/config/firebase';
 import { creatorRoleFor, validateSelfRoleChange } from '@shared/roles.js';
+import { withSemanticCheck } from '@shared/translator-core.js';
 import {
   canAddWorkspaceMember,
   canCreateWorkspace,
@@ -53,6 +54,9 @@ function toPlain(snap) {
     'receivedAt',
     'connectedAt',
     'approvedAt',
+    'publishedAt',
+    'observedAt',
+    'semanticVerifiedAt',
     'loggedAt',
     'joinedAt',
     'lastSeen',
@@ -93,6 +97,25 @@ export function createFirestoreBackend() {
   const { auth, db, functions } = getFirebase();
   const call = async (name, data) => (await httpsCallable(functions, name)(data)).data;
   const ws = (wsId) => doc(db, 'workspaces', wsId);
+
+  async function appendAuditLog(wsId, { action, actorUid, actorName, actorRole, targetType, targetId, summary }) {
+    const uid = actorUid || auth.currentUser?.uid;
+    if (!wsId || !uid || !actorRole) return;
+    try {
+      await setDoc(doc(collection(ws(wsId), 'auditLogs')), {
+        action,
+        actorUid: uid,
+        actorName: String(actorName || auth.currentUser?.displayName || 'Member').slice(0, 100),
+        actorRole,
+        targetType: String(targetType || 'workspace').slice(0, 40),
+        targetId: String(targetId || wsId).slice(0, 128),
+        summary: String(summary || action).slice(0, 500),
+        createdAt: serverTimestamp(),
+      });
+    } catch {
+      // Best-effort audit logging
+    }
+  }
 
   return {
     mode: 'firebase',
@@ -437,6 +460,17 @@ export function createFirestoreBackend() {
         usedBy: null,
         createdAt: serverTimestamp(),
       });
+      const creatorRole = wsSnap.exists() ? wsSnap.data()?.members?.[creatorUid] : null;
+      const creatorName = (wsSnap.exists() ? wsSnap.data()?.profiles?.[creatorUid]?.name : null) || auth.currentUser?.displayName || 'Member';
+      await appendAuditLog(wsId, {
+        action: 'member.invited',
+        actorUid: creatorUid,
+        actorName: creatorName,
+        actorRole: creatorRole,
+        targetType: 'invite',
+        targetId: code,
+        summary: `Created ${role} invite code (${code})`,
+      });
       return code;
     },
 
@@ -447,8 +481,60 @@ export function createFirestoreBackend() {
     updateMemberRole: (wsId, targetUid, role) => call('updateMemberRole', { workspaceId: wsId, targetUid, role }),
     removeMember: (wsId, targetUid) => call('removeMember', { workspaceId: wsId, targetUid }),
 
-    subscribeUpdates(wsId, cb) {
-      return listen(query(collection(ws(wsId), 'updates'), orderBy('createdAt', 'desc'), limit(100)), cb);
+    subscribeUpdates(wsId, cb, { includeDrafts = false } = {}) {
+      const col = collection(ws(wsId), 'updates');
+      const q = includeDrafts
+        ? query(col, orderBy('createdAt', 'desc'), limit(100))
+        : query(col, where('publishStatus', '==', 'published'), orderBy('createdAt', 'desc'), limit(100));
+      return listen(q, cb);
+    },
+
+    async updateDraftSummary(wsId, updateId, nextSummary, sourceUpdate) {
+      const checked = withSemanticCheck(nextSummary, sourceUpdate || {});
+      await updateDoc(doc(ws(wsId), 'updates', updateId), {
+        summary: checked,
+        draftSummary: checked,
+        hasSemanticWarning: Boolean(checked.hasSemanticWarning),
+        semanticWarnings: checked.semanticWarnings || [],
+        semanticVerifiedByUid: null,
+        semanticVerifiedByName: null,
+        semanticVerifiedAt: null,
+      });
+      return checked;
+    },
+
+    async publishUpdate(wsId, updateId, { summary, verifiedMismatch = false }, author, sourceUpdate) {
+      const checked = withSemanticCheck(summary, sourceUpdate || {});
+      if (checked.hasSemanticWarning && !verifiedMismatch) {
+        throw new Error('Resolve the semantic mismatch warning or confirm you verified this matches the code before publishing.');
+      }
+      const publisherName = (author?.displayName || 'Developer').trim().slice(0, 100);
+      await updateDoc(doc(ws(wsId), 'updates', updateId), {
+        summary: checked,
+        draftSummary: checked,
+        publishedSummary: checked,
+        publishStatus: 'published',
+        publishedByUid: author.uid,
+        publishedByName: publisherName,
+        publishedAt: serverTimestamp(),
+        hasSemanticWarning: Boolean(checked.hasSemanticWarning),
+        semanticWarnings: checked.semanticWarnings || [],
+        semanticVerifiedByUid: checked.hasSemanticWarning && verifiedMismatch ? author.uid : null,
+        semanticVerifiedByName: checked.hasSemanticWarning && verifiedMismatch ? publisherName : null,
+        semanticVerifiedAt: checked.hasSemanticWarning && verifiedMismatch ? serverTimestamp() : null,
+      });
+      await appendAuditLog(wsId, {
+        action: 'update.published',
+        actorUid: author.uid,
+        actorName: publisherName,
+        actorRole: author.role || 'developer',
+        targetType: 'update',
+        targetId: updateId,
+        summary: checked.hasSemanticWarning && verifiedMismatch
+          ? `Published update "${checked.headline}" (semantic warning verified)`
+          : `Published update "${checked.headline}"`,
+      });
+      return checked;
     },
 
     async toggleReaction(wsId, updateId, emoji, uid, active) {
@@ -462,16 +548,38 @@ export function createFirestoreBackend() {
         approvedBy: { uid: author.uid, name: author.displayName },
         approvedAt: serverTimestamp(),
       });
+      if (approvalStatus === 'approved' || approvalStatus === 'changes_requested') {
+        await appendAuditLog(wsId, {
+          action: approvalStatus === 'approved' ? 'update.approved' : 'update.tweaks_requested',
+          actorUid: author.uid,
+          actorName: author.displayName || 'Owner',
+          actorRole: author.role || 'owner',
+          targetType: 'update',
+          targetId: updateId,
+          summary: approvalStatus === 'approved'
+            ? `Approved published update ${updateId}`
+            : `Requested tweaks on update ${updateId}${approvalNote ? `: ${approvalNote}` : ''}`,
+        });
+      }
     },
 
     /** Lead Dev only (enforced by rules): removes a feed post and its comment thread. */
-    async deleteFeedEvent(wsId, eventId) {
+    async deleteFeedEvent(wsId, eventId, author = null) {
       const updateRef = doc(ws(wsId), 'updates', eventId);
       const comments = await getDocs(collection(updateRef, 'comments'));
       const batch = writeBatch(db);
       comments.docs.slice(0, 450).forEach((c) => batch.delete(c.ref));
       batch.delete(updateRef);
       await batch.commit();
+      await appendAuditLog(wsId, {
+        action: 'update.deleted',
+        actorUid: author?.uid || auth.currentUser?.uid,
+        actorName: author?.displayName || auth.currentUser?.displayName || 'Lead Developer',
+        actorRole: author?.role || 'lead_dev',
+        targetType: 'update',
+        targetId: eventId,
+        summary: `Deleted feed post ${eventId} and its comments`,
+      });
     },
 
     retranslateUpdate: (wsId, updateId) => call('retranslateUpdate', { workspaceId: wsId, updateId }),
@@ -601,10 +709,34 @@ export function createFirestoreBackend() {
       return listen(query(collection(ws(wsId), 'webhookLogs'), orderBy('receivedAt', 'desc'), limit(50)), cb);
     },
 
+    subscribeAuditLogs(wsId, cb) {
+      return listen(query(collection(ws(wsId), 'auditLogs'), orderBy('createdAt', 'desc'), limit(100)), cb);
+    },
+
     simulateEvent: (wsId) => call('simulateEvent', { workspaceId: wsId }),
+
+    async submitPilotRequest({ name, company, contactType = 'email', contact, planInterest = 'pilot_30_day', notes = '' }) {
+      const ref = doc(collection(db, 'pilotRequests'));
+      await setDoc(ref, {
+        name: String(name || '').trim().slice(0, 100),
+        company: String(company || '').trim().slice(0, 120),
+        contactType: contactType === 'whatsapp' ? 'whatsapp' : 'email',
+        contact: String(contact || '').trim().slice(0, 140),
+        planInterest: ['pilot_30_day', 'pro', 'agency'].includes(planInterest) ? planInterest : 'pilot_30_day',
+        notes: String(notes || '').trim().slice(0, 1000),
+        status: 'new',
+        createdAt: serverTimestamp(),
+      });
+      return { id: ref.id };
+    },
 
     // ---- Super Admin Callables (require request.auth.token.admin === true) ----------------------
     adminGetDashboard: () => call('adminGetDashboard', {}),
+    adminGetAuditLogs: (filters = {}) => call('adminGetAuditLogs', filters),
+    async adminGetPilotRequests() {
+      const snap = await getDocs(query(collection(db, 'pilotRequests'), orderBy('createdAt', 'desc'), limit(200)));
+      return { requests: snap.docs.map(toPlain) };
+    },
     adminSetUserPlan: (uid, plan) => call('adminSetUserPlan', { uid, plan }),
     adminSetUserStatus: (uid, status) => call('adminSetUserStatus', { uid, status }),
     adminDeleteUser: (uid) => call('adminDeleteUser', { uid }),

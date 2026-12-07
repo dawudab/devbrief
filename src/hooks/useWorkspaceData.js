@@ -5,15 +5,15 @@ import { useWorkspace } from '@/context/WorkspaceContext';
 import { useSubscription } from './useSubscription';
 
 export function useFeed() {
-  const { workspaceId, workspace } = useWorkspace();
+  const { workspaceId, workspace, isDeveloper } = useWorkspace();
   const masterRepoId = workspace?.masterRepoId ?? workspace?.github?.selectedRepo?.id ?? null;
   const { data, loading } = useSubscription(
-    workspaceId && masterRepoId != null ? (cb) => backend.subscribeUpdates(workspaceId, cb) : null,
-    [workspaceId, masterRepoId],
+    workspaceId && masterRepoId != null ? (cb) => backend.subscribeUpdates(workspaceId, cb, { includeDrafts: isDeveloper }) : null,
+    [workspaceId, masterRepoId, isDeveloper],
   );
   const updates = useMemo(
-    () => (data || []).filter((u) => isFromMasterRepo(workspace, u)),
-    [data, workspace],
+    () => (data || []).filter((u) => isFromMasterRepo(workspace, u) && (isDeveloper || u.publishStatus === 'published')),
+    [data, workspace, isDeveloper],
   );
   return { updates, loading };
 }
@@ -58,6 +58,15 @@ export function useWebhookLogs(enabled = true) {
   const { workspaceId } = useWorkspace();
   const { data, loading } = useSubscription(
     workspaceId && enabled ? (cb) => backend.subscribeWebhookLogs(workspaceId, cb) : null,
+    [workspaceId, enabled],
+  );
+  return { logs: data || [], loading };
+}
+
+export function useAuditLogs(enabled = true) {
+  const { workspaceId } = useWorkspace();
+  const { data, loading } = useSubscription(
+    workspaceId && enabled ? (cb) => backend.subscribeAuditLogs(workspaceId, cb) : null,
     [workspaceId, enabled],
   );
   return { logs: data || [], loading };

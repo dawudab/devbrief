@@ -23,7 +23,7 @@ export function Button({ variant = 'primary', size = 'md', loading = false, icon
   return (
     <button
       className={cn(
-        'inline-flex select-none items-center whitespace-nowrap justify-center font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 disabled:cursor-not-allowed',
+        'inline-flex select-none items-center whitespace-nowrap justify-center font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2 disabled:cursor-not-allowed',
         VARIANTS[variant],
         SIZES[size],
         className,

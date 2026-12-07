@@ -2,9 +2,8 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   Sparkles,
-  Lock,
+  ArrowRight,
   Check,
-  Languages,
   ShieldCheck,
   Smartphone,
   GitBranch,
@@ -18,9 +17,12 @@ import { useAuth } from '@/context/AuthContext';
 import { useLanguage } from '@/context/LanguageContext';
 import { useToast } from '@/context/ToastContext';
 import { InteractiveDemoMockup } from '@/components/landing/InteractiveDemoMockup';
+import { PilotWaitlistModal } from '@/components/landing/PilotWaitlistModal';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { ThemeToggle } from '@/components/ui/ThemeToggle';
+import { BrandLogo } from '@/components/ui/BrandLogo';
+import { LanguageSwitcher } from '@/components/ui/LanguageSwitcher';
 import { cn, isAuthPopupDismissed } from '@/lib/utils';
 
 const CURRENT_YEAR = new Date().getFullYear();
@@ -38,11 +40,12 @@ function GoogleMark() {
 
 export function LandingPage() {
   const { signInWithGoogle, enterSandbox } = useAuth();
-  const { t, lang, setLang } = useLanguage();
+  const { t } = useLanguage();
   const toast = useToast();
   const navigate = useNavigate();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [signingIn, setSigningIn] = useState(false);
+  const [pilotModalPlan, setPilotModalPlan] = useState(null); // null | 'pilot_30_day' | 'pro' | 'agency'
 
   useEffect(() => {
     const onPageShow = (e) => {
@@ -169,8 +172,7 @@ export function LandingPage() {
       <header className="sticky top-0 z-40 border-b border-ink-200/70 bg-white/85 backdrop-blur-xl dark:border-slate-800 dark:bg-slate-900/85">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4 sm:px-6">
           <a href="#" className="flex items-center gap-2.5">
-            <img src="/favicon.svg" alt="DevBrief" className="h-9 w-9 rounded-xl shadow-sm" />
-            <span className="font-display text-lg font-bold tracking-tight text-ink-900 dark:text-slate-100">DevBrief</span>
+            <BrandLogo size="md" showWordmark />
           </a>
 
           <nav className="hidden items-center gap-1 lg:flex" aria-label="Landing navigation">
@@ -187,15 +189,7 @@ export function LandingPage() {
 
           <div className="flex items-center gap-2">
             <ThemeToggle className="h-9 w-9 ring-1 ring-inset ring-ink-200/80 dark:ring-slate-700" />
-            <button
-              type="button"
-              onClick={() => setLang(lang === 'ar' ? 'en' : 'ar')}
-              aria-label="Switch language"
-              className="inline-flex h-9 items-center gap-1.5 rounded-full bg-ink-100 px-3 text-xs font-semibold text-ink-700 ring-1 ring-inset ring-ink-200/80 transition hover:bg-ink-200 dark:bg-slate-800 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-700"
-            >
-              <Languages className="h-3.5 w-3.5 text-ink-500 dark:text-slate-400" />
-              <span>{lang === 'ar' ? 'EN' : 'عربي'}</span>
-            </button>
+            <LanguageSwitcher />
 
             <Button
               size="sm"
@@ -478,14 +472,15 @@ export function LandingPage() {
                       {tier.ctaLabel}
                     </Button>
                   ) : (
-                    <button
-                      type="button"
-                      disabled
-                      className="inline-flex h-12 w-full cursor-not-allowed items-center justify-center gap-2 rounded-2xl bg-ink-200/70 px-5 text-sm font-semibold text-ink-500 ring-1 ring-inset ring-ink-300/60 dark:bg-slate-800 dark:text-slate-400 dark:ring-slate-700"
+                    <Button
+                      size="lg"
+                      variant={tier.id === 'pro' ? 'dark' : 'secondary'}
+                      onClick={() => setPilotModalPlan(tier.id === 'pro' ? 'pilot_30_day' : 'agency')}
+                      className="w-full"
                     >
-                      <Lock className="h-4 w-4 text-ink-400 dark:text-slate-500" />
                       <span>{tier.ctaLabel}</span>
-                    </button>
+                      <ArrowRight className="h-4 w-4 rtl:rotate-180" />
+                    </Button>
                   )}
                 </div>
               </div>
@@ -498,10 +493,7 @@ export function LandingPage() {
       <footer className="border-t border-ink-200/80 bg-ink-50 py-10 dark:border-slate-800 dark:bg-slate-950">
         <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-6 px-4 sm:flex-row sm:px-6">
           <div className="flex flex-col items-center gap-2 sm:items-start">
-            <div className="flex items-center gap-2">
-              <img src="/favicon.svg" alt="DevBrief" className="h-7 w-7 rounded-lg" />
-              <span className="font-display text-base font-bold text-ink-900 dark:text-slate-100">DevBrief</span>
-            </div>
+            <BrandLogo size="sm" showWordmark />
             <p className="text-center text-xs text-ink-500 dark:text-slate-400 sm:text-start">{t('landing.footer.tagline')}</p>
           </div>
 
@@ -511,26 +503,33 @@ export function LandingPage() {
                 {link.label}
               </a>
             ))}
+            <Link to="/privacy" className="hover:text-ink-900 dark:hover:text-white">
+              Privacy
+            </Link>
+            <Link to="/terms" className="hover:text-ink-900 dark:hover:text-white">
+              Terms
+            </Link>
+            <Link to="/security" className="hover:text-ink-900 dark:hover:text-white">
+              Security
+            </Link>
             <button type="button" onClick={handleOpenDemo} className="hover:text-brand-600 dark:hover:text-brand-400">
               {t('landing.nav.tryDemo')}
             </button>
             <Link to="/signin" className="font-semibold text-brand-600 hover:text-brand-700 dark:text-brand-400 dark:hover:text-brand-300">
               {t('landing.nav.signIn')}
             </Link>
-            <button
-              type="button"
-              onClick={() => setLang(lang === 'ar' ? 'en' : 'ar')}
-              className="inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-1 text-xs font-semibold text-ink-700 ring-1 ring-ink-200 hover:bg-ink-100 dark:bg-slate-800 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-700"
-            >
-              <Languages className="h-3 w-3 text-ink-500 dark:text-slate-400" />
-              <span>{lang === 'ar' ? 'English' : 'العربية'}</span>
-            </button>
+            <LanguageSwitcher compact />
           </div>
         </div>
         <div className="mx-auto mt-6 max-w-6xl border-t border-ink-200/60 px-4 pt-5 text-center text-xs text-ink-400 dark:border-slate-800 dark:text-slate-500 sm:px-6">
           {t('landing.footer.rights', { year: CURRENT_YEAR })}
         </div>
       </footer>
+      <PilotWaitlistModal
+        open={Boolean(pilotModalPlan)}
+        initialPlan={pilotModalPlan || 'pilot_30_day'}
+        onClose={() => setPilotModalPlan(null)}
+      />
     </div>
   );
 }

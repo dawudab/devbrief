@@ -8,11 +8,12 @@ import { roleMeta } from '@/lib/constants';
 import { Badge } from '@/components/ui/Badge';
 import { Sheet } from '@/components/ui/Sheet';
 import { cn } from '@/lib/utils';
+import { localizeDemoText } from '@/lib/demoL10n';
 
 export function WorkspaceSwitcher() {
   const { workspaces, workspace, workspaceId, switchWorkspace } = useWorkspace();
   const { userPlan, userLimits, ownedWorkspaceCount, canCreateMoreWorkspaces } = usePlan();
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
   const [open, setOpen] = useState(false);
   const navigate = useNavigate();
 
@@ -27,7 +28,7 @@ export function WorkspaceSwitcher() {
           {(workspace?.name || 'D').charAt(0)}
         </span>
         <span className="min-w-0 flex-1 truncate text-sm font-semibold text-slate-900 dark:text-slate-100">
-          {workspace?.name || 'DevBrief'}
+          {localizeDemoText(workspace?.name, lang) || 'DevBrief'}
         </span>
         <ChevronDown className="h-4 w-4 shrink-0 text-slate-400 transition group-hover:text-slate-600 dark:text-slate-400 dark:group-hover:text-slate-200" />
       </button>
@@ -62,7 +63,7 @@ export function WorkspaceSwitcher() {
                   {w.name.charAt(0)}
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate font-medium text-ink-900 dark:text-slate-100">{w.name}</span>
+                  <span className="block truncate font-medium text-ink-900 dark:text-slate-100">{localizeDemoText(w.name, lang)}</span>
                   <span className="text-xs text-ink-500 dark:text-slate-400">{t(`role.${w.role}`) || roleMeta(w.role).label}</span>
                 </span>
                 {w.id === workspaceId && <Check className="h-5 w-5 text-brand-600 dark:text-brand-400" />}

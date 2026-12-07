@@ -35,25 +35,40 @@ const TYPE_TO_IMPACT = {
 
 const IMPACT_PRIORITY = { security: 5, fix: 4, feature: 3, improvement: 2, maintenance: 1 };
 
+/**
+ * Splits camelCase / snake_case / kebab-case / path separators into words so every keyword match below can use
+ * strict word boundaries. Without this, substrings caused fabricated claims (e.g. `/pay/` matched "display" and
+ * "payload", `/date/` matched "update" and "validate").
+ */
+export function normalizeForMatch(text = '') {
+  return String(text || '')
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
+    .replace(/[_/\\.\-:#()[\]{}<>=+*,;'"`|]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+// Every pattern is word-bounded and matched against `normalizeForMatch(text)`.
 const AREAS = [
-  [/auth|login|log.?in|sign.?in|session|jwt|oauth|sso|password|2fa|mfa/i, 'sign-in'],
-  [/pay|billing|checkout|stripe|invoice|subscription|cart|refund|paypal/i, 'payments & checkout'],
-  [/onboard|sign.?up|register|registration/i, 'sign-up'],
-  [/e-?mail|mail|notif|sms|push.?notif/i, 'notifications'],
-  [/search|filter|sort/i, 'search'],
-  [/order|product|inventory|catalog|shipping/i, 'products & orders'],
-  [/profile|account|settings|preferences/i, 'customer accounts'],
-  [/dashboard|admin|backoffice/i, 'the admin dashboard'],
-  [/upload|image|photo|file|media|avatar/i, 'file & photo uploads'],
-  [/report|analytics|chart|metric|tracking|stats/i, 'reports & analytics'],
-  [/i18n|l10n|translat|locale|language/i, 'language support'],
-  [/perf|speed|cache|slow|latency|lazy/i, 'speed'],
-  [/ui|ux|css|style|layout|design|theme|button|modal|navbar|nav|mobile|responsive|tailwind/i, "the app's look and feel"],
-  [/db|database|migration|schema|sql|firestore|postgres|mongo|query|index/i, 'how data is stored'],
-  [/api|endpoint|server|backend|graphql|rest|webhook/i, 'the behind-the-scenes systems'],
-  [/deploy|pipeline|docker|infra|k8s|terraform|workflow|ci\b|build/i, 'the release process'],
-  [/test|spec|e2e|jest|vitest|cypress|playwright/i, 'automated quality checks'],
-  [/deps|dependenc|package|upgrade|bump/i, 'the software building blocks'],
+  [/\b(auth|authentication|authenticate|login|logins|log in|logout|log out|sign in|signin|sign out|session|sessions|jwt|oauth|sso|password|passwords|2fa|mfa)\b/i, 'sign-in'],
+  [/\b(pay|payment|payments|billing|checkout|check out|stripe|invoice|invoices|subscription|subscriptions|cart|refund|refunds|paypal)\b/i, 'payments & checkout'],
+  [/\b(onboarding|onboard|sign up|signup|register|registration)\b/i, 'sign-up'],
+  [/\b(e ?mail|emails|mailer|notification|notifications|notify|sms)\b/i, 'notifications'],
+  [/\b(search|filter|filters|sort|sorting)\b/i, 'search'],
+  [/\b(orders|product|products|inventory|catalog|shipping)\b/i, 'products & orders'],
+  [/\b(profile|profiles|account|accounts|preferences)\b/i, 'customer accounts'],
+  [/\b(dashboard|admin|backoffice)\b/i, 'the admin dashboard'],
+  [/\b(upload|uploads|image|images|photo|photos|media|avatar|avatars|attachment|attachments)\b/i, 'file & photo uploads'],
+  [/\b(report|reports|analytics|chart|charts|metric|metrics|tracking)\b/i, 'reports & analytics'],
+  [/\b(i18n|l10n|translation|translations|locale|locales|language|languages)\b/i, 'language support'],
+  [/\b(perf|performance|speed|cache|caching|slow|latency|lazy)\b/i, 'speed'],
+  [/\b(ui|ux|css|style|styles|layout|design|theme|button|buttons|modal|navbar|mobile|responsive|tailwind)\b/i, "the app's look and feel"],
+  [/\b(db|database|migration|migrations|schema|sql|firestore|postgres|mongo)\b/i, 'how data is stored'],
+  [/\b(api|endpoint|endpoints|server|backend|graphql|webhook|webhooks)\b/i, 'the behind-the-scenes systems'],
+  [/\b(deploy|deployment|docker|infra|k8s|terraform|workflow|workflows|ci)\b/i, 'the release process'],
+  [/\b(test|tests|testing|spec|specs|e2e|jest|vitest|cypress|playwright|assertion|assertions)\b/i, 'automated quality checks'],
+  [/\b(deps|dependency|dependencies|upgrade|bump)\b/i, 'the software building blocks'],
 ];
 
 const AREA_AR = {
@@ -76,6 +91,8 @@ const AREA_AR = {
   'automated quality checks': 'فحوصات الجودة التلقائية',
   'the software building blocks': 'المكونات البرمجية الأساسية',
   'the app': 'التطبيق',
+  'internal documentation': 'التوثيق الداخلي',
+  'code organization': 'تنظيم الشيفرة البرمجية',
 };
 
 const SYMPTOMS_AR = {
@@ -95,26 +112,106 @@ const SYMPTOMS_AR = {
   'some dates and times were showing incorrectly': 'كانت بعض التواريخ والأوقات تظهر بشكل غير صحيح',
 };
 
+// Symptoms are only used for user-facing fixes, and only when the exact keyword is present (word-bounded) in the
+// change's own title/subject/body. They never fire for internal (tests / CI / docs / refactor / deps) changes.
 const SYMPTOMS = [
-  { area: 'sign-in', re: /expir|timeout|time.?out|session|logged.?out|logout|refresh/i, text: 'customers were getting randomly logged out when trying to sign in' },
-  { area: 'sign-in', re: /redirect|loop/i, text: 'some people got stuck in a loop while signing in' },
-  { area: 'sign-in', re: /password|reset/i, text: 'resetting a password was not working reliably' },
-  { area: 'payments & checkout', re: /declin|charge|card|tax|total|price|coupon|discount/i, text: 'some customers had trouble completing a payment' },
-  { area: 'notifications', re: /send|deliver|spam|bounce/i, text: "some emails or notifications weren't reaching customers" },
+  { area: 'sign-in', re: /\b(expire|expired|expires|expiry|expiration|expiring|timeout|timeouts|time out|logged out|logout|log out)\b/i, text: 'customers were getting randomly logged out when trying to sign in' },
+  { area: 'sign-in', re: /\b(redirect loop|login loop|sign in loop|infinite redirect)\b/i, text: 'some people got stuck in a loop while signing in' },
+  { area: 'sign-in', re: /\b(password reset|reset password|forgot password)\b/i, text: 'resetting a password was not working reliably' },
+  { area: 'payments & checkout', re: /\b(declined|decline|declines|charge|charges|charged|card|cards|coupon|coupons|discount|discounts)\b/i, text: 'some customers had trouble completing a payment' },
+  { area: 'notifications', re: /\b(not sent|not delivered|delivery|bounce|bounced|spam)\b/i, text: "some emails or notifications weren't reaching customers" },
 ];
 
 const GENERIC_SYMPTOMS = [
-  [/charge|payment|checkout|card|stripe/i, 'some customers had trouble completing a payment'],
-  [/crash|exception|error|500|fail|broken|null|undefined/i, 'part of the app could show an error or stop working'],
-  [/slow|perf|latency|timeout|hang/i, 'some pages were loading slower than they should'],
-  [/typo|copy|wording|text|label/i, 'some text on screen was wrong or confusing'],
-  [/mobile|small screen|responsive|layout|overflow|overlap|align|css|style|render|display/i, 'some screens looked broken, especially on phones'],
-  [/duplicate|twice|double/i, 'some items were showing up twice'],
-  [/email|notif|sms/i, "some notifications weren't being sent correctly"],
-  [/upload|image|file/i, 'uploading files or photos sometimes failed'],
-  [/search|filter|sort/i, "search results weren't always accurate"],
-  [/date|time.?zone|timezone/i, 'some dates and times were showing incorrectly'],
+  [/\b(crash|crashes|crashed|crashing|exception|exceptions|500 error|white screen|blank screen)\b/i, 'part of the app could show an error or stop working'],
+  [/\b(slow|slowness|latency|hang|hangs|hanging)\b/i, 'some pages were loading slower than they should'],
+  [/\b(typo|typos|wording|copy text)\b/i, 'some text on screen was wrong or confusing'],
+  [/\b(mobile|small screen|small screens|responsive|overflow|overlap|overlapping|misaligned|alignment)\b/i, 'some screens looked broken, especially on phones'],
+  [/\b(duplicate|duplicates|duplicated|twice)\b/i, 'some items were showing up twice'],
+  [/\b(email|emails|notification|notifications|sms)\b/i, "some notifications weren't being sent correctly"],
+  [/\b(upload|uploads|uploading)\b/i, 'uploading files or photos sometimes failed'],
+  [/\b(search results|search)\b/i, "search results weren't always accurate"],
+  [/\b(date|dates|timezone|timezones|time zone|time zones)\b/i, 'some dates and times were showing incorrectly'],
 ];
+
+// ---- Internal-change classification ---------------------------------------------------------------------------
+// Tests, CI, docs, refactors and dependency bumps must be described plainly as internal improvements — never as
+// user-facing bug fixes.
+
+const TEST_PATH = /(^|\/)(__tests__|__mocks__|tests?|specs?|e2e|cypress|playwright|fixtures|testdata)(\/|$)|\.(test|spec|e2e)\.[cm]?[jt]sx?$|_test\.(go|py|rb|exs?)$|(^|\/)test_[^/]+\.py$|\.snap$/i;
+const CI_PATH = /(^|\/)(\.github\/|\.circleci\/|\.gitlab-ci|jenkinsfile|\.husky\/|\.eslintrc|eslint\.config|\.prettierrc|prettier\.config|vitest\.config|jest\.config|playwright\.config|cypress\.config|firebase\.json$|vercel\.json$|dockerfile$)/i;
+const DOC_PATH = /\.(md|mdx|rst|txt|adoc)$|(^|\/)docs?\//i;
+const DEPS_PATH = /(^|\/)(package(-lock)?\.json|yarn\.lock|pnpm-lock\.yaml|requirements\.txt|poetry\.lock|gemfile(\.lock)?|go\.(mod|sum)|cargo\.(toml|lock))$/i;
+
+const INTERNAL_SUBJECT = {
+  testing: /\b(test|tests|testing|spec|specs|assertion|assertions|e2e|snapshot|snapshots|fixture|fixtures|mock|mocks|flaky|test suite|regression tests?|regression suite|regression assertions?|regression checks?)\b/i,
+  ci: /\b(ci|github actions?|workflow|workflows|lint|linting|eslint|prettier|build script|build scripts)\b/i,
+  docs: /\b(docs|documentation|readme|changelog)\b/i,
+  refactor: /\b(refactor|refactors|refactored|refactoring|cleanup|clean up|dead code)\b/i,
+  deps: /\b(bump|bumps|bumped|deps|dependency|dependencies|lockfile)\b/i,
+};
+
+const TYPE_TO_INTERNAL = { test: 'testing', tests: 'testing', ci: 'ci', build: 'ci', docs: 'docs', doc: 'docs', refactor: 'refactor', deps: 'deps', style: 'refactor' };
+
+const INTERNAL_AREA = {
+  testing: 'automated quality checks',
+  ci: 'the release process',
+  docs: 'internal documentation',
+  refactor: 'code organization',
+  deps: 'the software building blocks',
+};
+
+function fileKind(f) {
+  if (TEST_PATH.test(f)) return 'testing';
+  if (CI_PATH.test(f)) return 'ci';
+  if (DOC_PATH.test(f)) return 'docs';
+  if (DEPS_PATH.test(f)) return 'deps';
+  return null;
+}
+
+/** Returns 'testing' | 'ci' | 'docs' | 'refactor' | 'deps' when the change is internal-only, otherwise null. */
+export function classifyInternalChange(change = {}, primary = null) {
+  const p = primary || pickPrimary(change);
+  const files = (change.stats?.files || []).filter(Boolean);
+  const kinds = files.map(fileKind);
+  const subject = normalizeForMatch([change.pr?.title, p?.subject].filter(Boolean).join(' '));
+
+  // 1. Every changed file is internal (tests / CI / docs / dependency manifests).
+  if (files.length && kinds.every(Boolean)) {
+    for (const k of ['testing', 'ci', 'deps', 'docs']) if (kinds.includes(k)) return k;
+  }
+  // 2. Conventional-commit type explicitly marks it as internal.
+  if (TYPE_TO_INTERNAL[p?.type]) return TYPE_TO_INTERNAL[p.type];
+  // 3. Subject clearly describes internal work and (when files are known) most files agree.
+  const testShare = files.length ? kinds.filter((k) => k === 'testing').length / files.length : null;
+  if (INTERNAL_SUBJECT.testing.test(subject) && (testShare === null || testShare >= 0.5)) return 'testing';
+  if (!files.length || kinds.every(Boolean)) {
+    for (const k of ['ci', 'docs', 'refactor', 'deps']) if (INTERNAL_SUBJECT[k].test(subject)) return k;
+  }
+  return null;
+}
+
+const INTERNAL_HEADLINE = {
+  testing: "We updated the app's automated tests — an internal reliability and testing improvement with no change to how the app works for customers.",
+  ci: 'We improved how new versions of the app are built and checked — an internal improvement with no visible change for customers.',
+  docs: "We updated the project's internal documentation — nothing changes for customers.",
+  refactor: 'We reorganized some code behind the scenes — an internal improvement with no visible change for customers.',
+  deps: 'We updated the software building blocks the app relies on — an internal maintenance update.',
+};
+
+const INTERNAL_HEADLINE_AR = {
+  testing: 'حدّثنا الاختبارات التلقائية للتطبيق — وهو تحسين داخلي للموثوقية والاختبار دون أي تغيير في طريقة عمل التطبيق للعملاء.',
+  ci: 'حسّنا طريقة بناء وفحص النسخ الجديدة من التطبيق — وهو تحسين داخلي دون أي تغيير ظاهر للعملاء.',
+  docs: 'حدّثنا التوثيق الداخلي للمشروع — لا يتغير شيء بالنسبة للعملاء.',
+  refactor: 'أعدنا تنظيم جزء من الشيفرة البرمجية خلف الكواليس — وهو تحسين داخلي دون أي تغيير ظاهر للعملاء.',
+  deps: 'حدّثنا المكونات البرمجية التي يعتمد عليها التطبيق — وهو تحديث صيانة داخلي.',
+};
+
+const INTERNAL_FILE_NOUN = { testing: 'automated test', ci: 'build/configuration', docs: 'documentation', deps: 'dependency', refactor: 'source' };
+const INTERNAL_FILE_NOUN_AR = { testing: 'ملفات اختبار تلقائي', ci: 'ملفات بناء/إعداد', docs: 'ملفات توثيق', deps: 'ملفات مكونات برمجية', refactor: 'ملفات برمجية' };
+
+const NO_CUSTOMER_CHANGE = 'No customer-facing features or behavior changed in this update.';
+const NO_CUSTOMER_CHANGE_AR = 'لم تتغير أي ميزة أو سلوك يراه العملاء في هذا التحديث.';
 
 const JARGON = [
   [/\bJWTs?\b/gi, 'login session'],
@@ -189,7 +286,8 @@ export function parseCommitMessage(message = '') {
 }
 
 function detectArea(text) {
-  for (const [re, label] of AREAS) if (re.test(text)) return label;
+  const normalized = normalizeForMatch(text);
+  for (const [re, label] of AREAS) if (re.test(normalized)) return label;
   return 'the app';
 }
 
@@ -223,9 +321,10 @@ function upperFirst(s) {
 }
 
 function findSymptom(area, text) {
-  const specific = SYMPTOMS.find((s) => s.area === area && s.re.test(text));
+  const normalized = normalizeForMatch(text);
+  const specific = SYMPTOMS.find((s) => s.area === area && s.re.test(normalized));
   if (specific) return specific.text;
-  const generic = GENERIC_SYMPTOMS.find(([re]) => re.test(text));
+  const generic = GENERIC_SYMPTOMS.find(([re]) => re.test(normalized));
   return generic ? generic[1] : null;
 }
 
@@ -299,6 +398,12 @@ function pickPrimary(change) {
 
 function impactOf(parsed) {
   return TYPE_TO_IMPACT[parsed.type] || 'maintenance';
+}
+
+/** Per-commit impact: commits whose own subject is clearly internal (tests, CI, ...) are never shown as fixes. */
+function commitImpact(parsed) {
+  if (TYPE_TO_INTERNAL[parsed.type] || INTERNAL_SUBJECT.testing.test(normalizeForMatch(parsed.subject))) return 'maintenance';
+  return impactOf(parsed);
 }
 
 function statusSentenceAr(change) {
@@ -411,6 +516,8 @@ const AREA_CONTEXT = {
   'automated quality checks': 'automated tests that verify changes work properly before reaching users',
   'the software building blocks': 'the underlying third-party tools and libraries the app relies on',
   'the app': 'the core application experience',
+  'internal documentation': "the project's internal notes and guides for the development team",
+  'code organization': 'how the code is structured internally, without changing what the app does',
 };
 
 const AREA_CONTEXT_AR = {
@@ -433,6 +540,8 @@ const AREA_CONTEXT_AR = {
   'automated quality checks': 'وهي الفحوصات التلقائية التي تتأكد من عمل التغييرات بشكل سليم قبل وصولها للمستخدمين',
   'the software building blocks': 'وهي الأدوات البرمجية الأساسية التي يعتمد عليها التطبيق في عمله',
   'the app': 'وهي التجربة الأساسية للتطبيق',
+  'internal documentation': 'وهي الملاحظات والأدلة الداخلية لفريق التطوير',
+  'code organization': 'وهي طريقة تنظيم الشيفرة داخلياً دون تغيير ما يفعله التطبيق',
 };
 
 function buildDetailedBreakdown(change, { area, symptom }) {
@@ -444,19 +553,17 @@ function buildDetailedBreakdown(change, { area, symptom }) {
   }
   for (const c of meaningful) {
     const p = parseCommitMessage(c.message);
-    const cImpact = impactOf(p);
+    const cImpact = commitImpact(p);
     const cArea = detectArea(p.scope || p.subject) || area;
     const cContext = AREA_CONTEXT[cArea];
     const cleaned = cleanSubject(p.subject);
     const prefix = { feature: 'Added', fix: 'Fixed', improvement: 'Improved', security: 'Protected', maintenance: 'Organized' }[cImpact] || 'Updated';
     const whySuffix =
-      cImpact === 'fix'
-        ? 'so users no longer hit this interruption during normal use'
-        : cImpact === 'security'
-          ? 'to keep accounts, permissions, and stored information protected'
-          : cContext
-            ? `affecting ${cArea} (${cContext})`
-            : '';
+      cImpact === 'security'
+        ? 'to keep accounts, permissions, and stored information protected'
+        : cContext && cArea !== 'the app'
+          ? `affecting ${cArea} (${cContext})`
+          : '';
     items.push(whySuffix ? `${prefix} in ${cArea}: ${cleaned} — ${whySuffix}.` : `${prefix} in ${cArea}: ${cleaned}.`);
     for (const extra of extractBodyPoints(p.body)) {
       items.push(extra.endsWith('.') ? extra : `${extra}.`);
@@ -473,7 +580,7 @@ function buildDetailedBreakdown(change, { area, symptom }) {
     items.push(`Related areas updated together: ${extraAreas.join(', ')}, ensuring everything stays consistent across those workflows.`);
   }
   if (items.length <= 1) {
-    items.push(symptom ? `Resolved an issue in ${area} where ${symptom}.` : `Updated ${area} to improve reliability and the day-to-day experience.`);
+    items.push(symptom ? `Resolved an issue in ${area} where ${symptom}.` : `Updated ${area}: ${lowerFirst(cleanSubject(pickPrimary(change).subject))}.`);
   }
   items.push(statusSentence(change));
   return items;
@@ -493,11 +600,11 @@ function buildDetailedBreakdownAr(change, { area, areaAr }) {
   };
   for (const c of meaningful) {
     const p = parseCommitMessage(c.message);
-    const cImpact = impactOf(p);
+    const cImpact = commitImpact(p);
     const cAreaEn = detectArea(p.scope || p.subject);
     const cAreaAr = AREA_AR[cAreaEn] || areaAr;
     const cContextAr = AREA_CONTEXT_AR[cAreaEn] || '';
-    const cSymptom = cImpact === 'fix' ? findSymptom(cAreaEn, `${p.scope} ${p.subject} ${p.body}`) : null;
+    const cSymptom = cImpact === 'fix' ? findSymptom(cAreaEn, `${p.scope} ${p.subject}`) : null;
     if (cSymptom && SYMPTOMS_AR[cSymptom]) {
       items.push(`${prefixAr[cImpact]} في ${cAreaAr}: ${SYMPTOMS_AR[cSymptom]}، وتمت معالجة السبب ليواصل المستخدمون عملهم دون انقطاع.`);
     } else if (cImpact === 'feature') {
@@ -523,6 +630,8 @@ function buildDetailedBreakdownAr(change, { area, areaAr }) {
 /** Deterministic, offline translation. Always returns English + Arabic (3 bullets each). */
 export function heuristicTranslate(change) {
   const primary = pickPrimary(change);
+  const internalKind = classifyInternalChange(change, primary);
+  if (internalKind) return withSemanticCheck(internalTranslate(change, primary, internalKind), change);
   const impact = impactOf(primary);
   const area =
     primary.type === 'perf'
@@ -530,7 +639,8 @@ export function heuristicTranslate(change) {
       : [primary.scope, primary.subject, (change.stats?.files || []).slice(0, 10).join(' ')]
           .map((text) => (text ? detectArea(text) : 'the app'))
           .find((a) => a !== 'the app') || 'the app';
-  const symptom = impact === 'fix' ? findSymptom(area, `${primary.scope} ${primary.subject} ${primary.body}`) : null;
+  // Symptoms are only inferred from the change's own title/subject — never from the PR body or file paths.
+  const symptom = impact === 'fix' ? findSymptom(area, `${primary.scope} ${primary.subject}`) : null;
   const size = sizeOf(change.stats);
   const headline = headlineFor(impact, primary, area, symptom);
 
@@ -556,14 +666,62 @@ export function heuristicTranslate(change) {
 
   const ar = buildArabicSummary(change, { primary, impact, area, symptom, meaningfulCount: meaningful.length });
 
+  return withSemanticCheck(
+    {
+      headline,
+      bullets: quickBullets,
+      detailedBreakdown,
+      ar,
+      impact,
+      area,
+      risk: size === 'large' ? 'high' : size === 'medium' ? 'medium' : 'low',
+      breaking: primary.breaking,
+      source: 'heuristic',
+    },
+    change,
+  );
+}
+
+/** Plain, grounded summary for internal-only changes (tests, CI, docs, refactors, dependency bumps). */
+function internalTranslate(change, primary, kind) {
+  const area = INTERNAL_AREA[kind];
+  const areaAr = AREA_AR[area] || 'التطبيق';
+  const files = (change.stats?.files || []).filter(Boolean);
+  const internalFiles = files.filter((f) => fileKind(f));
+  const subject = cleanSubject(primary.subject);
+  const n = files.length || change.stats?.filesChanged || 0;
+
+  let scopeEn = null;
+  let scopeAr = null;
+  if (files.length && internalFiles.length === files.length) {
+    scopeEn = `Only ${INTERNAL_FILE_NOUN[kind]} files were changed (${n} file${n === 1 ? '' : 's'}).`;
+    scopeAr = `تم تعديل ${INTERNAL_FILE_NOUN_AR[kind]} فقط (${n} ${n === 1 ? 'ملف' : 'ملفات'}).`;
+  } else if (n) {
+    scopeEn = `${n} file${n === 1 ? ' was' : 's were'} changed as part of this internal update.`;
+    scopeAr = `تم تعديل ${n} ${n === 1 ? 'ملف' : 'ملفات'} ضمن هذا التحديث الداخلي.`;
+  }
+  const detail = firstSentence(change.pr?.body) || firstSentence(primary.body);
+
+  const bullets = [`What changed: ${upperFirst(subject)}.`, scopeEn || detail || statusSentence(change), NO_CUSTOMER_CHANGE];
+  const detailedBreakdown = buildDetailedBreakdown(change, { area, symptom: null });
+  if (!detailedBreakdown.includes(NO_CUSTOMER_CHANGE)) detailedBreakdown.splice(detailedBreakdown.length - 1, 0, NO_CUSTOMER_CHANGE);
+
+  const arDetailed = buildDetailedBreakdownAr(change, { area, areaAr });
+  arDetailed.splice(arDetailed.length - 1, 0, NO_CUSTOMER_CHANGE_AR);
+
   return {
-    headline,
-    bullets: quickBullets,
+    headline: INTERNAL_HEADLINE[kind],
+    bullets,
     detailedBreakdown,
-    ar,
-    impact,
+    ar: {
+      headline: INTERNAL_HEADLINE_AR[kind],
+      bullets: [`ما الذي تغيّر: ${upperFirst(subject)}.`, scopeAr || statusSentenceAr(change), NO_CUSTOMER_CHANGE_AR],
+      detailedBreakdown: arDetailed,
+    },
+    impact: 'maintenance',
     area,
-    risk: size === 'large' ? 'high' : size === 'medium' ? 'medium' : 'low',
+    internalKind: kind,
+    risk: 'low',
     breaking: primary.breaking,
     source: 'heuristic',
   };
@@ -572,78 +730,87 @@ export function heuristicTranslate(change) {
 export const TRANSLATION_SCHEMA = {
   type: 'OBJECT',
   properties: {
-    headline: { type: 'STRING', description: 'One friendly English sentence (max 20 words) describing the change for a non-technical business owner.' },
-    bullets: { type: 'ARRAY', items: { type: 'STRING' }, minItems: 3, maxItems: 3, description: 'Three crisp, specific plain-English takeaways giving real information about what actually changed in this commit (never obvious status filler like "It has been added to the main version of the app").' },
-    detailedBreakdown: { type: 'ARRAY', items: { type: 'STRING' }, minItems: 4, maxItems: 20, description: 'Extended, thorough, jargon-free English breakdown covering every single change made in this update in full detail (do not limit to 3 points — include as many points as needed to explain every change clearly for a non-technical owner).' },
-    headlineAr: { type: 'STRING', description: 'Natural, non-technical Arabic translation of the headline (max 20 words) for an Arabic-speaking business owner.' },
-    bulletsAr: { type: 'ARRAY', items: { type: 'STRING' }, minItems: 3, maxItems: 3, description: 'Three crisp, specific Modern Standard Arabic takeaways giving real information about what actually changed in this commit (never generic rollout filler).' },
-    detailedBreakdownAr: { type: 'ARRAY', items: { type: 'STRING' }, minItems: 4, maxItems: 20, description: 'Extended, thorough, jargon-free Modern Standard Arabic breakdown covering every single change made in this update in full detail (do not limit to 3 points — include as many points as needed to explain every change clearly for an Arabic-speaking business owner).' },
-    impact: { type: 'STRING', enum: ['feature', 'fix', 'improvement', 'security', 'maintenance'] },
-    area: { type: 'STRING', description: 'Short product area in plain language, e.g. "sign-in", "checkout".' },
+    headline: { type: 'STRING', description: 'One friendly English sentence (max 25 words) describing ONLY what the provided PR title / commits / files / diff show. Internal changes (tests, CI, refactors, docs, dependencies) must be described as internal improvements, never as customer-facing fixes.' },
+    bullets: { type: 'ARRAY', items: { type: 'STRING' }, minItems: 3, maxItems: 3, description: 'Three plain-English takeaways, each directly supported by the PR title, commit messages, file paths or diff. Never invent symptoms, user complaints or product areas.' },
+    detailedBreakdown: { type: 'ARRAY', items: { type: 'STRING' }, minItems: 2, maxItems: 20, description: 'Jargon-free English breakdown of every change that is actually visible in the source. Use as few points as the evidence supports — never pad with guesses.' },
+    headlineAr: { type: 'STRING', description: 'Natural Modern Standard Arabic version of the headline with exactly the same meaning (no added claims).' },
+    bulletsAr: { type: 'ARRAY', items: { type: 'STRING' }, minItems: 3, maxItems: 3, description: 'Modern Standard Arabic versions of the three bullets with exactly the same meaning (no added claims).' },
+    detailedBreakdownAr: { type: 'ARRAY', items: { type: 'STRING' }, minItems: 2, maxItems: 20, description: 'Modern Standard Arabic version of detailedBreakdown with exactly the same meaning (no added claims).' },
+    impact: { type: 'STRING', enum: ['feature', 'fix', 'improvement', 'security', 'maintenance'], description: 'Use "maintenance" for tests, CI, refactors, docs and dependency updates.' },
+    area: { type: 'STRING', description: 'Short product area in plain language taken from the source, e.g. "automated tests", "sign-in". Never guess an area that the source does not mention.' },
     risk: { type: 'STRING', enum: ['low', 'medium', 'high'] },
   },
   required: ['headline', 'bullets', 'detailedBreakdown', 'headlineAr', 'bulletsAr', 'detailedBreakdownAr', 'impact', 'area', 'risk'],
 };
 
-export function buildTranslationPrompt(change, { maxDiffChars = 12000 } = {}) {
+const GROUNDING_RULES = `GROUNDING RULES (these override every other instruction):
+1. Derive the headline, bullets and breakdown STRICTLY from the PR title, PR description, commit messages, changed file paths and diff provided below. Every sentence must be traceable to that source.
+2. NEVER invent symptoms, customer complaints, bug reports, affected screens or business areas. If the source does not literally mention payments, billing, checkout, refunds, dates/times, login/sign-in, passwords or security, you MUST NOT mention them.
+3. If the change only touches automated tests, regression assertions, CI/build tooling, linting, refactoring, documentation or dependency versions, say plainly that it is an internal reliability/testing improvement and that nothing changes for customers. Never describe it as a user-facing bug fix, even if the title starts with "Fix".
+4. If the source is too thin to explain why or how something affects customers, say less — do not guess. A short, accurate summary is always better than a detailed, invented one.
+5. The Arabic fields must say exactly the same thing as the English fields — no extra claims.`;
+
+function sourceBlock(change, { maxDiffChars, maxCommits = 30, maxFiles = 60 }) {
   const commits = (change.commits || [])
-    .slice(0, 30)
+    .slice(0, maxCommits)
     .map((c) => `- ${c.sha ? c.sha.slice(0, 7) : ''} ${String(c.message).slice(0, 500)}`)
     .join('\n');
   const stats = change.stats || {};
   const diff = change.diffExcerpt ? String(change.diffExcerpt).slice(0, maxDiffChars) : '(not available)';
-  return `You are DevBrief, an assistant that explains software changes to non-technical small-business owners in both English and Arabic.
-
-Rules:
-- Write in plain, everyday language for someone with zero programming knowledge.
-- Explain the EXACT changes that were made in high detail WITH CONTEXT: for each change, explain (a) what background problem or goal prompted it, (b) what specifically changed in the app (every new button, screen, rule, permission, fix, calculation, or behavior), and (c) how it works now for customers, staff, or the business.
-- Turn any technical language into simple, highly detailed contextual explanations. If any technical term is necessary, immediately define it in plain everyday words inside parentheses right after the term (e.g. "login session (the temporary pass that keeps a user signed in)" or "data storage rules (the security checks that control who is allowed to view or edit each record)").
-- Use "we" (and "نحن" / plural first person in Arabic) to refer to the development team. Keep it warm, clear, and easy to understand.
-- Provide BOTH English (headline, bullets, detailedBreakdown) AND natural Modern Standard Arabic (headlineAr, bulletsAr, detailedBreakdownAr) so Arabic-speaking business owners can read everything in Arabic.
-- Quick breakdown (bullets / bulletsAr): 3 crisp, specific points in each language that give REAL information about what actually changed in this commit (e.g. the specific feature added, the exact bug fixed, or the concrete behavior changed). NEVER waste a bullet on obvious status statements like "It has been added to the main version of the app" or vague filler like "This gives your customers more they can do". (The card already displays a status badge separately.)
-- Extended breakdown (detailedBreakdown / detailedBreakdownAr): do NOT limit this to 3 points! Return as many detailed points as needed (4 to 20 points) to thoroughly explain ALL of the exact changes shown in the commits, pull request, and diff in plain, easy-to-understand language.
-- Event status: ${describeKind(change)}.
-
-Example:
-Raw: "fix(auth): resolve JWT expiration bug in OAuth middleware"
-Headline: "We fixed an issue where customers were getting randomly logged out when trying to sign in."
-HeadlineAr: "أصلحنا مشكلة كانت تؤدي إلى تسجيل خروج العملاء بشكل عشوائي عند محاولة تسجيل الدخول."
-
-Repository: ${change.repo || 'unknown'}
+  const internalKind = classifyInternalChange(change);
+  return `Repository: ${change.repo || 'unknown'}
 Branch: ${change.branch || change.pr?.headBranch || 'unknown'} (main branch: ${change.defaultBranch || 'main'})
-${change.pr ? `Pull request #${change.pr.number}: ${change.pr.title}\n${String(change.pr.body || '').slice(0, 1500)}` : ''}
+${change.pr ? `Pull request #${change.pr.number} title: ${change.pr.title}\nPull request description:\n${String(change.pr.body || '(empty)').slice(0, 1500)}` : 'Pull request: (none — direct push)'}
 Commits:
 ${commits || '(none)'}
 Stats: ${stats.filesChanged ?? '?'} files changed, +${stats.additions ?? '?'} / -${stats.deletions ?? '?'} lines
-Files: ${(stats.files || []).slice(0, 40).join(', ')}
+Changed files: ${(stats.files || []).slice(0, maxFiles).join(', ') || '(not available)'}
+Automatic pre-classification: ${internalKind ? `INTERNAL-ONLY change (${internalKind}) — describe it as an internal reliability/testing improvement with no customer-facing change.` : 'may be customer-facing — describe only what the source shows.'}
 
 Diff excerpt:
 ${diff}`;
 }
 
+export function buildTranslationPrompt(change, { maxDiffChars = 12000 } = {}) {
+  return `You are DevBrief, an assistant that explains software changes to non-technical small-business owners in both English and Arabic.
+
+${GROUNDING_RULES}
+
+Style:
+- Plain, everyday language for someone with zero programming knowledge. Use "we" (and plural first person in Arabic) for the development team.
+- If a technical term is unavoidable, define it in plain words in parentheses right after it.
+- Bullets: 3 specific points about what actually changed. No status filler such as "It has been added to the main version of the app" (the card shows a status badge separately).
+- Detailed breakdown: one point per real change visible in the source (2 to 20 points). Do not pad.
+- Event status: ${describeKind(change)}.
+
+Examples:
+Raw: "fix(auth): resolve JWT expiration bug in OAuth middleware"
+Headline: "We fixed an issue where customers were getting randomly logged out when trying to sign in."
+Raw: "Fix stale Nexus approval regression assertions" (only test files changed)
+Headline: "We updated the automated tests for the Nexus approval flow — an internal reliability and testing improvement; nothing changes for customers."
+
+SOURCE:
+${sourceBlock(change, { maxDiffChars })}`;
+}
+
 /**
- * Second-pass AI quality-review prompt: verifies that the draft breakdown makes sense,
- * matches the actual changes, removes vague filler, and defines any technical terms in plain language.
+ * Second-pass AI review prompt: removes anything not supported by the source (grounding first),
+ * then fixes clarity, filler and Arabic quality.
  */
 export function buildReviewPrompt(draft, change, { maxDiffChars = 6000 } = {}) {
-  const commits = (change.commits || [])
-    .slice(0, 20)
-    .map((c) => `- ${String(c.message).slice(0, 400)}`)
-    .join('\n');
-  const diff = change.diffExcerpt ? String(change.diffExcerpt).slice(0, maxDiffChars) : '(not available)';
-  return `You are a senior product editor reviewing a draft update summary before it is shown to a non-technical business owner.
+  return `You are a senior product editor fact-checking a draft update summary before it is shown to a non-technical business owner.
 
-Review the draft JSON below against the actual code changes and rewrite anything that fails these checks:
-1. Clarity & Sense: Does every sentence make complete logical sense and accurately match what changed in the commits/diff? Fix anything confusing or inaccurate.
-2. Depth, Context & Specificity: Remove any vague or obvious filler (like "It's been added to the main version of the app", "This gives customers more they can do", "Scope: X parts updated", or "a quick test on your side is a good idea"). Every point in bullets, bulletsAr, detailedBreakdown, and detailedBreakdownAr must give real, concrete information about the actual changes with helpful context (why it was needed, what changed, and how it affects users).
-3. Plain Language + Contextual Definitions: Turn any technical language into simple, detailed contextual explanations. If any technical term appears anywhere in English or Arabic, define it immediately in simple words inside parentheses.
-4. Arabic Quality: Ensure headlineAr, bulletsAr, and detailedBreakdownAr are natural, clear Modern Standard Arabic matching the English meaning.
+${GROUNDING_RULES}
 
-Commits:
-${commits || '(none)'}
+Review the draft JSON below against the SOURCE and return a corrected version:
+1. Grounding (most important): delete or rewrite every claim that is not directly supported by the SOURCE — especially any mention of payments, billing, checkout, refunds, dates/times, login, passwords or security that the SOURCE does not contain. If the SOURCE is internal-only (tests, CI, refactor, docs, dependencies), the summary must say it is an internal reliability/testing improvement with no customer-facing change.
+2. Clarity: every sentence must make sense and match the SOURCE.
+3. No filler: remove vague status filler ("It's been added to the main version", "This gives customers more they can do").
+4. Plain language: define any unavoidable technical term in parentheses.
+5. Arabic: headlineAr, bulletsAr and detailedBreakdownAr must be natural Modern Standard Arabic with exactly the English meaning.
 
-Diff excerpt:
-${diff}
+SOURCE:
+${sourceBlock(change, { maxDiffChars, maxCommits: 20 })}
 
 Draft to review:
 ${JSON.stringify(draft)}`;
@@ -656,7 +823,7 @@ function describeKind(change) {
   return isDefault ? 'pushed directly to the main version' : 'work in progress on a separate branch, NOT live yet';
 }
 
-/** Validate a model response; fall back to the heuristic for anything missing. */
+/** Validate a model response; fall back to the grounded heuristic for anything missing. */
 export function coerceTranslation(raw, change) {
   const fallback = heuristicTranslate(change);
   if (!raw || typeof raw !== 'object') return fallback;
@@ -667,22 +834,146 @@ export function coerceTranslation(raw, change) {
   while (bulletsAr.length < 3) bulletsAr.push(fallback.ar.bullets[bulletsAr.length]);
   const detailed = Array.isArray(raw.detailedBreakdown) ? raw.detailedBreakdown.map((b) => str(b, 400)).filter(Boolean) : [];
   const detailedAr = Array.isArray(raw.detailedBreakdownAr) ? raw.detailedBreakdownAr.map((b) => str(b, 450)).filter(Boolean) : [];
-  return {
-    headline: str(raw.headline, 200) || fallback.headline,
-    bullets: bullets.slice(0, 3),
-    detailedBreakdown: detailed.length ? detailed.slice(0, 20) : fallback.detailedBreakdown,
-    ar: {
-      headline: str(raw.headlineAr, 240) || fallback.ar.headline,
-      bullets: bulletsAr.slice(0, 3),
-      detailedBreakdown: detailedAr.length ? detailedAr.slice(0, 20) : fallback.ar.detailedBreakdown,
+  return withSemanticCheck(
+    {
+      headline: str(raw.headline, 200) || fallback.headline,
+      bullets: bullets.slice(0, 3),
+      detailedBreakdown: detailed.length ? detailed.slice(0, 20) : fallback.detailedBreakdown,
+      ar: {
+        headline: str(raw.headlineAr, 240) || fallback.ar.headline,
+        bullets: bulletsAr.slice(0, 3),
+        detailedBreakdown: detailedAr.length ? detailedAr.slice(0, 20) : fallback.ar.detailedBreakdown,
+      },
+      impact: IMPACT_LABELS[raw.impact] ? raw.impact : fallback.impact,
+      area: str(raw.area, 60) || fallback.area,
+      risk: ['low', 'medium', 'high'].includes(raw.risk) ? raw.risk : fallback.risk,
+      breaking: fallback.breaking,
+      source: 'gemini',
     },
-    impact: IMPACT_LABELS[raw.impact] ? raw.impact : fallback.impact,
-    area: str(raw.area, 60) || fallback.area,
-    risk: ['low', 'medium', 'high'].includes(raw.risk) ? raw.risk : fallback.risk,
-    breaking: fallback.breaking,
-    source: 'gemini',
-  };
+    change,
+  );
 }
+
+// ---- Semantic mismatch detector ------------------------------------------------------------------------------
+// Post-generation guard: every high-impact domain claim in the generated prose (EN + AR) must have at least one
+// piece of evidence in the source (PR title/body, commit messages, file paths, diff). Claims with zero evidence
+// flag the draft with `hasSemanticWarning: true` so it cannot be published without developer review.
+
+export const SEMANTIC_DOMAINS = [
+  {
+    domain: 'payments',
+    label: 'Payments / billing',
+    prose: /\b(payments?|paying|paid|billing|billed|invoices?|invoicing|charges?|charged|credit cards?|card payments?|subscriptions?|stripe|paypal)\b/i,
+    proseAr: /(الدفع|المدفوعات|مدفوعات|الفواتير|فاتورة|فواتير|الاشتراكات|بطاقة الائتمان|بطاقات الدفع)/,
+    evidence: /\b(pay|payment|payments|paid|paying|payout|payouts|billing|bill|bills|invoice\w*|charge\w*|stripe|paypal|subscription\w*|card|cards|price\w*|pricing|amount|amounts|currency|money|wallet)\b/i,
+  },
+  {
+    domain: 'checkout',
+    label: 'Checkout / cart',
+    prose: /\b(checkout|check-out|shopping carts?|carts?|baskets?|purchases?|purchasing)\b/i,
+    proseAr: /(إتمام الطلب|إتمام الشراء|سلة المشتريات|سلة التسوق|عملية الشراء)/,
+    evidence: /\b(checkout|check out|cart|carts|basket|baskets|purchase\w*|order|orders)\b/i,
+  },
+  {
+    domain: 'refund',
+    label: 'Refunds',
+    prose: /\brefund(s|ed|ing)?\b/i,
+    proseAr: /(استرداد|استرجاع المبلغ|إرجاع المبلغ)/,
+    evidence: /\b(refund\w*|chargeback\w*|reversal\w*)\b/i,
+  },
+  {
+    domain: 'datetime',
+    label: 'Dates / times',
+    prose: /\b(dates?|date\/time|time ?zones?|timezones?|timestamps?|calendars?|times? (?:were|was|are|is|showing|shown|displayed|display))\b/i,
+    proseAr: /(التاريخ|التواريخ|تواريخ|الأوقات|المنطقة الزمنية|التقويم)/,
+    evidence: /\b(date|dates|datetime|time|times|timezone\w*|tz|timestamp\w*|clock|calendar\w*|schedul\w*|moment|dayjs|luxon|iso string|to locale\w*)\b/i,
+  },
+  {
+    domain: 'login',
+    label: 'Login / sign-in',
+    prose: /\b(log(?:ged|ging)?[ -]?(?:in|out)|logins?|logouts?|sign(?:ed|ing)?[ -]?(?:in|out)|authenticat\w*|login sessions?)\b/i,
+    proseAr: /(تسجيل الدخول|تسجيل الخروج|المصادقة)/,
+    evidence: /\b(auth\w*|login\w*|logout\w*|log in|log out|sign in|signin|sign out|signout|session\w*|jwt|oauth|sso|token\w*|credential\w*)\b/i,
+  },
+  {
+    domain: 'password',
+    label: 'Passwords',
+    prose: /\bpass(?:words?|codes?)\b/i,
+    proseAr: /(كلمة المرور|كلمات المرور)/,
+    evidence: /\b(password\w*|passwd|passphrase\w*|passcode\w*|credential\w*)\b/i,
+  },
+  {
+    domain: 'security',
+    label: 'Security',
+    prose: /\b(secur(?:e|ity|ed|ing)|vulnerab\w*|exploits?|breach\w*|hack(?:ers?|ed|ing)?|encrypt\w*|attacks?|xss|csrf)\b/i,
+    proseAr: /(الأمان|الأمن|ثغرة|ثغرات|اختراق|التشفير|تشفير)/,
+    evidence: /\b(secur\w*|vulnerab\w*|cve|xss|csrf|inject\w*|sanitiz\w*|escap\w*|encrypt\w*|permission\w*|rbac|exploit\w*|hash\w*|rules|auth\w*)\b/i,
+  },
+];
+
+/** All source text the summary is allowed to draw from. */
+export function collectSourceText(change = {}) {
+  return [
+    change.pr?.title,
+    change.pr?.body,
+    change.sourceTitle,
+    ...(change.commits || []).map((c) => c?.message),
+    ...(change.stats?.files || []),
+    change.diffExcerpt,
+  ]
+    .filter(Boolean)
+    .join('\n');
+}
+
+/** Domains that have at least one piece of evidence in the source change. */
+export function detectEvidenceDomains(change = {}) {
+  const text = normalizeForMatch(collectSourceText(change));
+  const found = new Set(SEMANTIC_DOMAINS.filter((d) => d.evidence.test(text)).map((d) => d.domain));
+  // Evidence computed earlier (e.g. with the full diff, before it was stripped from the stored doc) still counts.
+  for (const d of change.evidenceDomains || []) found.add(d);
+  return [...found];
+}
+
+function proseFields(summary = {}) {
+  const out = [];
+  const push = (field, v) => typeof v === 'string' && v.trim() && out.push([field, v]);
+  push('headline', summary.headline);
+  (summary.bullets || []).forEach((b, i) => push(`bullets.${i}`, b));
+  (summary.detailedBreakdown || []).forEach((b, i) => push(`detailedBreakdown.${i}`, b));
+  push('ar.headline', summary.ar?.headline);
+  (summary.ar?.bullets || []).forEach((b, i) => push(`ar.bullets.${i}`, b));
+  (summary.ar?.detailedBreakdown || []).forEach((b, i) => push(`ar.detailedBreakdown.${i}`, b));
+  return out;
+}
+
+/**
+ * Compares high-impact domain claims in the generated prose against the source.
+ * `source` is either a change/update object or `{ evidenceDomains: [...] }`.
+ * @returns {{ hasSemanticWarning: boolean, semanticWarnings: Array<{domain,label,term,field}>, evidenceDomains: string[] }}
+ */
+export function detectSemanticMismatch(summary, source = {}) {
+  const evidenceDomains = detectEvidenceDomains(source);
+  const evidence = new Set(evidenceDomains);
+  const warnings = [];
+  for (const d of SEMANTIC_DOMAINS) {
+    if (evidence.has(d.domain)) continue;
+    for (const [field, text] of proseFields(summary)) {
+      const m = field.startsWith('ar.') ? text.match(d.proseAr) || text.match(d.prose) : text.match(d.prose);
+      if (m) {
+        warnings.push({ domain: d.domain, label: d.label, term: m[0], field });
+        break;
+      }
+    }
+  }
+  return { hasSemanticWarning: warnings.length > 0, semanticWarnings: warnings, evidenceDomains };
+}
+
+/** Attaches `hasSemanticWarning`, `semanticWarnings` and `evidenceDomains` to a summary. */
+export function withSemanticCheck(summary, source) {
+  if (!summary) return summary;
+  return { ...summary, ...detectSemanticMismatch(summary, source) };
+}
+
 
 /** Returns `{ headline, bullets, detailedBreakdown, ... }` in the requested UI language (`'ar'` or `'en'`). */
 export function localizedSummary(summary, changeOrUpdate, lang = 'en') {

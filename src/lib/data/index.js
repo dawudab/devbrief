@@ -76,7 +76,9 @@ function resolveActiveBackend() {
  *             updateMyRole(wsId, uid, newRole, currentRole) — developer/team_member/investor only,
  *             removeMember(wsId, targetUid), subscribeMembers(wsId, cb),
  *             updatePresence([{ id: wsId, role }], uid, isOnline)  — writes { isOnline, lastSeen }
- * Feed:       subscribeUpdates(wsId, cb), toggleReaction(wsId, updateId, emoji, uid, currentlyActive),
+ * Feed:       subscribeUpdates(wsId, cb, { includeDrafts }?), toggleReaction(wsId, updateId, emoji, uid, currentlyActive),
+ *             updateDraftSummary(wsId, updateId, summaryPatch, sourceUpdate)  — lead_dev/developer only,
+ *             publishUpdate(wsId, updateId, { summary, verifiedMismatch? }, author, sourceUpdate)  — lead_dev/developer only,
  *             setUpdateApproval(wsId, updateId, { approvalStatus, approvalNote? }, author),
  *             deleteFeedEvent(wsId, eventId)  — lead_dev only,
  *             retranslateUpdate(wsId, updateId), retranslateAllUpdates(wsId), translatePreview(wsId, change)
@@ -86,7 +88,9 @@ function resolveActiveBackend() {
  * Digests:    subscribeWeeklyDigests(wsId, cb)
  * GitHub:     (lead_dev only) startGithubInstall(wsId), listGithubRepos(wsId), selectRepository(wsId, repoId),
  *             syncGithubInstallation(wsId, installationId?, code?), disconnectGithub(wsId); subscribeWebhookLogs(wsId, cb).
- * Admin:      adminGetDashboard(), adminSetUserPlan(uid, plan), adminSetUserStatus(uid, status),
+ * Audit:      subscribeAuditLogs(wsId, cb) — lead_dev only, adminGetAuditLogs({ workspaceId?, action? }) — Super Admin only.
+ * Pilot:      submitPilotRequest(data), adminGetPilotRequests() — Super Admin only.
+ * Admin:      adminGetDashboard(), adminGetAuditLogs(filters?), adminGetPilotRequests(), adminSetUserPlan(uid, plan), adminSetUserStatus(uid, status),
  *             adminDeleteUser(uid), adminDeleteWorkspace(wsId)
  * Testing:    simulateEvent(wsId)
  */

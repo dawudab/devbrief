@@ -13,7 +13,7 @@ function extractJson(text) {
   return JSON.parse(cleaned);
 }
 
-async function callGemini(prompt, { apiKey, model, temperature = 0.3 }) {
+async function callGemini(prompt, { apiKey, model, temperature = 0.15 }) {
   const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
@@ -30,7 +30,7 @@ async function callGemini(prompt, { apiKey, model, temperature = 0.3 }) {
   return extractJson(text);
 }
 
-async function callOpenAICompatible(prompt, { apiKey, model, endpointUrl, temperature = 0.3 }) {
+async function callOpenAICompatible(prompt, { apiKey, model, endpointUrl, temperature = 0.15 }) {
   const url = (endpointUrl || 'https://api.openai.com/v1/chat/completions').trim();
   const res = await fetch(url, {
     method: 'POST',
@@ -40,7 +40,7 @@ async function callOpenAICompatible(prompt, { apiKey, model, endpointUrl, temper
       temperature,
       response_format: { type: 'json_object' },
       messages: [
-        { role: 'system', content: 'You are DevBrief. Respond strictly with valid JSON matching the requested schema.' },
+        { role: 'system', content: 'You are DevBrief. Respond strictly with valid JSON matching the requested schema. Derive every claim strictly from the provided PR title, commits, files, and diff — never invent symptoms or domain claims.' },
         { role: 'user', content: `${prompt}${JSON_CONTRACT}` },
       ],
     }),
@@ -53,7 +53,7 @@ async function callOpenAICompatible(prompt, { apiKey, model, endpointUrl, temper
   return extractJson(text);
 }
 
-async function callAnthropic(prompt, { apiKey, model, temperature = 0.3 }) {
+async function callAnthropic(prompt, { apiKey, model, temperature = 0.15 }) {
   const res = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: {
@@ -87,17 +87,24 @@ async function runWithProvider(prompt, providerCfg, temperature) {
 }
 
 async function translateAndReview(change, providerCfg, defaultModel) {
-  const rawDraft = await runWithProvider(buildTranslationPrompt(change), providerCfg, 0.3);
+  const rawDraft = await runWithProvider(buildTranslationPrompt(change), providerCfg, 0.15);
   const draft = coerceTranslation(rawDraft, change);
   const usedModel = providerCfg.model || defaultModel;
   try {
-    const reviewedRaw = await runWithProvider(buildReviewPrompt(rawDraft, change), providerCfg, 0.2);
-    return {
+    const reviewedRaw = await runWithProvider(buildReviewPrompt(rawDraft, change), providerCfg, 0.1);
+    const finalSummary = {
       ...coerceTranslation(reviewedRaw, change),
       model: usedModel,
       provider: providerCfg.provider,
       reviewed: true,
     };
+    if (finalSummary.hasSemanticWarning) {
+      logger.warn('Semantic mismatch detected in AI summary', {
+        provider: providerCfg.provider,
+        warnings: finalSummary.semanticWarnings,
+      });
+    }
+    return finalSummary;
   } catch (reviewErr) {
     logger.warn('AI review pass skipped, using first-pass translation', { provider: providerCfg.provider, error: reviewErr.message });
     return { ...draft, model: usedModel, provider: providerCfg.provider };

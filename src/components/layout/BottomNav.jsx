@@ -20,7 +20,7 @@ export function BottomNav() {
   ];
 
   return (
-    <nav className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200/80 bg-white/90 pb-[env(safe-area-inset-bottom)] backdrop-blur-lg dark:border-slate-800 dark:bg-slate-900/90 lg:hidden" aria-label="Primary">
+    <nav className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200/80 bg-white/90 pb-[calc(env(safe-area-inset-bottom)+0.5rem)] backdrop-blur-lg dark:border-slate-800 dark:bg-slate-900/90 lg:hidden" aria-label="Primary">
       <ul className="mx-auto flex w-full max-w-4xl">
         {items.map(({ to, label, icon: Icon, end, badge }) => (
           <li key={to} className="min-w-0 flex-1">

@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { GitCommitHorizontal, Link2, Unlink, ExternalLink, ArrowRight, Search } from 'lucide-react';
+import { GitCommitHorizontal, Link2, Unlink, ExternalLink, ArrowRight, Search, Clock } from 'lucide-react';
 import { backend } from '@/lib/data';
 import { TICKET_STATUSES, STATUS_ICONS } from '@/lib/constants';
 import { useWorkspace } from '@/context/WorkspaceContext';
@@ -8,12 +8,14 @@ import { useLanguage } from '@/context/LanguageContext';
 import { useToast } from '@/context/ToastContext';
 import { useFeed } from '@/hooks/useWorkspaceData';
 import { Sheet } from '@/components/ui/Sheet';
+import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { DirectShareActions } from '@/components/ui/DirectShareMenu';
 import { PriorityBadge, StatusBadge } from './TicketBadges';
 import { formatTicketShare } from '@/lib/contact';
-import { cn, formatDateTime, shortSha, timeAgo } from '@/lib/utils';
+import { cn, formatDateTime, sanitizeMarkdown, shortSha, timeAgo } from '@/lib/utils';
+import { localizeDemoText } from '@/lib/demoL10n';
 
 function activityText(a, t) {
   if (a.type === 'created') return t('ticket.activity.created');
@@ -27,7 +29,9 @@ function CommitPicker({ onPick, onCancel }) {
   const { updates } = useFeed();
   const [q, setQ] = useState('');
   const commits = useMemo(() => {
-    const all = updates.flatMap((u) => (u.commits || []).map((c) => ({ ...c, updateId: u.id, createdAt: u.createdAt })));
+    const all = updates.flatMap((u) =>
+      (u.commits || []).map((c) => ({ ...c, updateId: u.id, publishStatus: u.publishStatus || 'draft', createdAt: u.createdAt })),
+    );
     const needle = q.trim().toLowerCase();
     return (needle ? all.filter((c) => c.sha?.startsWith(needle) || c.message.toLowerCase().includes(needle)) : all).slice(0, 25);
   }, [updates, q]);
@@ -59,7 +63,7 @@ function CommitPicker({ onPick, onCancel }) {
   );
 }
 
-export function TicketDetailSheet({ ticket, onClose }) {
+export function TicketDetailSheet({ ticket, linkedDraft = false, onClose }) {
   const { workspaceId, workspace, author, isDeveloper } = useWorkspace();
   const { t, lang } = useLanguage();
   const toast = useToast();
@@ -87,15 +91,32 @@ export function TicketDetailSheet({ ticket, onClose }) {
 
   const link = async (c) => {
     setPicking(false);
+    const isDraft = c.publishStatus !== 'published';
+    const nextStatus = isDraft
+      ? (ticket.status === 'todo' ? { status: 'in_progress' } : {})
+      : (ticket.status !== 'completed' ? { status: 'completed' } : {});
     await mutate(
-      { linkedCommit: { sha: c.sha, message: c.message.split('\n')[0], url: c.url || null, updateId: c.updateId || null }, ...(ticket.status !== 'completed' && { status: 'completed' }) },
+      {
+        linkedCommit: {
+          sha: c.sha,
+          message: c.message.split('\n')[0],
+          url: c.url || null,
+          updateId: c.updateId || null,
+          updatePublishStatus: isDraft ? 'draft' : 'published',
+        },
+        ...nextStatus,
+      },
       { type: 'linked', sha: c.sha },
-      ticket.status !== 'completed' ? 'Commit linked and request completed' : 'Commit linked',
+      isDraft
+        ? 'Draft commit linked (shown as In Review / Draft to Owner)'
+        : ticket.status !== 'completed'
+          ? 'Commit linked and request completed'
+          : 'Commit linked',
     );
   };
 
   return (
-    <Sheet open onClose={onClose} title={ticket.title} subtitle={`#${ticket.number} · ${ticket.createdBy?.name} · ${timeAgo(ticket.createdAt, lang)}`}>
+    <Sheet open onClose={onClose} title={sanitizeMarkdown(localizeDemoText(ticket.title, lang))} subtitle={`#${ticket.number} · ${ticket.createdBy?.name} · ${timeAgo(ticket.createdAt, lang)}`}>
       <div className="space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap gap-2">
@@ -106,7 +127,9 @@ export function TicketDetailSheet({ ticket, onClose }) {
         </div>
 
         {ticket.description ? (
-          <p className="whitespace-pre-wrap text-[15px] leading-relaxed text-ink-700 dark:text-slate-300">{ticket.description}</p>
+          <p className="whitespace-pre-wrap text-[15px] leading-relaxed text-ink-700 dark:text-slate-300">
+            {sanitizeMarkdown(localizeDemoText(ticket.description, lang))}
+          </p>
         ) : (
           <p className="text-sm italic text-ink-400 dark:text-slate-400">{t('requests.noDetails')}</p>
         )}
@@ -127,22 +150,41 @@ export function TicketDetailSheet({ ticket, onClose }) {
         <section className="space-y-2">
           <h4 className="text-xs font-semibold uppercase tracking-wide text-ink-400 dark:text-slate-400">{isDeveloper ? t('requests.linkedCommit') : t('requests.deliveredIn')}</h4>
           {ticket.linkedCommit ? (
-            <div className="rounded-2xl bg-emerald-50/70 p-3 ring-1 ring-inset ring-emerald-100 dark:bg-emerald-500/15 dark:ring-emerald-500/30">
+            <div
+              className={cn(
+                'rounded-2xl p-3 ring-1 ring-inset',
+                linkedDraft
+                  ? 'bg-amber-50/70 ring-amber-200 dark:bg-amber-500/10 dark:ring-amber-500/30'
+                  : 'bg-emerald-50/70 ring-emerald-100 dark:bg-emerald-500/15 dark:ring-emerald-500/30',
+              )}
+            >
               <div className="flex items-start gap-2">
-                <GitCommitHorizontal className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-300" />
+                {linkedDraft ? (
+                  <Clock className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-300" />
+                ) : (
+                  <GitCommitHorizontal className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-300" />
+                )}
                 <div className="min-w-0 flex-1">
                   {isDeveloper ? (
                     <>
-                      <p className="font-mono text-xs font-semibold text-emerald-800 dark:text-emerald-300">{shortSha(ticket.linkedCommit.sha)}</p>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <p className="font-mono text-xs font-semibold text-emerald-800 dark:text-emerald-300">{shortSha(ticket.linkedCommit.sha)}</p>
+                        {linkedDraft && <Badge tone="amber" dot>{t('requests.inReviewDraft')}</Badge>}
+                      </div>
                       <p className="break-words font-mono text-xs text-ink-700 dark:text-slate-300">{ticket.linkedCommit.message}</p>
                     </>
+                  ) : linkedDraft ? (
+                    <div className="space-y-1">
+                      <Badge tone="amber" dot>{t('requests.inReviewDraft')}</Badge>
+                      <p className="text-sm text-amber-900 dark:text-amber-200">{t('requests.inReviewDraftDesc')}</p>
+                    </div>
                   ) : (
                     <p className="text-sm text-emerald-900 dark:text-emerald-300">{t('requests.deliveredDesc')}</p>
                   )}
                 </div>
               </div>
               <div className="mt-3 flex flex-wrap gap-2">
-                {ticket.linkedCommit.updateId && (
+                {ticket.linkedCommit.updateId && (isDeveloper || !linkedDraft) && (
                   <Button
                     size="sm"
                     variant="secondary"

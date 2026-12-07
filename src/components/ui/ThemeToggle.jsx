@@ -18,7 +18,7 @@ export function ThemeToggle({ variant = 'default', className }) {
       aria-label={label}
       title={label}
       className={cn(
-        'inline-flex h-8 w-8 items-center justify-center rounded-full transition focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500',
+        'inline-flex h-8 w-8 items-center justify-center rounded-full transition focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500',
         variantCls,
         className,
       )}

@@ -8,7 +8,6 @@ import {
   Search,
   RefreshCw,
   LogOut,
-  Languages,
   Ban,
   CheckCircle2,
   Trash2,
@@ -16,11 +15,15 @@ import {
   Layers,
   AlertTriangle,
   Lock,
+  Mail,
+  MessageCircle,
+  Rocket,
 } from 'lucide-react';
 import { Github } from '@/components/ui/GithubIcon';
 import { backend } from '@/lib/data';
 import { PLAN_IDS } from '@/lib/plans';
-import { roleMeta } from '@/lib/constants';
+import { AUDIT_ACTION_META, roleMeta } from '@/lib/constants';
+import { mailtoLink, whatsappLink } from '@/lib/contact';
 import { useAuth } from '@/context/AuthContext';
 import { useLanguage } from '@/context/LanguageContext';
 import { useToast } from '@/context/ToastContext';
@@ -29,8 +32,12 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Sheet } from '@/components/ui/Sheet';
 import { Select } from '@/components/ui/Select';
+import { SegmentedControl } from '@/components/ui/SegmentedControl';
+import { AuditLogList } from '@/components/settings/AuditLogList';
 import { CardSkeleton } from '@/components/ui/Feedback';
 import { ThemeToggle } from '@/components/ui/ThemeToggle';
+import { BrandLogo } from '@/components/ui/BrandLogo';
+import { LanguageSwitcher } from '@/components/ui/LanguageSwitcher';
 import { cn } from '@/lib/utils';
 
 const PLAN_TONE = {
@@ -42,7 +49,8 @@ const PLAN_TONE = {
 function formatDate(ms, lang) {
   if (!ms) return '—';
   try {
-    return new Intl.DateTimeFormat(lang === 'ar' ? 'ar' : 'en-US', {
+    const locale = lang === 'ar' ? 'ar' : lang === 'fr' ? 'fr-FR' : 'en-US';
+    return new Intl.DateTimeFormat(locale, {
       month: 'short',
       day: 'numeric',
       year: 'numeric',
@@ -54,7 +62,7 @@ function formatDate(ms, lang) {
 
 export function AdminPage() {
   const { signOut } = useAuth();
-  const { t, lang, setLang } = useLanguage();
+  const { t, lang } = useLanguage();
   const toast = useToast();
 
   const [dashboard, setDashboard] = useState(null);
@@ -62,11 +70,18 @@ export function AdminPage() {
   const [refreshing, setRefreshing] = useState(false);
   const [busyKey, setBusyKey] = useState(null);
 
-  // Filters
+  // Filters & Tabs
+  const [activeTab, setActiveTab] = useState('users'); // 'users' | 'workspaces' | 'audit' | 'pilot'
   const [userQuery, setUserQuery] = useState('');
   const [planFilter, setPlanFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
   const [wsQuery, setWsQuery] = useState('');
+  const [auditLogs, setAuditLogs] = useState([]);
+  const [auditLoading, setAuditLoading] = useState(false);
+  const [auditWsFilter, setAuditWsFilter] = useState('all');
+  const [auditActionFilter, setAuditActionFilter] = useState('all');
+  const [pilotRequests, setPilotRequests] = useState([]);
+  const [pilotLoading, setPilotLoading] = useState(false);
 
   // Modals
   const [statusTarget, setStatusTarget] = useState(null); // { user, nextStatus }
@@ -92,9 +107,41 @@ export function AdminPage() {
     [toast],
   );
 
+  const loadAuditLogs = useCallback(async () => {
+    setAuditLoading(true);
+    try {
+      const res = await backend.adminGetAuditLogs({
+        workspaceId: auditWsFilter === 'all' ? null : auditWsFilter,
+        action: auditActionFilter === 'all' ? null : auditActionFilter,
+      });
+      setAuditLogs(res?.logs || []);
+    } catch (err) {
+      toast.error(err);
+    } finally {
+      setAuditLoading(false);
+    }
+  }, [auditWsFilter, auditActionFilter, toast]);
+
+  const loadPilotRequests = useCallback(async () => {
+    setPilotLoading(true);
+    try {
+      const res = await backend.adminGetPilotRequests();
+      setPilotRequests(res?.requests || []);
+    } catch (err) {
+      toast.error(err);
+    } finally {
+      setPilotLoading(false);
+    }
+  }, [toast]);
+
   useEffect(() => {
     loadDashboard(false);
   }, [loadDashboard]);
+
+  useEffect(() => {
+    if (activeTab === 'audit') loadAuditLogs();
+    if (activeTab === 'pilot') loadPilotRequests();
+  }, [activeTab, loadAuditLogs, loadPilotRequests]);
 
   const stats = dashboard?.stats || {
     totalUsers: 0,
@@ -254,27 +301,15 @@ export function AdminPage() {
       <header className="sticky top-0 z-30 border-b border-ink-200/80 bg-white/90 backdrop-blur-lg dark:border-slate-800 dark:bg-slate-900/90">
         <div className="mx-auto flex h-16 max-w-5xl items-center justify-between gap-3 px-4 sm:px-6">
           <div className="flex min-w-0 items-center gap-2.5">
-            <img src="/favicon.svg" alt="DevBrief" className="h-9 w-9 rounded-xl shadow-sm" />
-            <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <span className="font-display text-base font-bold text-ink-900 dark:text-slate-100">DevBrief</span>
-                <Badge tone="brand" icon={ShieldCheck}>
-                  {t('admin.badge')}
-                </Badge>
-              </div>
-            </div>
+            <BrandLogo size="md" showWordmark />
+            <Badge tone="brand" icon={ShieldCheck}>
+              {t('admin.badge')}
+            </Badge>
           </div>
 
           <div className="flex items-center gap-2">
             <ThemeToggle className="h-9 w-9" />
-            <button
-              type="button"
-              onClick={() => setLang(lang === 'ar' ? 'en' : 'ar')}
-              className="inline-flex h-9 items-center gap-1.5 rounded-full bg-ink-100 px-3 text-xs font-semibold text-ink-700 transition hover:bg-ink-200 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
-            >
-              <Languages className="h-3.5 w-3.5 text-ink-500 dark:text-slate-400" />
-              <span>{lang === 'ar' ? 'EN' : 'عربي'}</span>
-            </button>
+            <LanguageSwitcher compact />
 
             <Button
               size="sm"
@@ -330,7 +365,21 @@ export function AdminPage() {
           )}
         </section>
 
+        {/* Section Tabs */}
+        <SegmentedControl
+          ariaLabel="Admin sections"
+          value={activeTab}
+          onChange={setActiveTab}
+          options={[
+            { value: 'users', label: t('admin.tabUsers', { count: filteredUsers.length }), icon: Users },
+            { value: 'workspaces', label: t('admin.tabWorkspaces', { count: filteredWorkspaces.length }), icon: Building2 },
+            { value: 'audit', label: t('audit.adminTab'), icon: ShieldCheck },
+            { value: 'pilot', label: t('admin.tabPilot'), icon: Rocket },
+          ]}
+        />
+
         {/* 2. Users Management */}
+        {activeTab === 'users' && (
         <section className="rounded-3xl bg-white p-5 shadow-card ring-1 ring-ink-200/70 sm:p-6 dark:bg-slate-900 dark:ring-slate-800">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <h2 className="font-display text-lg font-bold text-ink-900 dark:text-slate-100">
@@ -463,8 +512,10 @@ export function AdminPage() {
             )}
           </div>
         </section>
+        )}
 
         {/* 3. Workspaces Management */}
+        {activeTab === 'workspaces' && (
         <section className="rounded-3xl bg-white p-5 shadow-card ring-1 ring-ink-200/70 sm:p-6 dark:bg-slate-900 dark:ring-slate-800">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <h2 className="font-display text-lg font-bold text-ink-900 dark:text-slate-100">
@@ -543,6 +594,122 @@ export function AdminPage() {
             )}
           </div>
         </section>
+        )}
+
+        {/* 4. Global Audit Logs */}
+        {activeTab === 'audit' && (
+          <section className="rounded-3xl bg-white p-5 shadow-card ring-1 ring-ink-200/70 sm:p-6 dark:bg-slate-900 dark:ring-slate-800">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <h2 className="font-display text-lg font-bold text-ink-900 dark:text-slate-100">
+                {t('audit.adminTab')} ({auditLogs.length})
+              </h2>
+              <div className="flex flex-wrap items-center gap-2">
+                <Select
+                  value={auditWsFilter}
+                  onChange={(e) => setAuditWsFilter(e.target.value)}
+                  className="h-10 w-48 text-xs"
+                >
+                  <option value="all">{t('audit.filterWorkspace')}</option>
+                  {(dashboard?.workspaces || []).map((w) => (
+                    <option key={w.id} value={w.id}>
+                      {w.name}
+                    </option>
+                  ))}
+                </Select>
+                <Select
+                  value={auditActionFilter}
+                  onChange={(e) => setAuditActionFilter(e.target.value)}
+                  className="h-10 w-48 text-xs"
+                >
+                  <option value="all">{t('audit.filterAction')}</option>
+                  {Object.entries(AUDIT_ACTION_META).map(([key, meta]) => (
+                    <option key={key} value={key}>
+                      {meta.label}
+                    </option>
+                  ))}
+                </Select>
+                <Button size="sm" variant="secondary" icon={RefreshCw} loading={auditLoading} onClick={loadAuditLogs}>
+                  Refresh
+                </Button>
+              </div>
+            </div>
+            <div className="mt-5">
+              {auditLoading && !auditLogs.length ? (
+                <CardSkeleton />
+              ) : (
+                <AuditLogList logs={auditLogs} showWorkspace />
+              )}
+            </div>
+          </section>
+        )}
+
+        {/* 5. Pilot & Waitlist Leads */}
+        {activeTab === 'pilot' && (
+          <section className="rounded-3xl bg-white p-5 shadow-card ring-1 ring-ink-200/70 sm:p-6 dark:bg-slate-900 dark:ring-slate-800">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h2 className="font-display text-lg font-bold text-ink-900 dark:text-slate-100">
+                {t('admin.tabPilot')} ({pilotRequests.length})
+              </h2>
+              <Button size="sm" variant="secondary" icon={RefreshCw} loading={pilotLoading} onClick={loadPilotRequests}>
+                Refresh
+              </Button>
+            </div>
+            <div className="mt-5 space-y-3">
+              {pilotLoading && !pilotRequests.length ? (
+                <CardSkeleton />
+              ) : pilotRequests.length === 0 ? (
+                <p className="py-8 text-center text-sm text-ink-400 dark:text-slate-400">
+                  No pilot or waitlist submissions yet.
+                </p>
+              ) : (
+                pilotRequests.map((req) => {
+                  const isWa = req.contactType === 'whatsapp';
+                  const contactHref = isWa
+                    ? whatsappLink(req.contact, `Hi ${req.name}, reaching out from DevBrief regarding your ${req.planInterest} request!`)
+                    : mailtoLink(req.contact, {
+                        subject: `DevBrief ${req.planInterest === 'agency' ? 'Agency' : req.planInterest === 'pro' ? 'Pro' : '30-Day Pilot'} Access`,
+                        body: `Hi ${req.name},\n\nThanks for requesting access to DevBrief for ${req.company}.`,
+                      });
+                  const planLabel =
+                    req.planInterest === 'agency'
+                      ? 'Agency ($79/mo)'
+                      : req.planInterest === 'pro'
+                        ? 'Pro ($20/mo)'
+                        : '30-Day Pilot';
+                  return (
+                    <div
+                      key={req.id}
+                      className="flex flex-col gap-3 rounded-2xl bg-ink-50/50 p-4 ring-1 ring-inset ring-ink-200/70 sm:flex-row sm:items-center sm:justify-between dark:bg-slate-800/70 dark:ring-slate-800"
+                    >
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h3 className="text-sm font-bold text-ink-900 dark:text-slate-100">{req.name}</h3>
+                          <span className="text-xs font-medium text-ink-500 dark:text-slate-400">· {req.company}</span>
+                          <Badge tone={req.planInterest === 'agency' ? 'violet' : 'brand'}>{planLabel}</Badge>
+                        </div>
+                        <p className="font-mono text-xs text-ink-600 dark:text-slate-300">
+                          {req.contact} · {formatDate(req.createdAt, lang)}
+                        </p>
+                        {req.notes && (
+                          <p className="text-xs leading-relaxed text-ink-600 dark:text-slate-400">{req.notes}</p>
+                        )}
+                      </div>
+                      <div className="flex shrink-0 items-center gap-2">
+                        {contactHref && (
+                          <a href={contactHref} target={isWa ? '_blank' : undefined} rel={isWa ? 'noreferrer' : undefined}>
+                            <Button size="sm" variant="primary" icon={isWa ? MessageCircle : Mail}>
+                              {isWa ? 'WhatsApp' : 'Email'}
+                            </Button>
+                          </a>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </section>
+        )}
       </main>
 
       {/* Suspend / Reactivate Confirmation Modal */}

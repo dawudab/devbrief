@@ -153,6 +153,22 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // Public Pilot & Waitlist leads — anyone may submit a validated request; only Super Admin can read/manage.
+    match /pilotRequests/{reqId} {
+      allow create: if request.resource.data.keys().hasOnly([
+          'name', 'company', 'contactType', 'contact', 'planInterest', 'notes', 'status', 'createdAt'
+        ])
+        && isStr(request.resource.data.name, 1, 100)
+        && isStr(request.resource.data.company, 1, 120)
+        && request.resource.data.contactType in ['email', 'whatsapp']
+        && isStr(request.resource.data.contact, 3, 140)
+        && request.resource.data.planInterest in ['pilot_30_day', 'pro', 'agency']
+        && isStr(request.resource.data.notes, 0, 1000)
+        && request.resource.data.status == 'new'
+        && request.resource.data.createdAt == request.time;
+      allow read, update, delete: if isSuperAdmin();
+    }
+
     // 6-character role-locked invite tokens. Joining goes through joinWorkspace Cloud Function.
     match /invites/{code} {
       allow read: if isSuperAdmin() || isMember(resource.data.workspaceId);
@@ -278,21 +294,65 @@ service cloud.firestore {
       }
 
       match /updates/{updateId} {
-        allow read: if isSuperAdmin() || isMember(wsId);
+        // Non-technical roles (owner, team_member, investor) can ONLY read published updates.
+        // Technical roles (lead_dev, developer) can read both draft and published updates.
+        allow read: if isSuperAdmin() || (
+          isMember(wsId) && (
+            roleIn(wsId) in techRoles()
+            || resource.data.publishStatus == 'published'
+          )
+        );
         allow create: if false;
         allow delete: if isSuperAdmin() || (isMember(wsId) && roleIn(wsId) == 'lead_dev');
         allow update: if isMember(wsId) && (
           (onlyChanges(['reactions', 'commentCount'])
+            && (roleIn(wsId) in techRoles() || resource.data.publishStatus == 'published')
             && request.resource.data.reactions.keys().hasOnly(['👍', '🚀', '❤️', '👀'])
             && request.resource.data.commentCount - resource.data.commentCount in [0, 1])
           || (roleIn(wsId) == 'owner'
+            && resource.data.publishStatus == 'published'
             && onlyChanges(['approvalStatus', 'approvedBy', 'approvedAt', 'approvalNote'])
             && request.resource.data.approvalStatus in ['pending', 'approved', 'changes_requested'])
+          || (roleIn(wsId) in techRoles()
+            && onlyChanges([
+              'summary', 'draftSummary', 'publishedSummary', 'publishStatus',
+              'publishedByUid', 'publishedByName', 'publishedAt',
+              'hasSemanticWarning', 'semanticWarnings',
+              'semanticVerifiedByUid', 'semanticVerifiedByName', 'semanticVerifiedAt'
+            ])
+            && (!('publishStatus' in request.resource.data.diff(resource.data).affectedKeys())
+              || request.resource.data.publishStatus in ['draft', 'published'])
+            && (
+              request.resource.data.publishStatus != 'published'
+              || (
+                request.resource.data.publishedSummary != null
+                && request.resource.data.publishedByUid == request.auth.uid
+                && isStr(request.resource.data.publishedByName, 1, 100)
+                && request.resource.data.publishedAt == request.time
+                && (
+                  request.resource.data.get('hasSemanticWarning', false) == false
+                  || (
+                    request.resource.data.semanticVerifiedByUid == request.auth.uid
+                    && isStr(request.resource.data.semanticVerifiedByName, 1, 100)
+                    && request.resource.data.semanticVerifiedAt == request.time
+                  )
+                )
+              )
+            ))
         );
 
         match /comments/{commentId} {
-          allow read: if isSuperAdmin() || isMember(wsId);
+          allow read: if isSuperAdmin() || (
+            isMember(wsId) && (
+              roleIn(wsId) in techRoles()
+              || get(/databases/$(database)/documents/workspaces/$(wsId)/updates/$(updateId)).data.publishStatus == 'published'
+            )
+          );
           allow create: if isMember(wsId)
+            && (
+              roleIn(wsId) in techRoles()
+              || get(/databases/$(database)/documents/workspaces/$(wsId)/updates/$(updateId)).data.publishStatus == 'published'
+            )
             && request.resource.data.keys().hasOnly(['text', 'parentId', 'authorId', 'authorName', 'authorPhoto', 'authorRole', 'createdAt'])
             && request.resource.data.authorId == request.auth.uid
             && request.resource.data.authorRole == roleIn(wsId)
@@ -366,6 +426,29 @@ service cloud.firestore {
       match /webhookLogs/{logId} {
         allow read: if isSuperAdmin() || (isMember(wsId) && roleIn(wsId) in techRoles());
         allow write: if false;
+      }
+
+      // Immutable append-only audit trail — readable only by lead_dev and Super Admin.
+      match /auditLogs/{logId} {
+        allow read: if isSuperAdmin() || (isMember(wsId) && roleIn(wsId) == 'lead_dev');
+        allow create: if isMember(wsId)
+          && request.resource.data.keys().hasOnly([
+            'action', 'actorUid', 'actorName', 'actorRole', 'targetType', 'targetId', 'summary', 'createdAt'
+          ])
+          && request.resource.data.actorUid == request.auth.uid
+          && request.resource.data.actorRole == roleIn(wsId)
+          && request.resource.data.action in [
+            'update.published', 'update.approved', 'update.tweaks_requested',
+            'update.deleted', 'update.regenerated',
+            'repo.connected', 'repo.disconnected',
+            'member.role_changed', 'member.invited', 'member.removed'
+          ]
+          && isStr(request.resource.data.actorName, 1, 100)
+          && isStr(request.resource.data.targetType, 1, 40)
+          && isStr(request.resource.data.targetId, 1, 128)
+          && isStr(request.resource.data.summary, 1, 500)
+          && request.resource.data.createdAt == request.time;
+        allow update, delete: if false;
       }
 
       // Dev-only private settings (e.g. custom AI API keys) — never readable by non-dev members.
