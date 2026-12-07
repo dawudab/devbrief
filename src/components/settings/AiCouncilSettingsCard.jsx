@@ -8,6 +8,7 @@ import {
   Save,
   ShieldCheck,
   Sliders,
+  Sparkles,
   Trash2,
   Webhook,
 } from 'lucide-react';
@@ -20,17 +21,18 @@ import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { ConfirmActionModal } from '@/components/ui/ConfirmActionModal';
+import { Sheet } from '@/components/ui/Sheet';
 import { Select } from '@/components/ui/Select';
 import { cn } from '@/lib/utils';
 
 const AGENT_ROLES = [
-  { id: 'drafter', freeDefault: 'deepseek-v4.1-flash-free' },
+  { id: 'drafter', freeDefault: 'recursive/flint-v1.1:free' },
   { id: 'factChecker', freeDefault: 'nemotron-3-ultra-550b:free' },
-  { id: 'clarity', freeDefault: 'gemma-4-26b-a4b-it:free' },
-  { id: 'antiMonotony', freeDefault: 'nemotron-3.5-lightning:free' },
-  { id: 'businessImpact', freeDefault: 'gemma-4-26b-a4b-it:free' },
-  { id: 'redactor', freeDefault: 'nemotron-3.5-lightning:free' },
-  { id: 'leadEditor', freeDefault: 'nemotron-3-ultra-550b:free' },
+  { id: 'clarity', freeDefault: 'nemotron-3-ultra-550b:free' },
+  { id: 'antiMonotony', freeDefault: 'nemotron-3-ultra-550b:free' },
+  { id: 'businessImpact', freeDefault: 'nemotron-3-ultra-550b:free' },
+  { id: 'redactor', freeDefault: 'nemotron-3-ultra-550b:free' },
+  { id: 'leadEditor', freeDefault: 'nemotron-3.5-super-vl:free' },
 ];
 
 const BYOK_PROVIDERS = [
@@ -126,7 +128,7 @@ export function AiCouncilSettingsCard() {
   const isOnline = useOnlineStatus();
 
   const savedWsConfig = workspace?.aiConfig || {};
-  const [autoPublish, setAutoPublish] = useState(savedWsConfig.autoPublishCleanUpdates !== false);
+  const [autoPublish, setAutoPublish] = useState(savedWsConfig.autoPublishCleanUpdates === true);
   const [defaultPreset, setDefaultPreset] = useState(savedWsConfig.defaultPreset || 'detailed_brief');
   const [webhookKeyMode, setWebhookKeyMode] = useState(savedWsConfig.webhookKeyMode || 'managed_pool');
 
@@ -139,6 +141,12 @@ export function AiCouncilSettingsCard() {
   const [savingProvider, setSavingProvider] = useState(null);
   const [confirmRemoveProvider, setConfirmRemoveProvider] = useState(null);
   const [removingKey, setRemovingKey] = useState(false);
+
+  // Request Paid Models modal state
+  const [paidModalOpen, setPaidModalOpen] = useState(false);
+  const [paidContact, setPaidContact] = useState('');
+  const [paidNotes, setPaidNotes] = useState('');
+  const [submittingPaidReq, setSubmittingPaidReq] = useState(false);
 
   // 3 collapsible accordions — ALL closed by default
   const [openByok, setOpenByok] = useState(false);
@@ -171,7 +179,7 @@ export function AiCouncilSettingsCard() {
 
   useEffect(() => {
     const cfg = workspace?.aiConfig || {};
-    setAutoPublish(cfg.autoPublishCleanUpdates !== false);
+    setAutoPublish(cfg.autoPublishCleanUpdates === true);
     setDefaultPreset(cfg.defaultPreset || 'detailed_brief');
     setWebhookKeyMode(cfg.webhookKeyMode || 'managed_pool');
     setDraftKeys({});
@@ -297,6 +305,26 @@ export function AiCouncilSettingsCard() {
     }
   };
 
+  const handleRequestPaidModels = async (e) => {
+    e.preventDefault();
+    if (!paidContact.trim() || !isOnline || submittingPaidReq) return;
+    setSubmittingPaidReq(true);
+    try {
+      await backend.requestPaidModels(workspaceId, {
+        contactInfo: paidContact.trim(),
+        notes: paidNotes.trim(),
+      });
+      toast.success(t('council.requestPaidSuccess'));
+      setPaidModalOpen(false);
+      setPaidContact('');
+      setPaidNotes('');
+    } catch (err) {
+      toast.error(err);
+    } finally {
+      setSubmittingPaidReq(false);
+    }
+  };
+
   const managedUsed = quota?.managedRunsUsed ?? 0;
   const managedLimit = quota?.limit ?? 15;
   const quotaPct = Math.min(100, Math.round((managedUsed / Math.max(1, managedLimit)) * 100));
@@ -356,6 +384,23 @@ export function AiCouncilSettingsCard() {
             )}
             style={{ width: `${quotaPct}%` }}
           />
+        </div>
+        <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
+          <p className="text-[11px] leading-relaxed text-ink-500 dark:text-slate-400">
+            {quota?.paidModelsEnabled ? t('council.paidModelsActiveNote') : t('council.freeDefaultNote')}
+          </p>
+          {!quota?.paidModelsEnabled && (
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              icon={Sparkles}
+              disabled={!isOnline}
+              onClick={() => setPaidModalOpen(true)}
+            >
+              {t('council.requestPaidBtn')}
+            </Button>
+          )}
         </div>
       </div>
 
@@ -674,6 +719,51 @@ export function AiCouncilSettingsCard() {
         cancelLabel={t('feed.cancel')}
         danger
       />
+
+      <Sheet
+        open={paidModalOpen}
+        onClose={() => !submittingPaidReq && setPaidModalOpen(false)}
+        title={t('council.requestPaidTitle')}
+        subtitle={t('council.requestPaidSub')}
+      >
+        <form onSubmit={handleRequestPaidModels} className="space-y-3.5">
+          <label className="block">
+            <span className="mb-1 block text-xs font-semibold text-ink-700 dark:text-slate-300">
+              {t('council.requestPaidContactLabel')}
+            </span>
+            <input
+              type="text"
+              required
+              maxLength={160}
+              value={paidContact}
+              onChange={(e) => setPaidContact(e.target.value)}
+              placeholder={t('council.requestPaidContactPlaceholder')}
+              className="h-10 w-full rounded-xl border-0 bg-ink-50 px-3 text-sm text-ink-900 ring-1 ring-inset ring-ink-200 placeholder:text-ink-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500 dark:bg-slate-800 dark:text-slate-100 dark:ring-slate-700"
+            />
+          </label>
+          <label className="block">
+            <span className="mb-1 block text-xs font-semibold text-ink-700 dark:text-slate-300">
+              {t('council.requestPaidNotesLabel')}
+            </span>
+            <textarea
+              rows={3}
+              maxLength={1000}
+              value={paidNotes}
+              onChange={(e) => setPaidNotes(e.target.value)}
+              placeholder={t('council.requestPaidNotesPlaceholder')}
+              className="w-full rounded-xl border-0 bg-ink-50 p-3 text-sm text-ink-900 ring-1 ring-inset ring-ink-200 placeholder:text-ink-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500 dark:bg-slate-800 dark:text-slate-100 dark:ring-slate-700"
+            />
+          </label>
+          <div className="flex justify-end gap-2 pt-1">
+            <Button type="button" size="sm" variant="ghost" onClick={() => setPaidModalOpen(false)}>
+              {t('feed.cancel')}
+            </Button>
+            <Button type="submit" size="sm" icon={Sparkles} loading={submittingPaidReq} disabled={!paidContact.trim()}>
+              {t('council.requestPaidSubmit')}
+            </Button>
+          </div>
+        </form>
+      </Sheet>
     </section>
   );
 }

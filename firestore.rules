@@ -158,6 +158,22 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // Encrypted platform-wide AI API keys (`platformAiVault/keys`). Strictly server-only.
+    match /platformAiVault/{docId} {
+      allow read, write: if false;
+    }
+
+    // Live global AI model stage config (`platformConfig/aiDefaults`). Strictly server-only.
+    match /platformConfig/{docId} {
+      allow read, write: if false;
+    }
+
+    // Workspace requests for paid AI models. Created via server callable; Super Admin read/manage only.
+    match /paidModelRequests/{reqId} {
+      allow read, update, delete: if isSuperAdmin();
+      allow create: if false;
+    }
+
     // Public Pilot & Waitlist leads — anyone may submit a validated request; only Super Admin can read/manage.
     match /pilotRequests/{reqId} {
       allow create: if request.resource.data.keys().hasOnly([

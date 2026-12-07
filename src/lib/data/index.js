@@ -86,7 +86,7 @@ function resolveActiveBackend() {
  *             updateWorkspaceAiConfig(wsId, patch),
  *             getMyWorkspaceAiPrefs(wsId), saveMyWorkspaceAiPrefs(wsId, { roleModels?, shareWithWorkspace? }),
  *             saveMyWorkspaceApiKey(wsId, provider, apiKey), deleteMyWorkspaceApiKey(wsId, provider),
- *             getWorkspaceAiQuota(wsId)
+ *             getWorkspaceAiQuota(wsId), requestPaidModels(wsId, { contactInfo, notes? })
  * Comments:   subscribeComments(wsId, updateId, cb), addComment(wsId, updateId, { text, parentId }, author)
  * Tickets:    subscribeTickets(wsId, cb), createTicket(wsId, data, author), updateTicket(wsId, ticketId, patch, actor, activityEntry?)
  * Milestones: subscribeMilestones(wsId, cb), createMilestone(wsId, data, uid), updateMilestone(wsId, milestoneId, patch), deleteMilestone(wsId, milestoneId)
@@ -98,7 +98,10 @@ function resolveActiveBackend() {
  * Admin:      adminGetDashboard(), adminGetAuditLogs(filters?), adminGetPilotRequests(), adminSetUserPlan(uid, plan), adminSetUserStatus(uid, status),
  *             adminDeleteUser(uid), adminDeleteWorkspace(wsId), adminAddWorkspaceMember(data), adminUpdateMemberRole(data),
  *             adminRemoveWorkspaceMember(data), adminManageInvites(data), adminSetWorkspacePlan(data),
- *             adminResetWorkspaceGithub(data), adminLookupUser(data), adminClearUserGithubInstall(data)
+ *             adminResetWorkspaceGithub(data), adminLookupUser(data), adminClearUserGithubInstall(data),
+ *             adminGetPlatformAiConfig(), adminSavePlatformApiKey(data), adminDeletePlatformApiKey(data),
+ *             adminTestPlatformProvider(data), adminUpdateGlobalRoleModels(data), adminGetAiUsageOverview(),
+ *             adminUpdateWorkspaceAiLimits(data), adminGetPaidModelRequests(), adminUpdatePaidModelRequestStatus(data)
  * Testing:    simulateEvent(wsId)
  */
 export const backend = new Proxy(

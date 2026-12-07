@@ -599,6 +599,8 @@ export function createFirestoreBackend() {
     deleteMyWorkspaceApiKey: (wsId, provider) =>
       call('deleteMyWorkspaceApiKey', { workspaceId: wsId, provider }),
     getWorkspaceAiQuota: (wsId) => call('getWorkspaceAiQuota', { workspaceId: wsId }),
+    requestPaidModels: (wsId, { contactInfo, notes = '' }) =>
+      call('requestPaidModels', { workspaceId: wsId, contactInfo, notes }),
 
     async getCustomAiConfig(wsId) {
       const snap = await getDoc(doc(ws(wsId), 'private', 'aiConfig'));
@@ -763,5 +765,16 @@ export function createFirestoreBackend() {
     adminResetWorkspaceGithub: ({ workspaceId, clearFeed = true }) => call('adminResetWorkspaceGithub', { workspaceId, clearFeed }),
     adminLookupUser: ({ query: q }) => call('adminLookupUser', { query: q }),
     adminClearUserGithubInstall: ({ targetUid }) => call('adminClearUserGithubInstall', { targetUid }),
+    adminGetPlatformAiConfig: () => call('adminGetPlatformAiConfig', {}),
+    adminSavePlatformApiKey: ({ provider, apiKey }) => call('adminSavePlatformApiKey', { provider, apiKey }),
+    adminDeletePlatformApiKey: ({ provider }) => call('adminDeletePlatformApiKey', { provider }),
+    adminTestPlatformProvider: ({ provider, model = '' }) => call('adminTestPlatformProvider', { provider, model }),
+    adminUpdateGlobalRoleModels: ({ stageModels }) => call('adminUpdateGlobalRoleModels', { stageModels }),
+    adminGetAiUsageOverview: () => call('adminGetAiUsageOverview', {}),
+    adminUpdateWorkspaceAiLimits: ({ workspaceId, quotaOverride, resetUsage = false, paidModelsEnabled }) =>
+      call('adminUpdateWorkspaceAiLimits', { workspaceId, quotaOverride, resetUsage, paidModelsEnabled }),
+    adminGetPaidModelRequests: () => call('adminGetPaidModelRequests', {}),
+    adminUpdatePaidModelRequestStatus: ({ requestId, status }) =>
+      call('adminUpdatePaidModelRequestStatus', { requestId, status }),
   };
 }

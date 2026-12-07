@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  Bot,
   Users,
   Building2,
   Newspaper,
@@ -35,6 +36,7 @@ import { Sheet } from '@/components/ui/Sheet';
 import { Select } from '@/components/ui/Select';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { AuditLogList } from '@/components/settings/AuditLogList';
+import { AdminAiControlPanel } from '@/components/admin/AdminAiControlPanel';
 import { WorkspaceControlDrawer } from '@/components/admin/WorkspaceControlDrawer';
 import { ConfirmActionModal } from '@/components/ui/ConfirmActionModal';
 import { CardSkeleton } from '@/components/ui/Feedback';
@@ -383,10 +385,13 @@ export function AdminPage() {
           options={[
             { value: 'users', label: t('admin.tabUsers', { count: filteredUsers.length }), icon: Users },
             { value: 'workspaces', label: t('admin.tabWorkspaces', { count: filteredWorkspaces.length }), icon: Building2 },
+            { value: 'ai', label: t('adminAi.tabLabel'), icon: Bot },
             { value: 'audit', label: t('audit.adminTab'), icon: ShieldCheck },
             { value: 'pilot', label: t('admin.tabPilot'), icon: Rocket },
           ]}
         />
+
+        {activeTab === 'ai' && <AdminAiControlPanel />}
 
         {/* 2. Users Management */}
         {activeTab === 'users' && (

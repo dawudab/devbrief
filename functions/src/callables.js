@@ -5,8 +5,8 @@ import { resolveActorName, writeAuditLog } from './audit.js';
 import { createGitHubApp, exchangeOAuthCode, signState, userCanAccessInstallation } from './github.js';
 import {
   backfillRepositoryActivity,
-  getCouncilDefaults,
   getMergedAiConfig,
+  getResolvedCouncilDefaults,
   runCouncilForWorkspace,
 } from './pipeline.js';
 import { VALID_PRESETS, restyleWithPreset } from './ai/council.js';
@@ -663,7 +663,7 @@ export const restyleUpdateWithPreset = onCall({ ...opts, secrets: AI_SECRETS, ti
   if (!snap.exists) throw new HttpsError('not-found', 'Update not found');
   const existing = snap.data();
 
-  const defaults = getCouncilDefaults();
+  const defaults = await getResolvedCouncilDefaults();
   const [aiConfig, keyContext] = await Promise.all([
     getMergedAiConfig(workspaceId, ws),
     resolveManualKeyContext({
@@ -810,7 +810,7 @@ export const updateWorkspaceAiConfig = onCall(opts, async (request) => {
   const autoPublishCleanUpdates =
     typeof aiConfig.autoPublishCleanUpdates === 'boolean'
       ? aiConfig.autoPublishCleanUpdates
-      : ws?.aiConfig?.autoPublishCleanUpdates !== false;
+      : ws?.aiConfig?.autoPublishCleanUpdates === true;
   const webhookKeyMode = VALID_WEBHOOK_KEY_MODES.includes(aiConfig.webhookKeyMode)
     ? aiConfig.webhookKeyMode
     : VALID_WEBHOOK_KEY_MODES.includes(ws?.aiConfig?.webhookKeyMode)
@@ -926,5 +926,34 @@ export const getWorkspaceAiQuota = onCall(opts, async (request) => {
   const { workspaceId } = request.data || {};
   const { ws } = await requireMember(request, workspaceId, TECH_ROLES);
   const plan = await resolveWorkspacePlan({ workspaceId, ws });
-  return getWorkspaceAiQuotaStatus({ workspaceId, plan });
+  const quotaOverride = typeof ws?.aiConfig?.quotaOverride === 'number' ? ws.aiConfig.quotaOverride : null;
+  const status = await getWorkspaceAiQuotaStatus({ workspaceId, plan, quotaOverride });
+  return {
+    ...status,
+    paidModelsEnabled: Boolean(ws?.aiConfig?.paidModelsEnabled),
+  };
+});
+
+/** Any dev (lead_dev or developer): submits a paid-model access request to Super Admin. */
+export const requestPaidModels = onCall(opts, async (request) => {
+  const { workspaceId, contactInfo = '', notes = '' } = request.data || {};
+  const { ws, role, userData } = await requireMember(request, workspaceId, TECH_ROLES);
+  const cleanContact = String(contactInfo || '').trim().slice(0, 160);
+  const cleanNotes = String(notes || '').trim().slice(0, 1000);
+  if (!cleanContact) {
+    throw new HttpsError('invalid-argument', 'Please provide contact information (email or WhatsApp)');
+  }
+  const actorName = resolveActorName(request, ws, userData);
+  const docRef = await db.collection('paidModelRequests').add({
+    workspaceId,
+    workspaceName: ws?.name || workspaceId,
+    requesterUid: request.auth.uid,
+    requesterName: actorName,
+    requesterRole: role,
+    contactInfo: cleanContact,
+    notes: cleanNotes,
+    status: 'pending',
+    createdAt: FieldValue.serverTimestamp(),
+  });
+  return { ok: true, requestId: docRef.id };
 });

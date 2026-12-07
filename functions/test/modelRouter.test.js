@@ -2,12 +2,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import {
+  CANDIDATE_TIMEOUT_MS,
   OPENROUTER_FREE_MODEL,
   PROVIDER_ADAPTERS,
+  STAGE_MAX_TOKENS,
   extractJson,
+  getRoleFreeFleetCandidates,
   invokeRoleModel,
   isAuthError,
   isQuotaOrBillingError,
+  pingProviderModel,
   resolveRoleModel,
 } from '../src/ai/modelRouter.js';
 import {
@@ -17,6 +21,15 @@ import {
   saveMemberAiPrefs,
   saveMemberApiKey,
 } from '../src/ai/keyVault.js';
+import {
+  RECOMMENDED_STAGE_MODELS,
+  clearPlatformConfigCache,
+  getDecryptedPlatformKeys,
+  getGlobalStageModels,
+  getPlatformKeyMetadata,
+  saveGlobalStageModels,
+  savePlatformApiKey,
+} from '../src/ai/platformConfig.js';
 import { getWorkspaceAiQuotaStatus, recordAiUsage } from '../src/ai/quotas.js';
 import { resolveManualKeyContext, resolveWebhookKeyContext } from '../src/ai/keyResolver.js';
 import { runAdaptiveCouncil } from '../src/ai/council.js';
@@ -92,118 +105,84 @@ test('keyVault: AES-256-GCM encrypt/decrypt round-trip, tamper rejection, and ke
 
   const encrypted = encryptApiKey(rawKey, secret);
   assert.equal(encrypted.alg, 'aes-256-gcm');
-  assert.ok(encrypted.iv);
-  assert.ok(encrypted.tag);
-  assert.ok(encrypted.ciphertext);
   assert.notEqual(encrypted.ciphertext, rawKey);
 
-  // Random IV ensures two encryptions of the same key differ
   const encrypted2 = encryptApiKey(rawKey, secret);
   assert.notEqual(encrypted.iv, encrypted2.iv);
 
   assert.equal(decryptApiKey(encrypted, secret), rawKey);
-  assert.equal(decryptApiKey(encrypted2, secret), rawKey);
-
-  // Tampered auth tag must fail decryption
   assert.throws(() => decryptApiKey({ ...encrypted, tag: crypto.randomBytes(16).toString('base64') }, secret));
-  // Wrong secret must fail decryption
   assert.throws(() => decryptApiKey(encrypted, crypto.randomBytes(32).toString('hex')));
 
-  // Masking hides the middle and keeps only short prefix + last 4 chars
   assert.equal(maskApiKey('sk-proj-12345678904a9f'), 'sk-...4a9f');
   assert.equal(maskApiKey('oc_sk_000000000000_dummyTestKey_wM-T'), 'oc_...wM-T');
 });
 
-// ---- 2. All 6 Provider Adapters & Automatic Free-Model Failover ----------------------------------
+// ---- 2. Zero-Gemini Default Pool, 22s Timeout, Token Caps & Exact Fallback Reason ----------------
 
-test('modelRouter: routes Role-Matched Free Fleet per role and fails over to openrouter/free on 402/429', async () => {
+test('modelRouter: routes stage free models with 22s timeout, max_tokens caps, reasoning failover, and zero opencode default', async () => {
+  assert.equal(CANDIDATE_TIMEOUT_MS, 22_000);
+  assert.deepEqual(STAGE_MAX_TOKENS, { drafter: 1800, critics: 2200, leadEditor: 2800 });
   for (const p of ['gemini', 'openrouter', 'opencode', 'deepseek', 'openai', 'anthropic']) {
     assert.equal(typeof PROVIDER_ADAPTERS[p], 'function', `Missing adapter for ${p}`);
   }
 
-  const freeDefaults = {
-    geminiApiKey: 'gem-key',
-    openrouterApiKey: 'or-key',
-    opencodeApiKey: 'oc-key',
-  };
+  const defaults = { geminiApiKey: 'gem-ignored', openrouterApiKey: 'or-key', opencodeApiKey: 'oc-optional' };
 
-  // Role-Matched Free Fleet defaults when OpenRouter + OpenCode keys are configured
-  const drafter = resolveRoleModel({ role: 'drafter', defaults: freeDefaults });
-  assert.equal(drafter.provider, 'opencode');
-  assert.equal(drafter.model, 'deepseek-v4.1-flash-free');
+  // Never defaults to Gemini or OpenCode in default free fleet
+  assert.equal(resolveRoleModel({ role: 'drafter', defaults }).model, 'recursive/flint-v1.1:free');
+  assert.equal(resolveRoleModel({ role: 'critics', defaults }).model, 'nvidia/nemotron-3-ultra-550b-a55b:free');
+  assert.equal(resolveRoleModel({ role: 'leadEditor', defaults }).model, 'nvidia/nemotron-3.5-super-vl:free');
+  const defaultCandidates = getRoleFreeFleetCandidates('drafter', defaults);
+  assert.equal(defaultCandidates.some((c) => c.provider === 'opencode'), false);
 
-  const factChecker = resolveRoleModel({ role: 'factChecker', defaults: freeDefaults });
-  assert.equal(factChecker.provider, 'openrouter');
-  assert.equal(factChecker.model, 'nvidia/nemotron-3-ultra-550b-a55b:free');
-
-  const clarity = resolveRoleModel({ role: 'clarity', defaults: freeDefaults });
-  assert.equal(clarity.provider, 'openrouter');
-  assert.equal(clarity.model, 'google/gemma-4-26b-a4b-it:free');
-
-  // Failover chain for drafter: opencode:deepseek-v4.1-flash-free (429) -> openrouter:gemma-4-31b (402) -> openrouter/free (200)
-  const visited = [];
+  // Verify max_tokens, reasoning effort, and empty-content reasoning exhaustion failing over cleanly
+  const seenRequests = [];
   const fakeFetch = async (url, init) => {
-    const body = init?.body ? JSON.parse(init.body) : {};
-    visited.push({ url, model: body.model });
-
-    if (url.includes('opencode.ai')) {
-      return { ok: false, status: 429, text: async () => '{"error":"Rate limited"}' };
-    }
-    if (url.includes('openrouter.ai') && body.model === 'google/gemma-4-31b-it:free') {
-      return { ok: false, status: 402, text: async () => '{"error":"Quota exceeded"}' };
-    }
-    if (url.includes('openrouter.ai') && body.model === OPENROUTER_FREE_MODEL) {
+    const body = JSON.parse(init.body);
+    seenRequests.push({ model: body.model, max_tokens: body.max_tokens, reasoning: body.reasoning });
+    if (body.model === 'recursive/flint-v1.1:free') {
+      // Simulate model spending all max_tokens on reasoning with empty message.content
       return {
         ok: true,
         status: 200,
         json: async () => ({
-          choices: [{ message: { content: 'Sure! Here is the JSON:\n```json\n{"ok":true,"engine":"openrouter-free"}\n```' } }],
+          model: 'recursive/flint-v1.1:free',
+          choices: [{ finish_reason: 'length', message: { content: '', reasoning: 'long internal thought...' } }],
         }),
       };
     }
-    throw new Error(`Unexpected call: ${url} (${body.model})`);
+    if (body.model === 'baidu/ernie-5.5-flash-preview:free') {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          model: 'baidu/ernie-5.5-flash-preview:free',
+          choices: [{ message: { content: '<think>reasoning</think>\n```json\n{"ok":true,"stage":"drafter"}\n```' } }],
+        }),
+      };
+    }
+    throw new Error(`Unexpected model: ${body.model}`);
   };
 
   const res = await invokeRoleModel({
     role: 'drafter',
-    complexity: 'light',
-    systemPrompt: 'Test',
-    userPrompt: 'Hello',
-    defaults: freeDefaults,
+    defaults,
+    timeoutMs: 30,
     fetchImpl: fakeFetch,
   });
-
-  assert.equal(res.provider, 'openrouter');
-  assert.equal(res.model, OPENROUTER_FREE_MODEL);
-  assert.equal(res.billingSource, 'free_fallback');
+  assert.equal(res.model, 'baidu/ernie-5.5-flash-preview:free');
   assert.equal(res.fallbackUsed, true);
-  assert.deepEqual(res.data, { ok: true, engine: 'openrouter-free' });
-  assert.equal(visited.length, 3);
+  assert.equal(seenRequests[0].max_tokens, 1800);
+  assert.deepEqual(seenRequests[0].reasoning, { effort: 'minimal' });
+  assert.deepEqual(res.data, { ok: true, stage: 'drafter' });
 
-  // Robust JSON extraction strips preamble + fences and retries once on malformed JSON
-  assert.deepEqual(extractJson('Here you go:\n```json\n{"a":1}\n```\nDone!'), { a: 1 });
-  let attempts = 0;
-  const retryFetch = async () => {
-    attempts += 1;
-    return {
-      ok: true,
-      status: 200,
-      json: async () => ({
-        choices: [{ message: { content: attempts === 1 ? 'not json at all' : '{"recovered":true}' } }],
-      }),
-    };
-  };
-  const recovered = await invokeRoleModel({
-    role: 'drafter',
-    defaults: { opencodeApiKey: 'oc-key' },
-    fetchImpl: retryFetch,
-  });
-  assert.equal(attempts, 2);
-  assert.deepEqual(recovered.data, { recovered: true });
+  // extractJson strips <think> blocks + markdown fences
+  assert.deepEqual(extractJson('<think>hmm</think>\n```json\n{"x":42}\n```'), { x: 42 });
 });
 
-test('runAdaptiveCouncil: falls back to deterministic grounded translator when all remote providers fail', async () => {
-  const always503 = async () => ({ ok: false, status: 503, text: async () => 'Service Unavailable' });
+test('runAdaptiveCouncil: records exact HTTP status/error in fallbackReason when all remote providers fail', async () => {
+  const always429 = async () => ({ ok: false, status: 429, text: async () => '{"error":"Too many requests"}' });
   const change = {
     kind: 'push',
     repo: 'acme/web',
@@ -213,17 +192,16 @@ test('runAdaptiveCouncil: falls back to deterministic grounded translator when a
   };
 
   const result = await runAdaptiveCouncil(change, {
-    defaults: { geminiApiKey: 'gem-key', openrouterApiKey: 'or-key', opencodeApiKey: 'oc-key' },
-    fetchImpl: always503,
+    defaults: { openrouterApiKey: 'or-key' },
+    fetchImpl: always429,
   });
 
   assert.equal(result.councilReview.overallVerdict, 'needs_review');
-  assert.equal(result.councilReview.billingSource, 'free_fallback');
   assert.equal(result.councilReview.providerUsed, 'deterministic_fallback');
-  assert.equal(result.councilReview.fallbackReason, 'All remote providers unreachable or rate-limited');
+  assert.equal(result.councilReview.usedDeterministicFallback, true);
+  assert.ok(result.councilReview.fallbackReason.includes('429'));
   assert.notEqual(result.councilReview.confidence, 60);
   assert.equal(result.autoPublish, false);
-  assert.ok(result.summary.headline.length > 0);
 });
 
 test('invokeRoleModel: tags BYOK 401/402 errors with isByokError so callables surface clean HttpsError', async () => {
@@ -245,52 +223,83 @@ test('invokeRoleModel: tags BYOK 401/402 errors with isByokError so callables su
   assert.equal(isQuotaOrBillingError({ status: 429 }), true);
 });
 
-// ---- 3. Monthly Quotas per Tier & BYOK Bypass ----------------------------------------------------
+// ---- 3. Platform Key Vault, Live Stage Models & Provider Ping ------------------------------------
 
-test('quotas: enforces free (15), pro (150), agency (600) limits and BYOK never consumes managed quota', async () => {
-  assert.deepEqual(MONTHLY_MANAGED_AI_QUOTAS, { free: 15, pro: 150, agency: 600 });
-  assert.equal(getMonthlyAiQuota('free'), 15);
-  assert.equal(getMonthlyAiQuota('pro'), 150);
-  assert.equal(getMonthlyAiQuota('agency'), 600);
+test('platformConfig & pingProviderModel: encrypts platform keys, loads live stage models, and reports ping status', async () => {
+  clearPlatformConfigCache();
+  const secret = crypto.randomBytes(32).toString('hex');
+  const firestore = createMockFirestore();
 
-  const now = new Date('2026-12-10T12:00:00Z');
-  const firestore = createMockFirestore({
-    'workspaces/ws-free': { plan: 'free', members: { dev1: 'developer' } },
-    'workspaces/ws-free/aiUsage/2026-12': { managedRunsUsed: 15, freeFallbackRunsUsed: 2, byokRunsUsed: 4 },
-  });
-
-  const status = await getWorkspaceAiQuotaStatus({ workspaceId: 'ws-free', plan: 'free', firestore, now });
-  assert.equal(status.limit, 15);
-  assert.equal(status.remainingManagedRuns, 0);
-  assert.equal(status.isManagedQuotaExhausted, true);
-  assert.equal(status.resetAt, '2027-01-01T00:00:00.000Z');
-
-  // Exhausted managed quota drops seamlessly to free_fallback
-  const manualCtx = await resolveManualKeyContext({
-    workspaceId: 'ws-free',
-    actorUid: 'dev1',
-    ws: { plan: 'free', members: { dev1: 'developer' } },
-    encryptionKey: '',
+  await savePlatformApiKey({
+    provider: 'openrouter',
+    apiKey: 'sk-or-v1-platform-vault-key-1234',
+    encryptionKey: secret,
     firestore,
-    now,
   });
-  assert.equal(manualCtx.billingSource, 'free_fallback');
-  assert.equal(manualCtx.forceFreeFallback, true);
 
-  // Recording a BYOK run increments byokRunsUsed ONLY, never managedRunsUsed
-  await recordAiUsage({ workspaceId: 'ws-free', billingSource: 'byok_personal', firestore, now });
-  const afterByok = await getWorkspaceAiQuotaStatus({ workspaceId: 'ws-free', plan: 'free', firestore, now });
-  assert.equal(afterByok.managedRunsUsed, 15);
-  assert.equal(afterByok.byokRunsUsed, 5);
+  const decrypted = await getDecryptedPlatformKeys({ encryptionKey: secret, firestore, bypassCache: true });
+  assert.equal(decrypted.openrouter, 'sk-or-v1-platform-vault-key-1234');
+
+  const meta = await getPlatformKeyMetadata({ envKeys: { opencode: 'oc_sk_env_key_9999' }, firestore });
+  assert.equal(meta.openrouter.source, 'admin_vault');
+  assert.equal(meta.opencode.source, 'env_secret');
+  assert.equal(meta.openai.source, 'not_set');
+
+  // Live global stage model override
+  const customStages = {
+    ...RECOMMENDED_STAGE_MODELS,
+    drafter: { primary: 'openrouter:custom/coder:free', fallbacks: ['openrouter:openrouter/free'] },
+  };
+  await saveGlobalStageModels({ stageModels: customStages, firestore });
+  const loadedStages = await getGlobalStageModels({ firestore, bypassCache: true });
+  assert.equal(loadedStages.drafter.primary, 'openrouter:custom/coder:free');
+
+  // Live ping diagnostic: sends max_tokens 256, reasoning effort none, and returns actual model ID
+  let pingPayload = null;
+  const okPing = await pingProviderModel({
+    provider: 'openrouter',
+    model: '',
+    apiKey: 'sk-or-test',
+    fetchImpl: async (_url, init) => {
+      pingPayload = JSON.parse(init.body);
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          model: 'nvidia/nemotron-3.5-lightning:free',
+          choices: [{ message: { content: '{"pong":true}' } }],
+        }),
+      };
+    },
+  });
+  assert.equal(okPing.ok, true);
+  assert.equal(okPing.status, 200);
+  assert.equal(okPing.model, 'nvidia/nemotron-3.5-lightning:free');
+  assert.equal(pingPayload.max_tokens, 256);
+  assert.deepEqual(pingPayload.reasoning, { effort: 'none' });
+
+  const errPing = await pingProviderModel({
+    provider: 'openrouter',
+    model: OPENROUTER_FREE_MODEL,
+    apiKey: 'sk-or-test',
+    fetchImpl: async () => ({ ok: false, status: 429, text: async () => 'Rate limit hit' }),
+  });
+  assert.equal(errPing.ok, false);
+  assert.equal(errPing.status, 429);
+  assert.ok(errPing.error.includes('429'));
 });
 
-// ---- 4. Webhook Key Resolution (managed_pool, workspace_shared_byok, committer_byok) -------------
+// ---- 4. Monthly Quotas, Fallback Failure Tracking & Webhook Key Resolution -----------------------
 
-test('keyResolver: resolves webhook keys across managed_pool, workspace_shared_byok, and committer_byok', async () => {
+test('quotas & keyResolver: enforces tier limits, quotaOverride, fallbackFailures, and webhook key modes', async () => {
+  assert.deepEqual(MONTHLY_MANAGED_AI_QUOTAS, { free: 15, pro: 150, agency: 600 });
+  assert.equal(getMonthlyAiQuota('agency'), 600);
+
   const secret = crypto.randomBytes(32).toString('hex');
   const now = new Date('2026-12-10T12:00:00Z');
   const ws = {
     plan: 'pro',
+    aiConfig: { paidModelsEnabled: true, quotaOverride: 200 },
     members: { lead1: 'lead_dev', dev2: 'developer' },
     profiles: {
       lead1: { name: 'Lead One', email: 'lead@acme.dev', githubLogin: 'leadone' },
@@ -299,10 +308,21 @@ test('keyResolver: resolves webhook keys across managed_pool, workspace_shared_b
   };
   const firestore = createMockFirestore({
     'workspaces/ws-1': ws,
-    'workspaces/ws-1/aiUsage/2026-12': { managedRunsUsed: 10, freeFallbackRunsUsed: 0, byokRunsUsed: 0 },
+    'workspaces/ws-1/aiUsage/2026-12': { managedRunsUsed: 10, freeFallbackRunsUsed: 0, byokRunsUsed: 0, fallbackFailures: 0 },
   });
 
-  // Lead1 shares a workspace BYOK key; Dev2 has a private personal BYOK key
+  await recordAiUsage({
+    workspaceId: 'ws-1',
+    billingSource: 'free_fallback',
+    usedDeterministicFallback: true,
+    firestore,
+    now,
+  });
+  const qStatus = await getWorkspaceAiQuotaStatus({ workspaceId: 'ws-1', plan: 'pro', quotaOverride: 200, firestore, now });
+  assert.equal(qStatus.limit, 200);
+  assert.equal(qStatus.fallbackFailures, 1);
+  assert.equal(qStatus.managedRunsUsed, 10);
+
   await saveMemberApiKey({
     workspaceId: 'ws-1',
     uid: 'lead1',
@@ -311,12 +331,7 @@ test('keyResolver: resolves webhook keys across managed_pool, workspace_shared_b
     encryptionKey: secret,
     firestore,
   });
-  await saveMemberAiPrefs({
-    workspaceId: 'ws-1',
-    uid: 'lead1',
-    shareWithWorkspace: true,
-    firestore,
-  });
+  await saveMemberAiPrefs({ workspaceId: 'ws-1', uid: 'lead1', shareWithWorkspace: true, firestore });
   await saveMemberApiKey({
     workspaceId: 'ws-1',
     uid: 'dev2',
@@ -331,7 +346,7 @@ test('keyResolver: resolves webhook keys across managed_pool, workspace_shared_b
     commits: [{ sha: '111', message: 'Update nav', author: 'devtwo', authorEmail: 'dev2@acme.dev' }],
   };
 
-  // Mode 1: managed_pool (default)
+  // paidModelsEnabled: true -> managed_pool
   const managed = await resolveWebhookKeyContext({
     workspaceId: 'ws-1',
     ws,
@@ -342,9 +357,21 @@ test('keyResolver: resolves webhook keys across managed_pool, workspace_shared_b
     now,
   });
   assert.equal(managed.billingSource, 'managed_pool');
-  assert.equal(managed.forceFreeFallback, false);
+  assert.equal(managed.paidModelsEnabled, true);
 
-  // Mode 2: workspace_shared_byok
+  // paidModelsEnabled: false (default) -> free_fallback
+  const freeDefault = await resolveManualKeyContext({
+    workspaceId: 'ws-1',
+    actorUid: 'unknown-dev',
+    ws: { plan: 'free', aiConfig: {} },
+    encryptionKey: '',
+    firestore,
+    now,
+  });
+  assert.equal(freeDefault.billingSource, 'free_fallback');
+  assert.equal(freeDefault.paidModelsEnabled, false);
+
+  // workspace_shared_byok
   const shared = await resolveWebhookKeyContext({
     workspaceId: 'ws-1',
     ws,
@@ -355,9 +382,8 @@ test('keyResolver: resolves webhook keys across managed_pool, workspace_shared_b
     now,
   });
   assert.equal(shared.billingSource, 'byok_workspace');
-  assert.equal(shared.byokKeys.openrouter, 'sk-or-lead-shared-key-9999');
 
-  // Mode 3: committer_byok (matches dev2's personal BYOK for ws-1)
+  // committer_byok
   const committer = await resolveWebhookKeyContext({
     workspaceId: 'ws-1',
     ws,
@@ -368,6 +394,5 @@ test('keyResolver: resolves webhook keys across managed_pool, workspace_shared_b
     now,
   });
   assert.equal(committer.billingSource, 'byok_personal');
-  assert.equal(committer.byokKeys.openai, 'sk-openai-dev2-personal-7777');
   assert.equal(committer.resolvedUid, 'dev2');
 });

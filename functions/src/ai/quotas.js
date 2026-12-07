@@ -38,26 +38,34 @@ export async function resolveWorkspacePlan({ workspaceId, ws = null, firestore =
 export async function getWorkspaceAiQuotaStatus({
   workspaceId,
   plan = 'free',
+  quotaOverride = null,
   firestore = db,
   now = new Date(),
 }) {
   const normalizedPlan = normalizePlan(plan);
-  const limit = getMonthlyAiQuota(normalizedPlan);
+  const baseLimit = getMonthlyAiQuota(normalizedPlan);
+  const limit =
+    typeof quotaOverride === 'number' && Number.isFinite(quotaOverride) && quotaOverride >= 0
+      ? Math.round(quotaOverride)
+      : baseLimit;
   const month = currentMonthKey(now);
   const snap = await firestore.doc(`workspaces/${workspaceId}/aiUsage/${month}`).get();
   const data = snap.exists ? snap.data() || {} : {};
   const managedRunsUsed = Number(data.managedRunsUsed) || 0;
   const freeFallbackRunsUsed = Number(data.freeFallbackRunsUsed) || 0;
   const byokRunsUsed = Number(data.byokRunsUsed) || 0;
+  const fallbackFailures = Number(data.fallbackFailures) || 0;
   const remainingManagedRuns = Math.max(0, limit - managedRunsUsed);
 
   return {
     plan: normalizedPlan,
     month,
     limit,
+    quotaOverride: typeof quotaOverride === 'number' ? Math.round(quotaOverride) : null,
     managedRunsUsed,
     freeFallbackRunsUsed,
     byokRunsUsed,
+    fallbackFailures,
     remainingManagedRuns,
     isManagedQuotaExhausted: managedRunsUsed >= limit,
     resetAt: nextMonthResetIso(now),
@@ -70,7 +78,8 @@ export async function getWorkspaceAiQuotaStatus({
  */
 export async function recordAiUsage({
   workspaceId,
-  billingSource = 'managed_pool',
+  billingSource = 'free_fallback',
+  usedDeterministicFallback = false,
   firestore = db,
   now = new Date(),
 }) {
@@ -89,6 +98,7 @@ export async function recordAiUsage({
     {
       month,
       [field]: FieldValue.increment(1),
+      ...(usedDeterministicFallback ? { fallbackFailures: FieldValue.increment(1) } : {}),
       updatedAt: Date.now(),
     },
     { merge: true },

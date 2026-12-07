@@ -6,6 +6,7 @@ import { writeAuditLog } from './audit.js';
 import { compileMultiCommitChange } from './ai/complexity.js';
 import { runAdaptiveCouncil } from './ai/council.js';
 import { resolveManualKeyContext, resolveWebhookKeyContext } from './ai/keyResolver.js';
+import { getDecryptedPlatformKeys, getGlobalStageModels } from './ai/platformConfig.js';
 import { recordAiUsage } from './ai/quotas.js';
 import { buildUpdateDoc } from './shared/github-events.js';
 import { matchesMasterRepo } from './shared/master-repo.js';
@@ -131,16 +132,29 @@ export async function getRecentUpdatesForCouncil(workspaceId, maxCount = 8) {
   }
 }
 
+export async function getResolvedCouncilDefaults() {
+  const base = getCouncilDefaults();
+  const [platformKeys, stageModels] = await Promise.all([
+    getDecryptedPlatformKeys({ encryptionKey: base.byokEncryptionKey }),
+    getGlobalStageModels(),
+  ]);
+  return {
+    ...base,
+    platformKeys,
+    stageModels,
+  };
+}
+
 export async function runCouncilForWorkspace(
   workspaceId,
   change,
   { ws = null, preset = null, forceFullCouncil = false, actorUid = null } = {},
 ) {
-  const [aiConfig, recentUpdates] = await Promise.all([
+  const [aiConfig, recentUpdates, defaults] = await Promise.all([
     getMergedAiConfig(workspaceId, ws),
     getRecentUpdatesForCouncil(workspaceId, 8),
+    getResolvedCouncilDefaults(),
   ]);
-  const defaults = getCouncilDefaults();
   const keyContext = actorUid
     ? await resolveManualKeyContext({
         workspaceId,
@@ -168,7 +182,8 @@ export async function runCouncilForWorkspace(
   // Record atomic monthly usage (BYOK runs never count against managed quota)
   await recordAiUsage({
     workspaceId,
-    billingSource: result?.councilReview?.billingSource || keyContext?.billingSource || 'managed_pool',
+    billingSource: result?.councilReview?.billingSource || keyContext?.billingSource || 'free_fallback',
+    usedDeterministicFallback: Boolean(result?.councilReview?.usedDeterministicFallback),
   }).catch((err) => logger.warn('Failed to record AI usage', { workspaceId, error: err.message }));
 
   return result;

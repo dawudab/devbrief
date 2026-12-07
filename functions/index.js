@@ -23,6 +23,7 @@ export {
   saveMyWorkspaceApiKey,
   deleteMyWorkspaceApiKey,
   getWorkspaceAiQuota,
+  requestPaidModels,
 } from './src/callables.js';
 export { adminLogin } from './src/adminAuth.js';
 export {
@@ -40,4 +41,13 @@ export {
   adminResetWorkspaceGithub,
   adminLookupUser,
   adminClearUserGithubInstall,
+  adminGetPlatformAiConfig,
+  adminSavePlatformApiKey,
+  adminDeletePlatformApiKey,
+  adminTestPlatformProvider,
+  adminUpdateGlobalRoleModels,
+  adminGetAiUsageOverview,
+  adminUpdateWorkspaceAiLimits,
+  adminGetPaidModelRequests,
+  adminUpdatePaidModelRequestStatus,
 } from './src/adminCallables.js';

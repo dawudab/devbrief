@@ -56,15 +56,18 @@ export async function resolveManualKeyContext({
     }
   }
 
-  // 3. DevBrief Managed Pool (if within monthly quota) -> 4. Free-Model Fallback
+  // 3. Admin-approved Paid Managed Pool (only if paidModelsEnabled) -> 4. Optimized Free Council
   const plan = await resolveWorkspacePlan({ workspaceId, ws, firestore });
-  const quota = await getWorkspaceAiQuotaStatus({ workspaceId, plan, firestore, now });
+  const quotaOverride = typeof ws?.aiConfig?.quotaOverride === 'number' ? ws.aiConfig.quotaOverride : null;
+  const paidModelsEnabled = Boolean(ws?.aiConfig?.paidModelsEnabled);
+  const quota = await getWorkspaceAiQuotaStatus({ workspaceId, plan, quotaOverride, firestore, now });
 
-  if (!quota.isManagedQuotaExhausted) {
+  if (paidModelsEnabled && !quota.isManagedQuotaExhausted) {
     return {
       billingSource: 'managed_pool',
       byokKeys: {},
       roleModels: {},
+      paidModelsEnabled: true,
       forceFreeFallback: false,
       quota,
     };
@@ -74,6 +77,7 @@ export async function resolveManualKeyContext({
     billingSource: 'free_fallback',
     byokKeys: {},
     roleModels: {},
+    paidModelsEnabled: false,
     forceFreeFallback: true,
     quota,
   };
@@ -128,13 +132,16 @@ export async function resolveWebhookKeyContext({
   }
 
   const plan = await resolveWorkspacePlan({ workspaceId, ws, firestore });
-  const quota = await getWorkspaceAiQuotaStatus({ workspaceId, plan, firestore, now });
+  const quotaOverride = typeof ws?.aiConfig?.quotaOverride === 'number' ? ws.aiConfig.quotaOverride : null;
+  const paidModelsEnabled = Boolean(ws?.aiConfig?.paidModelsEnabled || aiConfig?.paidModelsEnabled);
+  const quota = await getWorkspaceAiQuotaStatus({ workspaceId, plan, quotaOverride, firestore, now });
 
-  if (!quota.isManagedQuotaExhausted) {
+  if (paidModelsEnabled && !quota.isManagedQuotaExhausted) {
     return {
       billingSource: 'managed_pool',
       byokKeys: {},
       roleModels: {},
+      paidModelsEnabled: true,
       forceFreeFallback: false,
       webhookKeyMode: mode,
       quota,
@@ -145,6 +152,7 @@ export async function resolveWebhookKeyContext({
     billingSource: 'free_fallback',
     byokKeys: {},
     roleModels: {},
+    paidModelsEnabled: false,
     forceFreeFallback: true,
     webhookKeyMode: mode,
     quota,

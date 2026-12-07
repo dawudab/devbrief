@@ -240,6 +240,32 @@ export function CouncilReviewCard({ update }) {
             </div>
           )}
 
+          {/* 3-Stage Models Strip */}
+          {agents.length > 0 && (() => {
+            const drafterModel = shortModelLabel(agents.find((a) => a.role === 'drafter')?.modelUsed || agents.find((a) => a.role === 'drafter')?.model);
+            const criticModel = shortModelLabel(agents.find((a) => a.role === 'factChecker')?.modelUsed || agents.find((a) => a.role === 'factChecker')?.model);
+            const editorModel = shortModelLabel(leadEditorAgent?.modelUsed || leadEditorAgent?.model);
+            const items = [
+              drafterModel && { label: t('council.stageDrafter'), model: drafterModel },
+              criticModel && { label: t('council.stageCritics'), model: criticModel },
+              editorModel && { label: t('council.stageEditor'), model: editorModel },
+            ].filter(Boolean);
+            if (!items.length) return null;
+            return (
+              <div className="flex flex-wrap items-center gap-1.5 text-[10.5px]">
+                {items.map((it) => (
+                  <span
+                    key={it.label}
+                    className="inline-flex items-center gap-1 rounded-full bg-white px-2 py-0.5 text-ink-600 ring-1 ring-inset ring-slate-200 dark:bg-slate-900 dark:text-slate-300 dark:ring-slate-800"
+                  >
+                    <span className="font-semibold">{it.label}:</span>
+                    <code className="font-mono text-brand-700 dark:text-brand-300">{it.model}</code>
+                  </span>
+                ))}
+              </div>
+            );
+          })()}
+
           {/* Lead Editor — Revisions Made Box */}
           {revisionsMade.length > 0 && (
             <div className="rounded-xl bg-brand-50/60 p-3 ring-1 ring-inset ring-brand-200/70 dark:bg-brand-500/10 dark:ring-brand-500/25">

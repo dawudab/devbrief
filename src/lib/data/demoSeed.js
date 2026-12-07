@@ -81,7 +81,7 @@ function workspaceDoc({ name, inviteCode, repo, links, businessProfile, now }) {
     inviteCode,
     businessProfile: businessProfile || { tagline: '', industry: '' },
     workspaceLinks: links || { productionUrl: '', stagingUrl: '', designUrl: '' },
-    aiConfig: { autoPublishCleanUpdates: true, defaultPreset: 'detailed_brief', roleModels: {} },
+    aiConfig: { autoPublishCleanUpdates: false, defaultPreset: 'detailed_brief', roleModels: {} },
     deletionRequest: null,
     ticketCounter: 0,
     createdAt: now - 30 * DAY,

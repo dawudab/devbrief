@@ -1,7 +1,9 @@
 import { logger } from 'firebase-functions';
+import { RECOMMENDED_STAGE_MODELS, parseModelSpec } from './platformConfig.js';
 
 export const COUNCIL_ROLES = [
   'drafter',
+  'critics',
   'factChecker',
   'clarity',
   'antiMonotony',
@@ -11,72 +13,33 @@ export const COUNCIL_ROLES = [
   'translator',
 ];
 
-export const OPENCODE_FREE_MODELS = [
-  'deepseek-v4.1-flash-free',
-  'nemotron-3-ultra-free',
-  'beam-free',
-];
-
-export const OPENROUTER_FREE_MODEL = 'openrouter/free';
-
-/**
- * Role-Matched Free Fleet routing chains on OpenRouter and OpenCode Zen.
- * Each role tries its specialist primary -> secondary -> openrouter/free safety net.
- */
-export const ROLE_FREE_CHAINS = {
-  drafter: [
-    { provider: 'opencode', model: 'deepseek-v4.1-flash-free' },
-    { provider: 'openrouter', model: 'google/gemma-4-31b-it:free' },
-    { provider: 'openrouter', model: OPENROUTER_FREE_MODEL },
-  ],
-  translator: [
-    { provider: 'opencode', model: 'deepseek-v4.1-flash-free' },
-    { provider: 'openrouter', model: 'google/gemma-4-31b-it:free' },
-    { provider: 'openrouter', model: OPENROUTER_FREE_MODEL },
-  ],
-  factChecker: [
-    { provider: 'openrouter', model: 'nvidia/nemotron-3-ultra-550b-a55b:free' },
-    { provider: 'opencode', model: 'nemotron-3-ultra-free' },
-    { provider: 'opencode', model: 'beam-free' },
-    { provider: 'openrouter', model: OPENROUTER_FREE_MODEL },
-  ],
-  leadEditor: [
-    { provider: 'openrouter', model: 'nvidia/nemotron-3-ultra-550b-a55b:free' },
-    { provider: 'opencode', model: 'nemotron-3-ultra-free' },
-    { provider: 'opencode', model: 'beam-free' },
-    { provider: 'openrouter', model: OPENROUTER_FREE_MODEL },
-  ],
-  clarity: [
-    { provider: 'openrouter', model: 'google/gemma-4-26b-a4b-it:free' },
-    { provider: 'openrouter', model: 'nvidia/nemotron-3.5-lightning:free' },
-    { provider: 'opencode', model: 'deepseek-v4.1-flash-free' },
-    { provider: 'openrouter', model: OPENROUTER_FREE_MODEL },
-  ],
-  businessImpact: [
-    { provider: 'openrouter', model: 'google/gemma-4-26b-a4b-it:free' },
-    { provider: 'openrouter', model: 'nvidia/nemotron-3.5-lightning:free' },
-    { provider: 'opencode', model: 'deepseek-v4.1-flash-free' },
-    { provider: 'openrouter', model: OPENROUTER_FREE_MODEL },
-  ],
-  antiMonotony: [
-    { provider: 'openrouter', model: 'nvidia/nemotron-3.5-lightning:free' },
-    { provider: 'openrouter', model: 'google/gemma-4-26b-a4b-it:free' },
-    { provider: 'opencode', model: 'deepseek-v4.1-flash-free' },
-    { provider: 'openrouter', model: OPENROUTER_FREE_MODEL },
-  ],
-  redactor: [
-    { provider: 'openrouter', model: 'nvidia/nemotron-3.5-lightning:free' },
-    { provider: 'openrouter', model: 'google/gemma-4-26b-a4b-it:free' },
-    { provider: 'opencode', model: 'deepseek-v4.1-flash-free' },
-    { provider: 'openrouter', model: OPENROUTER_FREE_MODEL },
-  ],
+export const STAGE_MAX_TOKENS = {
+  drafter: 1800,
+  critics: 2200,
+  leadEditor: 2800,
 };
 
-const STRONG_ROLES = new Set(['leadEditor', 'factChecker']);
+export const STAGE_REASONING_EFFORT = {
+  drafter: 'minimal',
+  critics: 'low',
+  leadEditor: 'minimal',
+};
+
+export const CANDIDATE_TIMEOUT_MS = 22_000;
+export const OPENROUTER_FREE_MODEL = 'openrouter/free';
+export const OPENCODE_FREE_MODELS = ['deepseek-v4.1-flash-free', 'nemotron-3-ultra-free', 'beam-free'];
+
+const STRONG_ROLES = new Set(['leadEditor', 'critics', 'factChecker']);
 
 function isValidKey(val) {
   const s = String(val || '').trim();
   return Boolean(s) && s !== 'disabled' && s !== 'unset';
+}
+
+export function stageForRole(role) {
+  if (role === 'drafter') return 'drafter';
+  if (role === 'leadEditor' || role === 'translator') return 'leadEditor';
+  return 'critics';
 }
 
 /**
@@ -85,7 +48,9 @@ function isValidKey(val) {
  */
 export function extractJson(text) {
   const raw = String(text || '').trim();
-  const unfenced = raw
+  // Strip <think>...</think> reasoning blocks if a free reasoning model emits them
+  const noThink = raw.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+  const unfenced = noThink
     .replace(/^```(?:json)?\s*/i, '')
     .replace(/\s*```$/i, '')
     .trim();
@@ -93,7 +58,6 @@ export function extractJson(text) {
   try {
     return JSON.parse(unfenced);
   } catch {
-    // Fallback: extract first balanced {...} block when models include preamble or trailing commentary
     const firstBrace = unfenced.indexOf('{');
     const lastBrace = unfenced.lastIndexOf('}');
     if (firstBrace !== -1 && lastBrace > firstBrace) {
@@ -101,7 +65,7 @@ export function extractJson(text) {
       try {
         return JSON.parse(sliced);
       } catch {
-        // fall through to tagged error
+        // fall through
       }
     }
     const err = new Error(`Malformed JSON from AI model: ${raw.slice(0, 160)}`);
@@ -113,17 +77,12 @@ export function extractJson(text) {
 function parseRoleOverride(entry) {
   if (!entry) return null;
   if (typeof entry === 'string') {
-    const trimmed = entry.trim();
-    if (!trimmed) return null;
-    const colon = trimmed.indexOf(':');
-    if (colon > 0) {
-      return { provider: trimmed.slice(0, colon).toLowerCase(), model: trimmed.slice(colon + 1) };
-    }
-    return { provider: 'gemini', model: trimmed };
+    const parsed = parseModelSpec(entry, 'openrouter');
+    return parsed ? { ...parsed, apiKey: '', endpointUrl: '' } : null;
   }
   if (typeof entry === 'object') {
     return {
-      provider: String(entry.provider || 'gemini').toLowerCase(),
+      provider: String(entry.provider || 'openrouter').toLowerCase(),
       model: entry.model ? String(entry.model).trim() : '',
       apiKey: entry.apiKey ? String(entry.apiKey).trim() : '',
       endpointUrl: entry.endpointUrl ? String(entry.endpointUrl).trim() : '',
@@ -133,6 +92,11 @@ function parseRoleOverride(entry) {
 }
 
 function platformApiKey(provider, defaults, env) {
+  // 1. Admin encrypted platform vault keys (highest priority for platform keys)
+  if (isValidKey(defaults?.platformKeys?.[provider])) {
+    return defaults.platformKeys[provider].trim();
+  }
+  // 2. Explicit defaults passed from Secrets / tests
   if (provider === 'gemini') return defaults?.geminiApiKey || env?.GEMINI_API_KEY || '';
   if (provider === 'openrouter') return defaults?.openrouterApiKey || env?.OPENROUTER_API_KEY || '';
   if (provider === 'opencode') return defaults?.opencodeApiKey || env?.OPENCODE_API_KEY || '';
@@ -161,41 +125,50 @@ function defaultModelFor(provider, role, complexity, defaults) {
   if (provider === 'deepseek') return useStrong ? 'deepseek-reasoner' : 'deepseek-chat';
   if (provider === 'openai') return useStrong ? 'gpt-4o' : 'gpt-4o-mini';
   if (provider === 'anthropic') return useStrong ? 'claude-3-5-sonnet-latest' : 'claude-3-5-haiku-latest';
-  return defaults?.fastModel || 'gemini-2.5-flash';
+  return OPENROUTER_FREE_MODEL;
 }
 
 /**
- * Returns the ordered Role-Matched Free Fleet candidates available with the current keys.
+ * Returns the ordered Optimized Free Council candidates for a stage/role,
+ * reading live global stage models (`defaults.stageModels`) and falling back to
+ * `RECOMMENDED_STAGE_MODELS`. Never includes Gemini or OpenCode in default free chains.
  */
 export function getRoleFreeFleetCandidates(role, defaults = {}, env = process.env) {
-  const chain = ROLE_FREE_CHAINS[role] || ROLE_FREE_CHAINS.drafter;
+  const stage = stageForRole(role);
+  const stageCfg = defaults?.stageModels?.[stage] || RECOMMENDED_STAGE_MODELS[stage];
+  const rawSpecs = [stageCfg.primary, ...(stageCfg.fallbacks || [])].filter(Boolean);
+
   const out = [];
   const seen = new Set();
-  for (const item of chain) {
-    const key = platformApiKey(item.provider, defaults, env);
+
+  for (const spec of rawSpecs) {
+    const parsed = parseModelSpec(spec, 'openrouter');
+    if (!parsed || !parsed.model) continue;
+    const key = platformApiKey(parsed.provider, defaults, env);
     if (!isValidKey(key)) continue;
-    const id = `${item.provider}:${item.model}`;
+    const id = `${parsed.provider}:${parsed.model}`;
     if (seen.has(id)) continue;
     seen.add(id);
     out.push({
-      provider: item.provider,
-      model: item.model,
+      provider: parsed.provider,
+      model: parsed.model,
       apiKey: key.trim(),
       endpointUrl: '',
       billingSource: 'free_fallback',
     });
   }
+
   return out;
 }
 
 /**
- * Resolves the primary provider, model, API key, and billing source for a council role.
+ * Resolves the primary provider, model, API key, and billing source for a council role/stage.
  * Priority:
  *   1. Role-specific BYOK/workspace override (if key configured)
  *   2. Active BYOK context keys (personal or workspace shared)
- *   3. Legacy workspace custom AI provider
- *   4. Role-Matched Free Fleet (OpenRouter / OpenCode Zen) — default active tier when free keys are available
- *   5. Gemini managed pool fallback (when only GEMINI_API_KEY is configured)
+ *   3. Legacy workspace custom AI provider (BYOK)
+ *   4. Admin-approved Paid Managed Pool (ONLY if `keyContext.paidModelsEnabled === true` and quota remains)
+ *   5. Optimized Free Council (OpenRouter free stage models + optional OpenCode fallback) — ZERO Gemini default
  */
 export function resolveRoleModel({
   role,
@@ -215,33 +188,33 @@ export function resolveRoleModel({
 
   const freeFleet = getRoleFreeFleetCandidates(role, defaults, env);
 
-  const fallbackGemini = {
-    provider: 'gemini',
-    model: defaultModelFor('gemini', role, complexity, defaults),
-    apiKey: providerApiKey('gemini', null, aiConfig, defaults, env, keyContext),
-    endpointUrl: '',
-    fallbackUsed: false,
-    billingSource: isValidKey(keyContext?.byokKeys?.gemini)
-      ? keyContext.billingSource
-      : 'managed_pool',
-  };
-
-  // 1. Explicit per-role override
+  // 1. Explicit per-role override (BYOK or admin-approved paid provider)
   const override = parseRoleOverride(mergedRoleModels?.[role]);
   if (override) {
-    const key = providerApiKey(override.provider, override, aiConfig, defaults, env, keyContext);
+    const hasByokForProvider = isValidKey(override.apiKey) || isValidKey(keyContext?.byokKeys?.[override.provider]);
+    const allowPlatformPaid = Boolean(keyContext?.paidModelsEnabled) && !keyContext?.forceFreeFallback;
+    const isFreeProvider = override.provider === 'openrouter' || override.provider === 'opencode';
+    const key = hasByokForProvider
+      ? providerApiKey(override.provider, override, aiConfig, defaults, env, keyContext)
+      : (isFreeProvider || allowPlatformPaid)
+        ? platformApiKey(override.provider, defaults, env)
+        : '';
+
     if (isValidKey(key)) {
-      const usingByok = isValidKey(override.apiKey) || isValidKey(keyContext?.byokKeys?.[override.provider]);
       return {
         provider: override.provider,
         model: override.model || defaultModelFor(override.provider, role, complexity, defaults),
         apiKey: key.trim(),
         endpointUrl: override.endpointUrl || '',
         fallbackUsed: false,
-        billingSource: usingByok ? (keyContext?.billingSource || 'byok_workspace') : 'managed_pool',
+        billingSource: hasByokForProvider
+          ? (keyContext?.billingSource || 'byok_workspace')
+          : isFreeProvider && String(override.model || '').includes(':free')
+            ? 'free_fallback'
+            : 'managed_pool',
       };
     }
-    logger.warn('Role model override API key missing; falling back to default model', {
+    logger.warn('Role model override API key missing or paid access not enabled; falling back to free fleet', {
       role,
       requestedProvider: override.provider,
       requestedModel: override.model,
@@ -249,7 +222,6 @@ export function resolveRoleModel({
     if (freeFleet.length > 0) {
       return { ...freeFleet[0], fallbackUsed: true };
     }
-    return { ...fallbackGemini, fallbackUsed: true };
   }
 
   // 2. Active BYOK context without explicit per-role override
@@ -269,7 +241,7 @@ export function resolveRoleModel({
     }
   }
 
-  // 3. Legacy workspace custom AI provider
+  // 3. Legacy workspace custom AI provider (BYOK)
   if (aiConfig?.provider && aiConfig.provider !== 'default' && isValidKey(aiConfig?.apiKey)) {
     const provider = String(aiConfig.provider).toLowerCase();
     return {
@@ -282,7 +254,25 @@ export function resolveRoleModel({
     };
   }
 
-  // 4. Role-Matched Free Fleet (default active tier when OpenRouter or OpenCode keys are configured)
+  // 4. Paid Managed Pool — ONLY when Admin explicitly enabled `paidModelsEnabled: true` on this workspace
+  if (keyContext?.paidModelsEnabled === true && !keyContext?.forceFreeFallback) {
+    const paidOrder = ['openai', 'anthropic', 'deepseek', 'gemini'];
+    for (const p of paidOrder) {
+      const k = platformApiKey(p, defaults, env);
+      if (isValidKey(k)) {
+        return {
+          provider: p,
+          model: defaultModelFor(p, role, complexity, defaults),
+          apiKey: k.trim(),
+          endpointUrl: '',
+          fallbackUsed: false,
+          billingSource: 'managed_pool',
+        };
+      }
+    }
+  }
+
+  // 5. Default: Optimized Free Council (OpenRouter free stage models -> OpenCode fallback). Zero Gemini.
   if (freeFleet.length > 0) {
     return {
       ...freeFleet[0],
@@ -290,8 +280,14 @@ export function resolveRoleModel({
     };
   }
 
-  // 5. Gemini managed pool when OpenRouter/OpenCode keys are not configured
-  return fallbackGemini;
+  return {
+    provider: 'openrouter',
+    model: OPENROUTER_FREE_MODEL,
+    apiKey: '',
+    endpointUrl: '',
+    fallbackUsed: true,
+    billingSource: 'free_fallback',
+  };
 }
 
 function makeProviderError(message, status, provider, isByokError = false) {
@@ -302,7 +298,6 @@ function makeProviderError(message, status, provider, isByokError = false) {
   return err;
 }
 
-/** Returns true when a provider error indicates invalid/unauthorized API credentials (401/403). */
 export function isAuthError(err) {
   if (!err) return false;
   const status = Number(err.status || err.statusCode || err.code);
@@ -311,7 +306,6 @@ export function isAuthError(err) {
   return /\b(401|403|UNAUTHENTICATED|INVALID_API_KEY|API_KEY_INVALID)\b/i.test(msg);
 }
 
-/** Returns true when a provider error indicates billing exhaustion (402), rate/quota limits (429 / RESOURCE_EXHAUSTED), or transient overload (503). */
 export function isQuotaOrBillingError(err) {
   if (!err) return false;
   const status = Number(err.status || err.statusCode || err.code);
@@ -323,15 +317,29 @@ export function isQuotaOrBillingError(err) {
 function isRetryableFailoverError(err) {
   if (!err) return false;
   if (isQuotaOrBillingError(err) || err.isMalformedJson) return true;
+  if (err.name === 'TimeoutError' || err.name === 'AbortError' || /timeout|aborted/i.test(String(err.message || ''))) {
+    return true;
+  }
   const status = Number(err.status || err.statusCode || err.code);
   return status === 400 || status === 404 || status === 408 || status >= 500;
 }
 
-async function callGeminiAdapter({ apiKey, model, systemPrompt, userPrompt, temperature, jsonSchema, fetchImpl }) {
+async function callGeminiAdapter({
+  apiKey,
+  model,
+  systemPrompt,
+  userPrompt,
+  temperature,
+  maxTokens,
+  jsonSchema,
+  timeoutMs = CANDIDATE_TIMEOUT_MS,
+  fetchImpl,
+}) {
   const body = {
     contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
     generationConfig: {
       temperature,
+      ...(maxTokens ? { maxOutputTokens: maxTokens } : {}),
       responseMimeType: 'application/json',
       ...(jsonSchema ? { responseSchema: jsonSchema } : {}),
     },
@@ -345,7 +353,7 @@ async function callGeminiAdapter({ apiKey, model, systemPrompt, userPrompt, temp
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
       body: JSON.stringify(body),
-      signal: AbortSignal.timeout(45_000),
+      signal: AbortSignal.timeout(timeoutMs),
     },
   );
   if (!res.ok) {
@@ -370,8 +378,27 @@ async function callOpenAICompatibleAdapter({
   systemPrompt,
   userPrompt,
   temperature,
+  maxTokens,
+  reasoningEffort = null,
+  timeoutMs = CANDIDATE_TIMEOUT_MS,
   fetchImpl,
+  returnRawMeta = false,
 }) {
+  const payload = {
+    model,
+    temperature,
+    ...(maxTokens ? { max_tokens: maxTokens } : {}),
+    ...(provider === 'openrouter' && reasoningEffort ? { reasoning: { effort: reasoningEffort } } : {}),
+    response_format: { type: 'json_object' },
+    messages: [
+      {
+        role: 'system',
+        content: `${systemPrompt || 'You are DevBrief.'}\nRespond strictly with a single valid JSON object. No markdown fences, no commentary.`,
+      },
+      { role: 'user', content: userPrompt },
+    ],
+  };
+
   const res = await fetchImpl(endpointUrl, {
     method: 'POST',
     headers: {
@@ -379,35 +406,47 @@ async function callOpenAICompatibleAdapter({
       Authorization: `Bearer ${apiKey}`,
       ...extraHeaders,
     },
-    body: JSON.stringify({
-      model,
-      temperature,
-      response_format: { type: 'json_object' },
-      messages: [
-        { role: 'system', content: `${systemPrompt || 'You are DevBrief.'}\nRespond strictly with a single valid JSON object. No markdown fences, no commentary.` },
-        { role: 'user', content: userPrompt },
-      ],
-    }),
-    signal: AbortSignal.timeout(45_000),
+    body: JSON.stringify(payload),
+    signal: AbortSignal.timeout(timeoutMs),
   });
   if (!res.ok) {
     throw makeProviderError(
-      `AI provider (${endpointUrl}) responded ${res.status}: ${(await res.text()).slice(0, 300)}`,
+      `AI provider (${provider}/${model}) responded ${res.status}: ${(await res.text()).slice(0, 300)}`,
       res.status,
       provider,
     );
   }
   const data = await res.json();
-  const text = data.choices?.[0]?.message?.content;
-  if (!text) {
-    const err = new Error(`Empty response from ${provider}`);
+  const choice = data.choices?.[0];
+  const text = choice?.message?.content;
+  if (!text || !String(text).trim()) {
+    const spentOnReasoning = Boolean(choice?.message?.reasoning) || choice?.finish_reason === 'length';
+    const err = new Error(
+      spentOnReasoning
+        ? `Model spent max_tokens on reasoning with empty content (${provider}/${model})`
+        : `Empty response from ${provider}/${model}`,
+    );
     err.isMalformedJson = true;
+    err.isReasoningExhausted = spentOnReasoning;
     throw err;
   }
-  return extractJson(text);
+  const parsed = extractJson(text);
+  if (returnRawMeta) {
+    return { parsed, actualModel: data.model || model };
+  }
+  return parsed;
 }
 
-async function callAnthropicAdapter({ apiKey, model, systemPrompt, userPrompt, temperature, fetchImpl }) {
+async function callAnthropicAdapter({
+  apiKey,
+  model,
+  systemPrompt,
+  userPrompt,
+  temperature,
+  maxTokens = 2000,
+  timeoutMs = CANDIDATE_TIMEOUT_MS,
+  fetchImpl,
+}) {
   const res = await fetchImpl('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: {
@@ -417,12 +456,12 @@ async function callAnthropicAdapter({ apiKey, model, systemPrompt, userPrompt, t
     },
     body: JSON.stringify({
       model,
-      max_tokens: 4096,
+      max_tokens: maxTokens || 2000,
       temperature,
       ...(systemPrompt ? { system: `${systemPrompt}\nRespond strictly with valid JSON.` } : {}),
       messages: [{ role: 'user', content: userPrompt }],
     }),
-    signal: AbortSignal.timeout(45_000),
+    signal: AbortSignal.timeout(timeoutMs),
   });
   if (!res.ok) {
     throw makeProviderError(
@@ -481,7 +520,7 @@ async function invokeAdapterWithJsonRetry(adapter, args) {
   try {
     return await adapter(args);
   } catch (err) {
-    if (!err?.isMalformedJson) throw err;
+    if (!err?.isMalformedJson || err?.isReasoningExhausted) throw err;
     logger.warn('AI model returned malformed JSON; retrying once with stricter JSON instruction', {
       provider: args.provider,
       model: args.model,
@@ -489,45 +528,26 @@ async function invokeAdapterWithJsonRetry(adapter, args) {
     return adapter({
       ...args,
       temperature: 0.05,
-      systemPrompt: `${args.systemPrompt}\n\nCRITICAL: Your previous output was not valid JSON. Output ONLY a single raw JSON object starting with { and ending with }. Do NOT include markdown fences, explanations, or extra text.`,
+      systemPrompt: `${args.systemPrompt}\n\nCRITICAL: Your previous output was not valid JSON. Output ONLY a single raw JSON object starting with { and ending with }. No markdown fences, no commentary.`,
     });
   }
 }
 
-function buildRoleFailoverChain({ role, complexity, excludeProvider, excludeModel, defaults, env }) {
-  const candidates = [];
+function buildStageFailoverChain({ role, excludeProvider, excludeModel, defaults, env }) {
   const seen = new Set([`${excludeProvider}:${excludeModel}`]);
-
-  // 1. Remaining Role-Matched Free Fleet models -> openrouter/free safety net
+  const candidates = [];
   for (const item of getRoleFreeFleetCandidates(role, defaults, env)) {
     const id = `${item.provider}:${item.model}`;
     if (seen.has(id)) continue;
     seen.add(id);
     candidates.push(item);
   }
-
-  // 2. Secondary managed DeepSeek fallback if configured
-  const dsKey = platformApiKey('deepseek', defaults, env);
-  if (isValidKey(dsKey) && excludeProvider !== 'deepseek') {
-    const dsModel = defaultModelFor('deepseek', role, complexity, defaults);
-    const id = `deepseek:${dsModel}`;
-    if (!seen.has(id)) {
-      seen.add(id);
-      candidates.push({
-        provider: 'deepseek',
-        model: dsModel,
-        apiKey: dsKey.trim(),
-        endpointUrl: '',
-        billingSource: 'managed_pool',
-      });
-    }
-  }
-
   return candidates;
 }
 
 /**
- * Provider-agnostic role model invocation with malformed-JSON retry and Role-Matched Free Fleet failover.
+ * Provider-agnostic role/stage model invocation with 22s per-candidate timeout,
+ * max_tokens cap, 1-shot malformed-JSON retry, and fast free-model failover.
  */
 export async function invokeRoleModel({
   role,
@@ -536,6 +556,8 @@ export async function invokeRoleModel({
   systemPrompt = '',
   userPrompt = '',
   temperature = 0.15,
+  maxTokens = null,
+  timeoutMs = CANDIDATE_TIMEOUT_MS,
   jsonSchema = null,
   defaults = {},
   env = process.env,
@@ -543,15 +565,20 @@ export async function invokeRoleModel({
   keyContext = null,
 }) {
   const started = Date.now();
+  const stage = stageForRole(role);
+  const resolvedMaxTokens = maxTokens || STAGE_MAX_TOKENS[stage] || 2200;
+  const resolvedReasoningEffort = STAGE_REASONING_EFFORT[stage] || 'minimal';
   const resolved = resolveRoleModel({ role, complexity, aiConfig, defaults, env, keyContext });
 
   if (typeof defaults?.mockInvoke === 'function') {
     const data = await defaults.mockInvoke({
       role,
+      stage,
       complexity,
       provider: resolved.provider,
       model: resolved.model,
       billingSource: resolved.billingSource,
+      maxTokens: resolvedMaxTokens,
       systemPrompt,
       userPrompt,
       temperature,
@@ -592,6 +619,9 @@ export async function invokeRoleModel({
       systemPrompt,
       userPrompt,
       temperature,
+      maxTokens: resolvedMaxTokens,
+      reasoningEffort: resolvedReasoningEffort,
+      timeoutMs,
       jsonSchema,
       fetchImpl,
     });
@@ -612,9 +642,8 @@ export async function invokeRoleModel({
 
     if (!isRetryableFailoverError(primaryErr)) throw primaryErr;
 
-    const failoverChain = buildRoleFailoverChain({
+    const failoverChain = buildStageFailoverChain({
       role,
-      complexity,
       excludeProvider: resolved.provider,
       excludeModel: resolved.model,
       defaults,
@@ -624,14 +653,14 @@ export async function invokeRoleModel({
     let lastErr = primaryErr;
     for (const candidate of failoverChain) {
       try {
-        logger.warn('Primary AI model failed; failing over to next Role-Matched Free Fleet candidate', {
+        logger.warn('AI stage candidate failed; failing over to next candidate', {
           role,
+          stage,
           primaryProvider: resolved.provider,
           primaryModel: resolved.model,
           primaryStatus: primaryErr.status || null,
           fallbackProvider: candidate.provider,
           fallbackModel: candidate.model,
-          billingSource: candidate.billingSource,
         });
         const data = await invokeAdapterWithJsonRetry(PROVIDER_ADAPTERS[candidate.provider], {
           provider: candidate.provider,
@@ -641,12 +670,15 @@ export async function invokeRoleModel({
           systemPrompt,
           userPrompt,
           temperature,
+          maxTokens: resolvedMaxTokens,
+          reasoningEffort: resolvedReasoningEffort,
+          timeoutMs,
           jsonSchema,
           fetchImpl,
         });
-        logger.info('AI provider failover succeeded', {
+        logger.info('AI stage failover succeeded', {
           role,
-          primaryProvider: resolved.provider,
+          stage,
           handledByProvider: candidate.provider,
           handledByModel: candidate.model,
           billingSource: candidate.billingSource,
@@ -660,8 +692,9 @@ export async function invokeRoleModel({
           billingSource: candidate.billingSource,
         };
       } catch (fbErr) {
-        logger.warn('AI fallback candidate failed', {
+        logger.warn('AI failover candidate failed', {
           role,
+          stage,
           fallbackProvider: candidate.provider,
           fallbackModel: candidate.model,
           status: fbErr.status || null,
@@ -672,5 +705,84 @@ export async function invokeRoleModel({
     }
 
     throw lastErr;
+  }
+}
+
+/**
+ * Live diagnostic ping for Super Admin (`adminTestPlatformProvider`):
+ * Executes a lightweight completion (`max_tokens: 256`, `reasoning: { effort: 'none' }` on OpenRouter, 15s timeout)
+ * and returns structured status, latency, and the actual model ID that answered.
+ */
+export async function pingProviderModel({
+  provider,
+  model,
+  apiKey,
+  timeoutMs = 15_000,
+  fetchImpl = globalThis.fetch,
+}) {
+  const cleanProvider = String(provider || '').toLowerCase().trim();
+  const cleanModel =
+    String(model || '').trim() ||
+    (cleanProvider === 'openrouter'
+      ? 'nvidia/nemotron-3.5-lightning:free'
+      : defaultModelFor(cleanProvider, 'drafter', 'light', {}));
+  const started = Date.now();
+
+  if (!isValidKey(apiKey)) {
+    return {
+      ok: false,
+      status: 401,
+      latencyMs: Date.now() - started,
+      provider: cleanProvider,
+      model: cleanModel,
+      error: `No API key configured for provider "${cleanProvider}".`,
+    };
+  }
+
+  const adapter = PROVIDER_ADAPTERS[cleanProvider];
+  if (!adapter) {
+    return {
+      ok: false,
+      status: 400,
+      latencyMs: Date.now() - started,
+      provider: cleanProvider,
+      model: cleanModel,
+      error: `Unsupported provider "${cleanProvider}".`,
+    };
+  }
+
+  try {
+    const res = await adapter({
+      provider: cleanProvider,
+      apiKey: apiKey.trim(),
+      model: cleanModel,
+      endpointUrl: '',
+      systemPrompt: 'Respond with JSON {"pong":true}.',
+      userPrompt: 'Ping',
+      temperature: 0,
+      maxTokens: 256,
+      reasoningEffort: 'none',
+      timeoutMs,
+      fetchImpl,
+      returnRawMeta: cleanProvider === 'openrouter' || cleanProvider === 'opencode' || cleanProvider === 'openai' || cleanProvider === 'deepseek',
+    });
+    const actualModel = res?.actualModel || cleanModel;
+    return {
+      ok: true,
+      status: 200,
+      latencyMs: Date.now() - started,
+      provider: cleanProvider,
+      model: actualModel,
+      error: null,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      status: Number(err?.status) || (err?.name === 'TimeoutError' ? 408 : 500),
+      latencyMs: Date.now() - started,
+      provider: cleanProvider,
+      model: cleanModel,
+      error: String(err?.message || err).slice(0, 300),
+    };
   }
 }

@@ -7,7 +7,7 @@ import {
   withSemanticCheck,
 } from '../shared/translator-core.js';
 import { classifyUpdateComplexity, compileMultiCommitChange } from './complexity.js';
-import { invokeRoleModel } from './modelRouter.js';
+import { STAGE_MAX_TOKENS, invokeRoleModel } from './modelRouter.js';
 
 export const STYLE_PRESETS = {
   detailed_brief: {
@@ -44,7 +44,7 @@ export const STYLE_PRESETS = {
 
 export const VALID_PRESETS = Object.keys(STYLE_PRESETS);
 
-const MAX_REVISION_LOOPS = 2;
+const MAX_CORRECTION_PASSES = 1;
 
 /** Strips raw Markdown syntax, HTML tags, and unsafe URI schemes from prose. */
 export function sanitizeProse(input = '') {
@@ -83,73 +83,7 @@ function sanitizeLangBlock(block, fallback) {
   };
 }
 
-const DRAFT_SCHEMA = {
-  type: 'OBJECT',
-  properties: {
-    headline: { type: 'STRING' },
-    bullets: { type: 'ARRAY', items: { type: 'STRING' }, minItems: 3, maxItems: 3 },
-    detailedBreakdown: { type: 'ARRAY', items: { type: 'STRING' }, minItems: 2, maxItems: 20 },
-    impact: { type: 'STRING', enum: ['feature', 'fix', 'improvement', 'security', 'maintenance'] },
-    area: { type: 'STRING' },
-    risk: { type: 'STRING', enum: ['low', 'medium', 'high'] },
-  },
-  required: ['headline', 'bullets', 'detailedBreakdown', 'impact', 'area', 'risk'],
-};
-
-const CRITIC_SCHEMA = {
-  type: 'OBJECT',
-  properties: {
-    role: { type: 'STRING' },
-    status: { type: 'STRING', enum: ['pass', 'revise', 'flag'] },
-    confidence: { type: 'NUMBER' },
-    note: { type: 'STRING' },
-    issues: { type: 'ARRAY', items: { type: 'STRING' } },
-    suggestions: { type: 'ARRAY', items: { type: 'STRING' } },
-  },
-  required: ['role', 'status', 'confidence', 'note', 'issues', 'suggestions'],
-};
-
-const LEAD_EDITOR_SCHEMA = {
-  type: 'OBJECT',
-  properties: {
-    headline: { type: 'STRING' },
-    bullets: { type: 'ARRAY', items: { type: 'STRING' }, minItems: 3, maxItems: 3 },
-    detailedBreakdown: { type: 'ARRAY', items: { type: 'STRING' }, minItems: 2, maxItems: 20 },
-    impact: { type: 'STRING', enum: ['feature', 'fix', 'improvement', 'security', 'maintenance'] },
-    area: { type: 'STRING' },
-    risk: { type: 'STRING', enum: ['low', 'medium', 'high'] },
-    revisionsMade: { type: 'ARRAY', items: { type: 'STRING' } },
-    note: { type: 'STRING' },
-  },
-  required: ['headline', 'bullets', 'detailedBreakdown', 'impact', 'area', 'risk', 'revisionsMade', 'note'],
-};
-
-const TRILINGUAL_SCHEMA = {
-  type: 'OBJECT',
-  properties: {
-    fr: {
-      type: 'OBJECT',
-      properties: {
-        headline: { type: 'STRING' },
-        bullets: { type: 'ARRAY', items: { type: 'STRING' }, minItems: 3, maxItems: 3 },
-        detailedBreakdown: { type: 'ARRAY', items: { type: 'STRING' }, minItems: 2, maxItems: 20 },
-      },
-      required: ['headline', 'bullets', 'detailedBreakdown'],
-    },
-    ar: {
-      type: 'OBJECT',
-      properties: {
-        headline: { type: 'STRING' },
-        bullets: { type: 'ARRAY', items: { type: 'STRING' }, minItems: 3, maxItems: 3 },
-        detailedBreakdown: { type: 'ARRAY', items: { type: 'STRING' }, minItems: 2, maxItems: 20 },
-      },
-      required: ['headline', 'bullets', 'detailedBreakdown'],
-    },
-  },
-  required: ['fr', 'ar'],
-};
-
-function formatSourceContext(change, maxDiffChars = 10_000) {
+function formatSourceContext(change, maxDiffChars = 8_000) {
   const commits = (change.commits || [])
     .slice(0, 30)
     .map((c) => `- ${c.sha ? String(c.sha).slice(0, 7) : ''} ${String(c.message || '').slice(0, 400)}`)
@@ -161,10 +95,10 @@ function formatSourceContext(change, maxDiffChars = 10_000) {
   return [
     `Repository: ${change.repo || 'unknown'}`,
     `Event: ${change.kind || 'push'} | Branch: ${change.branch || change.pr?.headBranch || 'unknown'} (default: ${change.defaultBranch || 'main'})`,
-    change.pr ? `PR #${change.pr.number}: ${change.pr.title}\n${String(change.pr.body || '').slice(0, 1200)}` : 'PR: none (direct push)',
+    change.pr ? `PR #${change.pr.number}: ${change.pr.title}\n${String(change.pr.body || '').slice(0, 1000)}` : 'PR: none (direct push)',
     `Commits (${(change.commits || []).length}):\n${commits || '(none)'}`,
     `Stats: ${stats.filesChanged ?? '?'} files, +${stats.additions ?? '?'} / -${stats.deletions ?? '?'} lines`,
-    `Files: ${(stats.files || []).slice(0, 50).join(', ') || '(none)'}`,
+    `Files: ${(stats.files || []).slice(0, 40).join(', ') || '(none)'}`,
     `Internal pre-check: ${internalKind ? `INTERNAL-ONLY (${internalKind}) — do not oversell as a customer-facing feature or bug fix.` : 'may be customer-facing — stick strictly to source evidence.'}`,
     `Diff excerpt:\n${diff}`,
   ].join('\n');
@@ -194,7 +128,7 @@ function defaultCommitNote(role, status, issues, suggestions, change) {
   if (role === 'antiMonotony') return `Checked phrasing against recent workspace updates; opening and structure are fresh.`;
   if (role === 'businessImpact') return `Confirmed business framing accurately reflects the scope of ${fileHint}.`;
   if (role === 'redactor') return `Confirmed no internal paths, table names, stack traces, or secret terms leaked.`;
-  if (role === 'leadEditor') return `Synthesized final brief from critic feedback for ${fileHint}.`;
+  if (role === 'leadEditor') return `Synthesized final EN/FR/AR brief from critic feedback for ${fileHint}.`;
   if (role === 'drafter') return `Drafted initial plain-language summary grounded in ${fileHint}.`;
   return status === 'pass' ? `Completed ${role} review on ${fileHint}.` : `Flagged ${role} feedback on ${fileHint}.`;
 }
@@ -217,7 +151,7 @@ function normalizeCriticVerdict(raw, role, meta = {}, change = null) {
     rawNote && !isGenericNote
       ? rawNote.slice(0, 240)
       : defaultCommitNote(role, status, issues, suggestions, change);
-  const providerUsed = meta.provider || 'unknown';
+  const providerUsed = meta.provider || 'openrouter';
   const modelUsed = meta.model || 'unknown';
   return {
     role,
@@ -246,7 +180,6 @@ const CONFIDENCE_WEIGHTS = {
 
 /**
  * Computes a dynamic weighted overall confidence score (never hardcoded to 60).
- * Weights Fact-Checker and Redactor highest, and penalizes revisions, flags, and semantic warnings.
  */
 export function computeDynamicConfidence({ agentLogs = [], revisionLoops = 0, hasSemanticWarning = false }) {
   let weightedSum = 0;
@@ -283,39 +216,12 @@ function coerceEnglishDraft(raw, fallback) {
   };
 }
 
-const CRITIC_PROMPTS = {
-  factChecker: (sourceText, draftJson) => ({
-    system:
-      'You are the Fact-Checker (Diff Fidelity) specialist on the DevBrief AI Council. Strictly audit every claim in DRAFT against the PR title, commit messages, file paths, and diff in SOURCE. Flag ANY invented feature, wrong domain (payments/billing/checkout/dates/login/passwords/security absent in source), or claiming work is "live in production" when only merged. MANDATORY: Always provide a concrete 1-line "note" referencing the actual commit/files even when status is "pass" (never write generic "Looks good"). Return JSON { role: "factChecker", status: "pass"|"revise"|"flag", confidence: 0-100, note: string, issues: string[], suggestions: string[] }.',
-    user: `SOURCE:\n${sourceText}\n\nDRAFT:\n${draftJson}`,
-  }),
-  clarity: (sourceText, draftJson) => ({
-    system:
-      'You are the Clarity Editor specialist on the DevBrief AI Council. Audit DRAFT for a non-technical business owner. Catch developer jargon ("PR", "refactor", "state", "hydration", "middleware", "endpoint", "hook", "props", "commit") and suggest crisp plain-language phrasing. MANDATORY: Always provide a concrete 1-line "note" referencing specific wording checked even when status is "pass". Return JSON { role: "clarity", status: "pass"|"revise"|"flag", confidence: 0-100, note: string, issues: string[], suggestions: string[] }.',
-    user: `SOURCE CONTEXT:\n${sourceText.slice(0, 1500)}\n\nDRAFT:\n${draftJson}`,
-  }),
-  antiMonotony: (_sourceText, draftJson, recentText) => ({
-    system:
-      'You are the Anti-Monotony specialist on the DevBrief AI Council. Inspect the workspace\'s last 8 updates and flag recycled openings ("We updated...", "We fixed an issue where...") or repetitive sentence structure, suggesting fresh varied framing. MANDATORY: Always provide a concrete 1-line "note" referencing how this headline/opening compares to recent updates even when status is "pass". Return JSON { role: "antiMonotony", status: "pass"|"revise"|"flag", confidence: 0-100, note: string, issues: string[], suggestions: string[] }.',
-    user: `RECENT WORKSPACE UPDATES:\n${recentText}\n\nNEW DRAFT:\n${draftJson}`,
-  }),
-  businessImpact: (sourceText, draftJson) => ({
-    system:
-      'You are the Business Impact ("So What?") specialist on the DevBrief AI Council. Separate user-facing business value from internal plumbing (tests, CI, refactors, lint) so behind-the-scenes work is framed honestly as reliability or speed maintenance—never oversold as a new customer feature. MANDATORY: Always provide a concrete 1-line "note" explaining the real user/business impact verified even when status is "pass". Return JSON { role: "businessImpact", status: "pass"|"revise"|"flag", confidence: 0-100, note: string, issues: string[], suggestions: string[] }.',
-    user: `SOURCE:\n${sourceText}\n\nDRAFT:\n${draftJson}`,
-  }),
-  redactor: (sourceText, draftJson) => ({
-    system:
-      'You are the Client-Safe Redactor specialist on the DevBrief AI Council. Catch leaked internal file paths (e.g. src/..., .jsx), database table/collection names, stack traces, API/secret terms, or alarming internal bug language. MANDATORY: Always provide a concrete 1-line "note" confirming what client-safety boundaries were verified even when status is "pass". Return JSON { role: "redactor", status: "pass"|"revise"|"flag", confidence: 0-100, note: string, issues: string[], suggestions: string[] }.',
-    user: `SOURCE:\n${sourceText}\n\nDRAFT:\n${draftJson}`,
-  }),
-};
-
 /**
- * Determines whether a council-reviewed update qualifies for smart auto-publish.
+ * Draft-first policy: auto-publish ONLY when workspace explicitly enabled `autoPublishCleanUpdates: true`
+ * AND the council passed with 0 fact-checker flags and 0 semantic warnings.
  */
 export function shouldAutoPublish({ councilReview, summary, aiConfig = null }) {
-  const autoPublishEnabled = aiConfig?.autoPublishCleanUpdates !== false; // default: true
+  const autoPublishEnabled = aiConfig?.autoPublishCleanUpdates === true; // default: false (draft-first)
   if (!autoPublishEnabled) return false;
   if (!councilReview || councilReview.overallVerdict !== 'passed') return false;
   if ((councilReview.factCheckerFlags || 0) > 0) return false;
@@ -324,7 +230,11 @@ export function shouldAutoPublish({ councilReview, summary, aiConfig = null }) {
 }
 
 /**
- * Runs the Adaptive Multi-Agent Council on a normalized (or multi-commit compiled) GitHub change.
+ * 3-Call Structured Council:
+ *   Call 1 — Drafter (code -> grounded plain-language draft)
+ *   Call 2 — Critics Panel (single structured JSON pass returning per-role verdicts + 1-line notes)
+ *   Call 3 — Lead Editor + Trilingual Output (en / fr / ar + revisionsMade + editorNote)
+ *   Optional: max 1 targeted correction pass if deterministic semantic mismatch flags a violation.
  */
 export async function runAdaptiveCouncil(
   rawChange,
@@ -377,7 +287,8 @@ export async function runAdaptiveCouncil(
       factCheckerFlags: 0,
       billingSource: 'free_fallback',
       providerUsed: 'deterministic_fallback',
-      fallbackReason: reason,
+      fallbackReason: String(reason).slice(0, 300),
+      usedDeterministicFallback: true,
       agents: [],
       totalDurationMs: Date.now() - started,
       generatedAt: Date.now(),
@@ -392,31 +303,30 @@ export async function runAdaptiveCouncil(
     };
   };
 
-  // Offline / no-AI-key graceful fallback (never auto-publishes without council verification)
   const hasKeyVal = (v) => Boolean(v && String(v).trim() && v !== 'disabled' && v !== 'unset');
   const hasAnyKey = Boolean(
     defaults?.mockInvoke ||
-      hasKeyVal(defaults?.geminiApiKey) ||
       hasKeyVal(defaults?.openrouterApiKey) ||
       hasKeyVal(defaults?.opencodeApiKey) ||
-      hasKeyVal(defaults?.deepseekApiKey) ||
-      hasKeyVal(defaults?.openaiApiKey) ||
-      hasKeyVal(defaults?.anthropicApiKey) ||
-      hasKeyVal(env?.GEMINI_API_KEY) ||
       hasKeyVal(env?.OPENROUTER_API_KEY) ||
       hasKeyVal(env?.OPENCODE_API_KEY) ||
+      (defaults?.platformKeys && Object.values(defaults.platformKeys).some(hasKeyVal)) ||
       hasKeyVal(aiConfig?.apiKey) ||
-      aiConfig?.roleModels ||
-      (keyContext?.byokKeys && Object.values(keyContext.byokKeys).some(hasKeyVal)),
+      (keyContext?.byokKeys && Object.values(keyContext.byokKeys).some(hasKeyVal)) ||
+      (keyContext?.paidModelsEnabled &&
+        (hasKeyVal(defaults?.geminiApiKey) ||
+          hasKeyVal(defaults?.openaiApiKey) ||
+          hasKeyVal(defaults?.anthropicApiKey) ||
+          hasKeyVal(defaults?.deepseekApiKey))),
   );
   if (!hasAnyKey) {
-    return buildDeterministicFallbackResult('no_api_keys');
+    return buildDeterministicFallbackResult('No AI provider API key configured (OPENROUTER_API_KEY or BYOK required)');
   }
 
   const sourceText = formatSourceContext(change);
   const recentText = formatRecentUpdates(recentUpdates);
   const agentLogs = [];
-  let effectiveBillingSource = keyContext?.billingSource || 'managed_pool';
+  let effectiveBillingSource = keyContext?.billingSource || 'free_fallback';
   let primaryProviderUsed = null;
 
   const trackCallMeta = (res) => {
@@ -424,22 +334,21 @@ export async function runAdaptiveCouncil(
     if (res.provider) primaryProviderUsed = res.provider;
     if (res.billingSource === 'free_fallback') {
       effectiveBillingSource = 'free_fallback';
-    } else if (res.billingSource && !primaryProviderUsed) {
-      effectiveBillingSource = res.billingSource;
     } else if (res.billingSource && effectiveBillingSource !== 'free_fallback') {
       effectiveBillingSource = res.billingSource;
     }
   };
 
   try {
-    // ---- Step 1: Initial Drafter -----------------------------------------------------------------
-    const drafterSystem = `You are the Initial Drafter for DevBrief. Write a clear, specific, plain-language update strictly grounded in the SOURCE.
+    // ---- Call 1: Drafter (Code -> Grounded Plain Language) ---------------------------------------
+    const drafterSystem = `You are the Initial Drafter on the DevBrief AI Council.
+Write a clear, specific, plain-language product update strictly grounded in SOURCE.
 Style preset (${presetInfo.id}): ${presetInfo.instruction}
 Rules:
 - Never use raw Markdown formatting (no **, ##, backticks, or HTML).
 - Never invent features, bugs, or domain claims (payments, billing, checkout, dates/times, login, passwords, security) absent from SOURCE.
 - If the change is a small UI/CSS/copy tweak, explain the exact tweak clearly—never write generic filler.
-- Return JSON matching { headline, bullets[3], detailedBreakdown[], impact, area, risk }.`;
+- Return strictly valid JSON: { "headline": string, "bullets": [string, string, string], "detailedBreakdown": string[], "impact": "feature"|"fix"|"improvement"|"security"|"maintenance", "area": string, "risk": "low"|"medium"|"high" }.`;
 
     const draftRes = await invokeRoleModel({
       role: 'drafter',
@@ -448,14 +357,14 @@ Rules:
       systemPrompt: drafterSystem,
       userPrompt: `SOURCE:\n${sourceText}`,
       temperature: 0.15,
-      jsonSchema: DRAFT_SCHEMA,
+      maxTokens: STAGE_MAX_TOKENS.drafter,
       defaults,
       env,
       fetchImpl,
       keyContext,
     });
     trackCallMeta(draftRes);
-    let currentDraft = coerceEnglishDraft(draftRes.data, fallback);
+    const initialDraft = coerceEnglishDraft(draftRes.data, fallback);
     agentLogs.push({
       role: 'drafter',
       status: 'pass',
@@ -470,84 +379,129 @@ Rules:
       durationMs: draftRes.durationMs,
     });
 
-    // ---- Step 2: 2-Tier Adaptive Parallel Critic Council (light vs. full) ------------------------
-    const criticRoles =
+    // ---- Call 2: Critics Panel (Single Structured Multi-Role Review Pass) ------------------------
+    const expectedCritics =
       tier === 'light'
         ? ['factChecker', 'clarity', 'antiMonotony']
         : ['factChecker', 'clarity', 'antiMonotony', 'businessImpact', 'redactor'];
 
-    const draftJson = JSON.stringify(currentDraft);
-    const criticResults = await Promise.all(
-      criticRoles.map(async (role) => {
-        const prompt = CRITIC_PROMPTS[role](sourceText, draftJson, recentText);
+    const criticsSystem = `You are the Multi-Role Critics Panel on the DevBrief AI Council.
+Evaluate DRAFT against SOURCE and RECENT WORKSPACE UPDATES in a SINGLE structured JSON pass, returning an array "critics" with one object for EACH of these roles: ${expectedCritics.join(', ')}.
 
-        try {
-          const res = await invokeRoleModel({
-            role,
-            complexity: tier,
-            aiConfig,
-            systemPrompt: prompt.system,
-            userPrompt: prompt.user,
-            temperature: 0.1,
-            jsonSchema: CRITIC_SCHEMA,
-            defaults,
-            env,
-            fetchImpl,
-            keyContext,
-          });
-          trackCallMeta(res);
-          return normalizeCriticVerdict(res.data, role, res, change);
-        } catch (err) {
-          if (err?.isByokError) throw err;
-          logger.warn(`Council critic "${role}" failed; continuing`, { error: err.message });
-          return normalizeCriticVerdict(
-            {
-              status: 'revise',
-              confidence: 55,
-              note: `Critic ${role} was temporarily unavailable; Lead Editor should double-check manually.`,
-              issues: [`Critic ${role} unavailable`],
-              suggestions: [],
-            },
-            role,
-            {},
-            change,
-          );
-        }
-      }),
-    );
+Role rules:
+- factChecker: Strictly audit every claim against PR title, commit messages, file paths, and diff. Flag invented features, wrong domains (payments/billing/checkout/dates/login/security absent in source), or claiming unshipped work is live.
+- clarity: Audit for a non-technical business owner; catch dev jargon (PR, refactor, state, hydration, middleware, endpoint, hook, props) and suggest plain-language phrasing.
+- antiMonotony: Compare against the last 8 workspace updates; flag recycled openings ("We updated...", "We fixed an issue where...") and suggest fresh framing.
+${tier === 'full' ? '- businessImpact: Separate user-facing value from internal plumbing (tests, CI, refactors) so behind-the-scenes work is framed honestly as reliability/speed maintenance.\n- redactor: Catch leaked internal file paths, database collection/table names, stack traces, API/secret terms, or alarming internal bug phrasing.' : ''}
+
+MANDATORY: Every critic MUST include a concrete 1-line "note" referencing the actual commit/files even when status is "pass" (never generic "Looks good").
+Return strictly valid JSON:
+{ "critics": [{ "role": string, "status": "pass"|"revise"|"flag", "confidence": 0-100, "note": string, "issues": string[], "suggestions": string[] }] }.`;
+
+    let criticResults = [];
+    try {
+      const criticsRes = await invokeRoleModel({
+        role: 'critics',
+        complexity: tier,
+        aiConfig,
+        systemPrompt: criticsSystem,
+        userPrompt: `SOURCE:\n${sourceText}\n\nRECENT WORKSPACE UPDATES:\n${recentText}\n\nDRAFT:\n${JSON.stringify(initialDraft)}`,
+        temperature: 0.1,
+        maxTokens: STAGE_MAX_TOKENS.critics,
+        defaults,
+        env,
+        fetchImpl,
+        keyContext,
+      });
+      trackCallMeta(criticsRes);
+
+      const rawList = Array.isArray(criticsRes.data?.critics)
+        ? criticsRes.data.critics
+        : Array.isArray(criticsRes.data)
+          ? criticsRes.data
+          : [];
+      const byRole = new Map();
+      for (const item of rawList) {
+        if (item?.role) byRole.set(String(item.role), item);
+      }
+
+      criticResults = expectedCritics.map((role) =>
+        normalizeCriticVerdict(byRole.get(role) || {}, role, criticsRes, change),
+      );
+    } catch (critErr) {
+      if (critErr?.isByokError) throw critErr;
+      logger.warn('Critics panel call failed; continuing to Lead Editor with warning', { error: critErr.message });
+      criticResults = expectedCritics.map((role) =>
+        normalizeCriticVerdict(
+          {
+            status: 'revise',
+            confidence: 55,
+            note: `Critics panel unavailable (${critErr.message.slice(0, 80)}); Lead Editor should verify carefully.`,
+            issues: ['Critics panel temporarily unavailable'],
+            suggestions: [],
+          },
+          role,
+          {},
+          change,
+        ),
+      );
+    }
     agentLogs.push(...criticResults);
 
-    // ---- Step 3: Lead Editor Synthesizer (Runs on both Light and Full Council) -------------------
+    // ---- Call 3: Lead Editor + Trilingual Output (en / fr / ar) ----------------------------------
+    const editorSystem = `You are the Lead Editor (Synthesizer & Multilingual Publisher) of the DevBrief AI Council.
+Apply all critic feedback to produce the final polished update AND natural translations in English ("en"), French ("fr"), and Modern Standard Arabic ("ar") in ONE JSON response.
+Priority hierarchy when critics conflict: Fact-Checker > Redactor > Business Impact > Clarity > Anti-Monotony.
+Style preset (${presetInfo.id}): ${presetInfo.instruction}
+Rules:
+- STRICT GROUNDING: Remove every claim flagged by factChecker or unsupported by SOURCE. Never add claims in French or Arabic that are absent from English.
+- Zero raw Markdown tokens (no **, ##, backticks, or HTML).
+- Include "revisionsMade": 1-3 concise bullets explaining what you improved from Draft 1 based on critic feedback.
+- Include "editorNote": a concrete 1-line editorial summary referencing the commit/changes.
+Return strictly valid JSON:
+{
+  "headline": string,
+  "bullets": [string, string, string],
+  "detailedBreakdown": string[],
+  "impact": "feature"|"fix"|"improvement"|"security"|"maintenance",
+  "area": string,
+  "risk": "low"|"medium"|"high",
+  "revisionsMade": string[],
+  "editorNote": string,
+  "translations": {
+    "en": { "headline": string, "bullets": [string, string, string], "detailedBreakdown": string[] },
+    "fr": { "headline": string, "bullets": [string, string, string], "detailedBreakdown": string[] },
+    "ar": { "headline": string, "bullets": [string, string, string], "detailedBreakdown": string[] }
+  }
+}`;
+
     const editorRes = await invokeRoleModel({
       role: 'leadEditor',
       complexity: tier,
       aiConfig,
-      systemPrompt: `You are the Lead Editor (Synthesizer) of the DevBrief AI Council.
-Produce the final polished, detailed, plain-language English update using the Initial Draft and all Critic Verdicts.
-Priority hierarchy when critics conflict: Fact-Checker > Redactor > Business Impact > Clarity > Anti-Monotony.
-Style preset (${presetInfo.id}): ${presetInfo.instruction}
-Rules:
-- Do NOT use Markdown tokens (**, ##, backticks) or raw HTML.
-- Include "revisionsMade": 1-3 concise bullets explaining what you improved from Draft 1 based on critic feedback (or confirmed clean if no edits were needed).
-- Include "note": a concrete 1-line editorial summary referencing the commit/changes.
-Return JSON matching { headline, bullets[3], detailedBreakdown[], impact, area, risk, revisionsMade[], note }.`,
-      userPrompt: `SOURCE:\n${sourceText}\n\nINITIAL DRAFT:\n${draftJson}\n\nCRITIC VERDICTS:\n${JSON.stringify(criticResults)}`,
+      systemPrompt: editorSystem,
+      userPrompt: `SOURCE:\n${sourceText}\n\nINITIAL DRAFT:\n${JSON.stringify(initialDraft)}\n\nCRITICS PANEL VERDICTS:\n${JSON.stringify(criticResults)}`,
       temperature: 0.1,
-      jsonSchema: LEAD_EDITOR_SCHEMA,
+      maxTokens: STAGE_MAX_TOKENS.leadEditor,
       defaults,
       env,
       fetchImpl,
       keyContext,
     });
     trackCallMeta(editorRes);
-    currentDraft = coerceEnglishDraft(editorRes.data, fallback);
-    const revisionsMade = Array.isArray(editorRes.data?.revisionsMade)
+
+    let currentDraft = coerceEnglishDraft(editorRes.data?.translations?.en || editorRes.data, fallback);
+    let frBlock = sanitizeLangBlock(editorRes.data?.translations?.fr || editorRes.data?.fr, currentDraft);
+    let arBlock = sanitizeLangBlock(editorRes.data?.translations?.ar || editorRes.data?.ar, fallback.ar);
+
+    let revisionsMade = Array.isArray(editorRes.data?.revisionsMade)
       ? editorRes.data.revisionsMade.map(sanitizeProse).filter(Boolean).slice(0, 4)
       : [];
     const editorNote =
-      sanitizeProse(editorRes.data?.note || '') ||
+      sanitizeProse(editorRes.data?.editorNote || editorRes.data?.note || '') ||
       revisionsMade[0] ||
       defaultCommitNote('leadEditor', 'pass', [], [], change);
+
     agentLogs.push({
       role: 'leadEditor',
       status: 'pass',
@@ -563,96 +517,48 @@ Return JSON matching { headline, bullets[3], detailedBreakdown[], impact, area, 
       durationMs: editorRes.durationMs,
     });
 
-    // ---- Step 4: Bounded Hallucination Revision Loop (Max 2 Loops) -------------------------------
+    // ---- Optional Bounded Correction Pass (Max 1 Pass on Semantic Mismatch) ----------------------
     let revisionLoops = 0;
     let semanticCheck = detectSemanticMismatch(currentDraft, change);
-    let lastFactCheck = criticResults.find((c) => c.role === 'factChecker') || { status: 'pass', issues: [], confidence: 90 };
+    const factCheckVerdict = criticResults.find((c) => c.role === 'factChecker') || {
+      status: 'pass',
+      issues: [],
+      confidence: 90,
+    };
 
-    const shouldVerifyLoop =
-      semanticCheck.hasSemanticWarning ||
-      lastFactCheck.status === 'flag' ||
-      (tier === 'full' && lastFactCheck.status === 'revise');
-
-    if (shouldVerifyLoop) {
-      while (revisionLoops < MAX_REVISION_LOOPS) {
-        const violations = [
-          ...semanticCheck.semanticWarnings.map((w) => `Unsupported domain claim "${w.term}" (${w.label}) in ${w.field}`),
-          ...(lastFactCheck.status === 'flag' || lastFactCheck.status === 'revise' ? lastFactCheck.issues : []),
-        ];
-        if (!violations.length) break;
-
-        revisionLoops++;
-        const revRes = await invokeRoleModel({
+    if (semanticCheck.hasSemanticWarning && revisionLoops < MAX_CORRECTION_PASSES) {
+      revisionLoops = 1;
+      const violations = semanticCheck.semanticWarnings.map(
+        (w) => `Unsupported domain claim "${w.term}" (${w.label}) in ${w.field}`,
+      );
+      try {
+        const fixRes = await invokeRoleModel({
           role: 'leadEditor',
           complexity: tier,
           aiConfig,
-          systemPrompt: `You are the Lead Editor executing Revision Loop #${revisionLoops} to eliminate factual or semantic violations.
-Remove EVERY unsupported claim listed below and keep ONLY claims directly proven by SOURCE. No Markdown tokens. Return JSON { headline, bullets[3], detailedBreakdown[], impact, area, risk, revisionsMade[], note }.`,
-          userPrompt: `SOURCE:\n${sourceText}\n\nCURRENT DRAFT:\n${JSON.stringify(currentDraft)}\n\nVIOLATIONS TO FIX:\n${violations.map((v) => `- ${v}`).join('\n')}`,
+          systemPrompt: `You are the Lead Editor executing a targeted factual correction pass.
+Remove EVERY unsupported claim listed below and keep ONLY claims directly proven by SOURCE. Zero Markdown tokens.
+Return JSON { headline, bullets[3], detailedBreakdown[], impact, area, risk, revisionsMade[], editorNote, translations: { en, fr, ar } }.`,
+          userPrompt: `SOURCE:\n${sourceText}\n\nCURRENT DRAFT:\n${JSON.stringify(currentDraft)}\n\nVIOLATIONS TO REMOVE:\n${violations.map((v) => `- ${v}`).join('\n')}`,
           temperature: 0.05,
-          jsonSchema: LEAD_EDITOR_SCHEMA,
+          maxTokens: STAGE_MAX_TOKENS.leadEditor,
           defaults,
           env,
           fetchImpl,
           keyContext,
         });
-        trackCallMeta(revRes);
-        currentDraft = coerceEnglishDraft(revRes.data, fallback);
+        trackCallMeta(fixRes);
+        currentDraft = coerceEnglishDraft(fixRes.data?.translations?.en || fixRes.data, fallback);
+        frBlock = sanitizeLangBlock(fixRes.data?.translations?.fr || fixRes.data?.fr, currentDraft);
+        arBlock = sanitizeLangBlock(fixRes.data?.translations?.ar || fixRes.data?.ar, fallback.ar);
         semanticCheck = detectSemanticMismatch(currentDraft, change);
-
-        // Re-run Fact-Checker verification on the revised draft
-        const recheckPrompt = CRITIC_PROMPTS.factChecker(sourceText, JSON.stringify(currentDraft));
-        const recheckRes = await invokeRoleModel({
-          role: 'factChecker',
-          complexity: tier,
-          aiConfig,
-          systemPrompt: recheckPrompt.system,
-          userPrompt: recheckPrompt.user,
-          temperature: 0.05,
-          jsonSchema: CRITIC_SCHEMA,
-          defaults,
-          env,
-          fetchImpl,
-          keyContext,
-        });
-        trackCallMeta(recheckRes);
-        lastFactCheck = normalizeCriticVerdict(recheckRes.data, 'factChecker', recheckRes, change);
-        agentLogs.push({ ...lastFactCheck, role: `factChecker.loop${revisionLoops}` });
-
-        if (!semanticCheck.hasSemanticWarning && lastFactCheck.status === 'pass') {
-          break;
+        if (Array.isArray(fixRes.data?.revisionsMade) && fixRes.data.revisionsMade.length) {
+          revisionsMade = fixRes.data.revisionsMade.map(sanitizeProse).filter(Boolean).slice(0, 4);
         }
+      } catch (fixErr) {
+        if (fixErr?.isByokError) throw fixErr;
+        logger.warn('Targeted semantic correction pass failed; holding as draft', { error: fixErr.message });
       }
-    }
-
-    // ---- Step 5: Trilingual Generation (en / fr / ar) --------------------------------------------
-    let frBlock = sanitizeLangBlock(currentDraft, fallback);
-    let arBlock = sanitizeLangBlock(fallback.ar, fallback.ar);
-    try {
-      const trRes = await invokeRoleModel({
-        role: 'translator',
-        complexity: tier,
-        aiConfig,
-        systemPrompt:
-          'You are a professional bilingual translator for DevBrief. Translate the verified English product update into natural French ("fr") and Modern Standard Arabic ("ar"). Preserve 100% factual accuracy—NEVER add claims, features, or bug fixes not in the English text. No Markdown tokens. Return JSON { fr: { headline, bullets[3], detailedBreakdown[] }, ar: { headline, bullets[3], detailedBreakdown[] } }.',
-        userPrompt: `VERIFIED ENGLISH UPDATE:\n${JSON.stringify({
-          headline: currentDraft.headline,
-          bullets: currentDraft.bullets,
-          detailedBreakdown: currentDraft.detailedBreakdown,
-        })}`,
-        temperature: 0.1,
-        jsonSchema: TRILINGUAL_SCHEMA,
-        defaults,
-        env,
-        fetchImpl,
-        keyContext,
-      });
-      trackCallMeta(trRes);
-      frBlock = sanitizeLangBlock(trRes.data?.fr, currentDraft);
-      arBlock = sanitizeLangBlock(trRes.data?.ar, fallback.ar);
-    } catch (trErr) {
-      if (trErr?.isByokError) throw trErr;
-      logger.warn('Trilingual translation failed; using English/heuristic fallback', { error: trErr.message });
     }
 
     const enBlock = sanitizeLangBlock(currentDraft, fallback);
@@ -677,12 +583,11 @@ Remove EVERY unsupported claim listed below and keep ONLY claims directly proven
       change,
     );
 
-    // Compute final verdict & weighted dynamic confidence
-    const factCheckerFlags = lastFactCheck.status === 'flag' ? Math.max(1, lastFactCheck.issues.length) : 0;
-    const unresolvedFlags =
-      factCheckerFlags > 0 ||
-      summary.hasSemanticWarning ||
-      (lastFactCheck.status !== 'pass' && revisionLoops >= MAX_REVISION_LOOPS);
+    const factCheckerFlags =
+      factCheckVerdict.status === 'flag' && (summary.hasSemanticWarning || revisionLoops === 0)
+        ? Math.max(1, factCheckVerdict.issues.length)
+        : 0;
+    const unresolvedFlags = factCheckerFlags > 0 || summary.hasSemanticWarning;
 
     const dynamicConfidence = computeDynamicConfidence({
       agentLogs,
@@ -700,6 +605,7 @@ Remove EVERY unsupported claim listed below and keep ONLY claims directly proven
       billingSource: effectiveBillingSource,
       providerUsed: primaryProviderUsed || 'openrouter',
       revisionsMade: revisionsMade.length ? revisionsMade : [editorNote.slice(0, 240)],
+      usedDeterministicFallback: false,
       agents: agentLogs,
       totalDurationMs: Date.now() - started,
       generatedAt: Date.now(),
@@ -716,18 +622,21 @@ Remove EVERY unsupported claim listed below and keep ONLY claims directly proven
       autoPublish,
     };
   } catch (err) {
-    // Surface BYOK auth/quota failures cleanly to the calling developer
     if (err?.isByokError) throw err;
+    const exactReason = err?.status
+      ? `HTTP ${err.status}: ${err.message}`
+      : String(err?.message || 'All remote providers unreachable or rate-limited');
     logger.warn('All remote AI providers failed; falling back to deterministic grounded translator', {
-      error: err.message,
+      status: err?.status || null,
+      error: err?.message,
     });
-    return buildDeterministicFallbackResult('All remote providers unreachable or rate-limited');
+    return buildDeterministicFallbackResult(exactReason);
   }
 }
 
 /**
- * Rewrites an existing update in a chosen style preset across en/fr/ar,
- * verified by Fact-Checker + deterministic semantic mismatch check.
+ * Rewrites an existing update in a chosen style preset across en/fr/ar in a single Lead Editor call,
+ * verified by deterministic semantic mismatch detection.
  */
 export async function restyleWithPreset({
   change,
@@ -746,60 +655,25 @@ export async function restyleWithPreset({
 
   const restyleRes = await invokeRoleModel({
     role: 'leadEditor',
-    complexity: 'standard',
+    complexity: 'light',
     aiConfig,
-    systemPrompt: `You are the DevBrief Lead Editor rewriting an update into the "${presetInfo.label}" style preset.
+    systemPrompt: `You are the DevBrief Lead Editor rewriting an update into the "${presetInfo.label}" style preset across English ("en"), French ("fr"), and Modern Standard Arabic ("ar") in ONE JSON response.
 Preset instructions: ${presetInfo.instruction}
-STRICT GROUNDING: Every claim must be supported by SOURCE. Never invent features or bug fixes. No Markdown tokens.
-Return JSON { headline, bullets[3], detailedBreakdown[], impact, area, risk }.`,
+STRICT GROUNDING: Every claim must be supported by SOURCE. Never invent features or bug fixes. Zero Markdown tokens.
+Return JSON { headline, bullets[3], detailedBreakdown[], impact, area, risk, translations: { en, fr, ar } }.`,
     userPrompt: `SOURCE:\n${sourceText}\n\nEXISTING SUMMARY:\n${JSON.stringify(currentSummary || {})}`,
     temperature: 0.15,
-    jsonSchema: DRAFT_SCHEMA,
+    maxTokens: STAGE_MAX_TOKENS.leadEditor,
     defaults,
     env,
     fetchImpl,
     keyContext,
   });
 
-  const restyled = coerceEnglishDraft(restyleRes.data, fallback);
-  const fcPrompt = CRITIC_PROMPTS.factChecker(sourceText, JSON.stringify(restyled));
-  const fcRes = await invokeRoleModel({
-    role: 'factChecker',
-    complexity: 'standard',
-    aiConfig,
-    systemPrompt: fcPrompt.system,
-    userPrompt: fcPrompt.user,
-    temperature: 0.05,
-    jsonSchema: CRITIC_SCHEMA,
-    defaults,
-    env,
-    fetchImpl,
-    keyContext,
-  });
-  const factVerdict = normalizeCriticVerdict(fcRes.data, 'factChecker', fcRes);
-
-  const trRes = await invokeRoleModel({
-    role: 'translator',
-    complexity: 'standard',
-    aiConfig,
-    systemPrompt:
-      'Translate the verified English update into natural French ("fr") and Modern Standard Arabic ("ar") with 100% factual fidelity and zero Markdown tokens. Return JSON { fr: { headline, bullets[3], detailedBreakdown[] }, ar: { headline, bullets[3], detailedBreakdown[] } }.',
-    userPrompt: JSON.stringify({
-      headline: restyled.headline,
-      bullets: restyled.bullets,
-      detailedBreakdown: restyled.detailedBreakdown,
-    }),
-    temperature: 0.1,
-    jsonSchema: TRILINGUAL_SCHEMA,
-    defaults,
-    env,
-    fetchImpl,
-    keyContext,
-  });
-
+  const restyled = coerceEnglishDraft(restyleRes.data?.translations?.en || restyleRes.data, fallback);
   const enBlock = sanitizeLangBlock(restyled, fallback);
-  const frBlock = sanitizeLangBlock(trRes.data?.fr, restyled);
-  const arBlock = sanitizeLangBlock(trRes.data?.ar, fallback.ar);
+  const frBlock = sanitizeLangBlock(restyleRes.data?.translations?.fr || restyleRes.data?.fr, restyled);
+  const arBlock = sanitizeLangBlock(restyleRes.data?.translations?.ar || restyleRes.data?.ar, fallback.ar);
   const translations = { en: enBlock, fr: frBlock, ar: arBlock };
 
   const summary = withSemanticCheck(
@@ -816,12 +690,27 @@ Return JSON { headline, bullets[3], detailedBreakdown[], impact, area, risk }.`,
     change,
   );
 
+  const factVerdict = {
+    role: 'factChecker',
+    status: summary.hasSemanticWarning ? 'flag' : 'pass',
+    confidence: summary.hasSemanticWarning ? 45 : 95,
+    note: summary.hasSemanticWarning
+      ? 'Deterministic semantic guard flagged an unsupported claim after restyling.'
+      : 'Restyled brief passed semantic grounding verification.',
+    issues: summary.hasSemanticWarning ? summary.semanticWarnings.map((w) => w.term) : [],
+    suggestions: [],
+    provider: restyleRes.provider,
+    model: restyleRes.model,
+    providerUsed: restyleRes.provider,
+    modelUsed: restyleRes.model,
+  };
+
   return {
     summary,
     translations,
     factCheck: factVerdict,
-    passedVerification: factVerdict.status !== 'flag' && !summary.hasSemanticWarning,
-    billingSource: restyleRes.billingSource || keyContext?.billingSource || 'managed_pool',
-    providerUsed: restyleRes.provider || 'gemini',
+    passedVerification: !summary.hasSemanticWarning,
+    billingSource: restyleRes.billingSource || keyContext?.billingSource || 'free_fallback',
+    providerUsed: restyleRes.provider || 'openrouter',
   };
 }

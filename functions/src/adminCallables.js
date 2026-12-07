@@ -10,10 +10,25 @@ import { ALL_ROLES, MAX_LEAD_DEVS, countLeadDevs } from './shared/roles.js';
 import {
   ACCOUNT_STATUSES,
   PLAN_IDS,
+  getMonthlyAiQuota,
   normalizeAccountStatus,
   normalizePlan,
   resolveEffectivePlan,
 } from './shared/plans.js';
+import { AI_SECRETS, BYOK_ENCRYPTION_KEY } from './config.js';
+import { getCouncilDefaults } from './pipeline.js';
+import { VAULT_PROVIDERS } from './ai/keyVault.js';
+import { pingProviderModel } from './ai/modelRouter.js';
+import {
+  RECOMMENDED_STAGE_MODELS,
+  deletePlatformApiKey,
+  getDecryptedPlatformKeys,
+  getGlobalStageModels,
+  getPlatformKeyMetadata,
+  saveGlobalStageModels,
+  savePlatformApiKey,
+} from './ai/platformConfig.js';
+import { currentMonthKey } from './ai/quotas.js';
 
 const SHORT_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 function generateAdminInviteCode() {
@@ -811,4 +826,246 @@ export const adminClearUserGithubInstall = onCall(opts, async (request) => {
   );
 
   return { ok: true, targetUid, clearedInstallationId: prevInstallId };
+});
+
+// =================================================================================================
+// Super-Admin AI Control Center Callables
+// =================================================================================================
+
+function buildEnvPlatformKeysMap() {
+  const d = getCouncilDefaults();
+  return {
+    openrouter: d.openrouterApiKey,
+    opencode: d.opencodeApiKey,
+    gemini: d.geminiApiKey,
+    deepseek: d.deepseekApiKey,
+    openai: d.openaiApiKey,
+    anthropic: d.anthropicApiKey,
+  };
+}
+
+/** Super Admin: returns masked platform keys (admin_vault | env_secret | not_set), live stage models, and recommended defaults. */
+export const adminGetPlatformAiConfig = onCall({ ...opts, secrets: AI_SECRETS }, async (request) => {
+  requireSuperAdmin(request);
+  const envKeys = buildEnvPlatformKeysMap();
+  const [keys, stageModels] = await Promise.all([
+    getPlatformKeyMetadata({ envKeys }),
+    getGlobalStageModels({ bypassCache: true }),
+  ]);
+  return {
+    ok: true,
+    keys,
+    stageModels,
+    recommendedStageModels: RECOMMENDED_STAGE_MODELS,
+  };
+});
+
+/** Super Admin: encrypts (AES-256-GCM) and stores a platform-wide API key in server-only platformAiVault/keys. */
+export const adminSavePlatformApiKey = onCall({ ...opts, secrets: [BYOK_ENCRYPTION_KEY] }, async (request) => {
+  requireSuperAdmin(request);
+  const { provider, apiKey } = request.data || {};
+  const cleanProvider = String(provider || '').toLowerCase().trim();
+  if (!VAULT_PROVIDERS.includes(cleanProvider)) {
+    throw new HttpsError('invalid-argument', `Unsupported provider "${provider}"`);
+  }
+  const cleanKey = String(apiKey || '').trim();
+  if (cleanKey.length < 8 || cleanKey.length > 512) {
+    throw new HttpsError('invalid-argument', 'API key length must be between 8 and 512 characters');
+  }
+  const encryptionKey = BYOK_ENCRYPTION_KEY.value();
+  if (!encryptionKey || encryptionKey === 'unset' || encryptionKey === 'disabled') {
+    throw new HttpsError('failed-precondition', 'Server BYOK_ENCRYPTION_KEY is not configured');
+  }
+  const saved = await savePlatformApiKey({ provider: cleanProvider, apiKey: cleanKey, encryptionKey });
+  return { ok: true, ...saved };
+});
+
+/** Super Admin: deletes a platform-wide API key from platformAiVault/keys. */
+export const adminDeletePlatformApiKey = onCall(opts, async (request) => {
+  requireSuperAdmin(request);
+  const { provider } = request.data || {};
+  const cleanProvider = String(provider || '').toLowerCase().trim();
+  if (!VAULT_PROVIDERS.includes(cleanProvider)) {
+    throw new HttpsError('invalid-argument', `Unsupported provider "${provider}"`);
+  }
+  const res = await deletePlatformApiKey({ provider: cleanProvider });
+  return { ok: true, ...res };
+});
+
+/** Super Admin: executes a live minimal completion ping (max_tokens: 16, 15s timeout) against a platform provider/model. */
+export const adminTestPlatformProvider = onCall(
+  { ...opts, secrets: AI_SECRETS, timeoutSeconds: 30 },
+  async (request) => {
+    requireSuperAdmin(request);
+    const { provider, model = '' } = request.data || {};
+    const cleanProvider = String(provider || '').toLowerCase().trim();
+    if (!VAULT_PROVIDERS.includes(cleanProvider)) {
+      throw new HttpsError('invalid-argument', `Unsupported provider "${provider}"`);
+    }
+    const defaults = getCouncilDefaults();
+    const vaultKeys = await getDecryptedPlatformKeys({
+      encryptionKey: defaults.byokEncryptionKey,
+      bypassCache: true,
+    });
+    const envKeys = buildEnvPlatformKeysMap();
+    const apiKey = vaultKeys[cleanProvider] || envKeys[cleanProvider] || '';
+    const testModel =
+      String(model || '').trim() ||
+      (cleanProvider === 'openrouter' ? 'nvidia/nemotron-3.5-lightning:free' : '');
+    return pingProviderModel({
+      provider: cleanProvider,
+      model: testModel,
+      apiKey,
+      timeoutMs: 15_000,
+    });
+  },
+);
+
+/** Super Admin: updates live global free-model stage chains in platformConfig/aiDefaults (no redeploy needed). */
+export const adminUpdateGlobalRoleModels = onCall(opts, async (request) => {
+  requireSuperAdmin(request);
+  const { stageModels } = request.data || {};
+  if (!stageModels || typeof stageModels !== 'object') {
+    throw new HttpsError('invalid-argument', 'Provide a stageModels object');
+  }
+  const saved = await saveGlobalStageModels({ stageModels });
+  return { ok: true, stageModels: saved };
+});
+
+/** Super Admin: aggregates current-month AI usage, fallback failure rates, and quota overrides across all workspaces. */
+export const adminGetAiUsageOverview = onCall(opts, async (request) => {
+  requireSuperAdmin(request);
+  const month = currentMonthKey();
+  const wsSnap = await db.collection('workspaces').limit(500).get();
+
+  const rows = await Promise.all(
+    wsSnap.docs.map(async (docSnap) => {
+      const ws = docSnap.data() || {};
+      const plan = normalizePlan(ws.plan);
+      const quotaOverride = typeof ws.aiConfig?.quotaOverride === 'number' ? ws.aiConfig.quotaOverride : null;
+      const quotaLimit = quotaOverride != null ? quotaOverride : getMonthlyAiQuota(plan);
+      const usageSnap = await db.doc(`workspaces/${docSnap.id}/aiUsage/${month}`).get().catch(() => null);
+      const u = usageSnap?.exists ? usageSnap.data() || {} : {};
+      const paidRuns = Number(u.managedRunsUsed) || 0;
+      const freeRuns = Number(u.freeFallbackRunsUsed) || 0;
+      const byokRuns = Number(u.byokRunsUsed) || 0;
+      const fallbackFailures = Number(u.fallbackFailures) || 0;
+      const totalRuns = paidRuns + freeRuns + byokRuns;
+      const fallbackRate = totalRuns > 0 ? Math.round((fallbackFailures / totalRuns) * 100) : 0;
+
+      return {
+        workspaceId: docSnap.id,
+        workspaceName: ws.name || docSnap.id,
+        plan,
+        freeRuns,
+        paidRuns,
+        byokRuns,
+        fallbackFailures,
+        fallbackRate,
+        quotaLimit,
+        quotaOverride,
+        paidModelsEnabled: Boolean(ws.aiConfig?.paidModelsEnabled),
+      };
+    }),
+  );
+
+  rows.sort((a, b) => (b.freeRuns + b.paidRuns + b.byokRuns) - (a.freeRuns + a.paidRuns + a.byokRuns));
+  return { ok: true, month, workspaces: rows };
+});
+
+/** Super Admin: overrides workspace monthly quota, resets current-month usage, or toggles paidModelsEnabled. */
+export const adminUpdateWorkspaceAiLimits = onCall(opts, async (request) => {
+  requireSuperAdmin(request);
+  const { workspaceId, quotaOverride, resetUsage = false, paidModelsEnabled } = request.data || {};
+  if (typeof workspaceId !== 'string' || !ID.test(workspaceId)) {
+    throw new HttpsError('invalid-argument', 'Invalid workspace ID');
+  }
+
+  const wsRef = db.doc(`workspaces/${workspaceId}`);
+  const wsSnap = await wsRef.get();
+  if (!wsSnap.exists) throw new HttpsError('not-found', 'Workspace not found');
+  const ws = wsSnap.data() || {};
+
+  const nextAiConfig = { ...(ws.aiConfig || {}) };
+  if (quotaOverride === null || quotaOverride === '') {
+    delete nextAiConfig.quotaOverride;
+  } else if (typeof quotaOverride === 'number' && Number.isFinite(quotaOverride) && quotaOverride >= 0) {
+    nextAiConfig.quotaOverride = Math.round(quotaOverride);
+  }
+  if (typeof paidModelsEnabled === 'boolean') {
+    nextAiConfig.paidModelsEnabled = paidModelsEnabled;
+  }
+  nextAiConfig.updatedAt = FieldValue.serverTimestamp();
+  await wsRef.update({ aiConfig: nextAiConfig });
+
+  if (resetUsage) {
+    const month = currentMonthKey();
+    await db.doc(`workspaces/${workspaceId}/aiUsage/${month}`).set(
+      {
+        month,
+        managedRunsUsed: 0,
+        freeFallbackRunsUsed: 0,
+        byokRunsUsed: 0,
+        fallbackFailures: 0,
+        updatedAt: Date.now(),
+      },
+      { merge: true },
+    );
+  }
+
+  await writeAuditLog(workspaceId, {
+    action: 'workspace.ai_config_updated',
+    actorUid: request.auth.uid,
+    actorName: 'Super Admin',
+    actorRole: 'super_admin',
+    targetType: 'workspace',
+    targetId: workspaceId,
+    summary: `Super Admin updated AI limits (paidModelsEnabled=${Boolean(nextAiConfig.paidModelsEnabled)}, quotaOverride=${nextAiConfig.quotaOverride ?? 'default'}, resetUsage=${Boolean(resetUsage)})`,
+  });
+
+  return {
+    ok: true,
+    workspaceId,
+    quotaOverride: nextAiConfig.quotaOverride ?? null,
+    paidModelsEnabled: Boolean(nextAiConfig.paidModelsEnabled),
+    resetUsage: Boolean(resetUsage),
+  };
+});
+
+/** Super Admin: lists incoming workspace requests for paid models. */
+export const adminGetPaidModelRequests = onCall(opts, async (request) => {
+  requireSuperAdmin(request);
+  const snap = await db.collection('paidModelRequests').orderBy('createdAt', 'desc').limit(200).get();
+  const requests = snap.docs.map((d) => {
+    const data = d.data() || {};
+    return {
+      id: d.id,
+      ...data,
+      createdAt: toMillis(data.createdAt),
+      updatedAt: toMillis(data.updatedAt),
+    };
+  });
+  return { ok: true, requests };
+});
+
+/** Super Admin: updates a paid model request status ('pending' | 'contacted' | 'approved' | 'declined'). */
+export const adminUpdatePaidModelRequestStatus = onCall(opts, async (request) => {
+  requireSuperAdmin(request);
+  const { requestId, status } = request.data || {};
+  if (typeof requestId !== 'string' || !ID.test(requestId)) {
+    throw new HttpsError('invalid-argument', 'Invalid request ID');
+  }
+  const VALID = ['pending', 'contacted', 'approved', 'declined'];
+  if (!VALID.includes(status)) {
+    throw new HttpsError('invalid-argument', `Status must be one of: ${VALID.join(', ')}`);
+  }
+  const ref = db.doc(`paidModelRequests/${requestId}`);
+  const snap = await ref.get();
+  if (!snap.exists) throw new HttpsError('not-found', 'Request not found');
+  await ref.update({
+    status,
+    updatedAt: FieldValue.serverTimestamp(),
+    reviewedBy: request.auth.uid,
+  });
+  return { ok: true, requestId, status };
 });

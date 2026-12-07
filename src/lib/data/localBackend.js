@@ -1200,14 +1200,37 @@ export function createLocalBackend() {
       return {
         plan,
         month,
-        limit,
+        limit: typeof ws?.aiConfig?.quotaOverride === 'number' ? ws.aiConfig.quotaOverride : limit,
+        quotaOverride: typeof ws?.aiConfig?.quotaOverride === 'number' ? ws.aiConfig.quotaOverride : null,
         managedRunsUsed: usage.managedRunsUsed,
         freeFallbackRunsUsed: usage.freeFallbackRunsUsed,
         byokRunsUsed: usage.byokRunsUsed,
+        fallbackFailures: usage.fallbackFailures || 0,
         remainingManagedRuns: Math.max(0, limit - usage.managedRunsUsed),
         isManagedQuotaExhausted: usage.managedRunsUsed >= limit,
+        paidModelsEnabled: Boolean(ws?.aiConfig?.paidModelsEnabled),
         resetAt,
       };
+    },
+
+    async requestPaidModels(wsId, { contactInfo, notes = '' } = {}) {
+      const { ws, user, role } = assertMember(wsId, TECH_ROLES);
+      const cleanContact = String(contactInfo || '').trim();
+      if (!cleanContact) throw new Error('Please provide contact information (email or WhatsApp)');
+      const id = `pmr-${generateId().slice(0, 10)}`;
+      store.set(`paidModelRequests/${id}`, {
+        id,
+        workspaceId: wsId,
+        workspaceName: ws?.name || wsId,
+        requesterUid: user.uid,
+        requesterName: user.displayName || 'Developer',
+        requesterRole: role,
+        contactInfo: cleanContact,
+        notes: String(notes || '').trim(),
+        status: 'pending',
+        createdAt: Date.now(),
+      });
+      return { ok: true, requestId: id };
     },
 
     subscribeComments(wsId, updateId, cb) {
@@ -1938,6 +1961,189 @@ export function createLocalBackend() {
       const prevInstallId = u?.githubInstallationId ?? null;
       store.update(`users/${targetUid}`, { githubInstallationId: null, githubAccountLogin: null, updatedAt: Date.now() });
       return { ok: true, targetUid, clearedInstallationId: prevInstallId };
+    },
+
+    async adminGetPlatformAiConfig() {
+      assertSuperAdmin();
+      const recommendedStageModels = {
+        drafter: {
+          primary: 'openrouter:recursive/flint-v1.1:free',
+          fallbacks: [
+            'openrouter:baidu/ernie-5.5-flash-preview:free',
+            'openrouter:nvidia/nemotron-3.5-lightning:free',
+            'openrouter:openrouter/free',
+          ],
+        },
+        critics: {
+          primary: 'openrouter:nvidia/nemotron-3-ultra-550b-a55b:free',
+          fallbacks: [
+            'openrouter:nvidia/nemotron-3.5-super-vl:free',
+            'openrouter:nvidia/nemotron-3.5-lightning:free',
+            'openrouter:openrouter/free',
+          ],
+        },
+        leadEditor: {
+          primary: 'openrouter:nvidia/nemotron-3.5-super-vl:free',
+          fallbacks: [
+            'openrouter:baidu/ernie-5.5-flash-preview:free',
+            'openrouter:openrouter/free',
+          ],
+        },
+      };
+      const savedKeys = store.get('platformAiVault/keys')?.keys || {};
+      const defaultSources = {
+        openrouter: { provider: 'openrouter', masked: 'sk-or-...16d3', source: 'env_secret', updatedAt: null },
+        opencode: { provider: 'opencode', masked: 'oc_...wM-T', source: 'env_secret', updatedAt: null },
+        gemini: { provider: 'gemini', masked: null, source: 'not_set', updatedAt: null },
+        deepseek: { provider: 'deepseek', masked: null, source: 'not_set', updatedAt: null },
+        openai: { provider: 'openai', masked: null, source: 'not_set', updatedAt: null },
+        anthropic: { provider: 'anthropic', masked: null, source: 'not_set', updatedAt: null },
+      };
+      const keys = {};
+      for (const p of Object.keys(defaultSources)) {
+        keys[p] = savedKeys[p] ? { provider: p, ...savedKeys[p] } : defaultSources[p];
+      }
+      const stageModels = store.get('platformConfig/aiDefaults')?.stageModels || recommendedStageModels;
+      return { ok: true, keys, stageModels, recommendedStageModels };
+    },
+
+    async adminSavePlatformApiKey({ provider, apiKey }) {
+      assertSuperAdmin();
+      const clean = String(apiKey || '').trim();
+      if (clean.length < 8) throw new Error('API key must be at least 8 characters');
+      const sep = clean.search(/[-_]/);
+      const masked = `${clean.slice(0, sep > 0 && sep <= 3 ? sep + 1 : 3)}...${clean.slice(-4)}`;
+      const existing = store.get('platformAiVault/keys') || { keys: {} };
+      const now = Date.now();
+      store.set('platformAiVault/keys', {
+        keys: { ...(existing.keys || {}), [provider]: { masked, source: 'admin_vault', updatedAt: now } },
+        updatedAt: now,
+      });
+      return { ok: true, provider, masked, source: 'admin_vault', updatedAt: now };
+    },
+
+    async adminDeletePlatformApiKey({ provider }) {
+      assertSuperAdmin();
+      const existing = store.get('platformAiVault/keys') || { keys: {} };
+      const next = { ...(existing.keys || {}) };
+      delete next[provider];
+      store.set('platformAiVault/keys', { keys: next, updatedAt: Date.now() });
+      return { ok: true, provider, deleted: true };
+    },
+
+    async adminTestPlatformProvider({ provider, model = '' }) {
+      assertSuperAdmin();
+      await delay(320);
+      const cfg = await this.adminGetPlatformAiConfig();
+      const meta = cfg.keys?.[provider];
+      if (!meta || meta.source === 'not_set') {
+        return { ok: false, status: 401, latencyMs: 120, provider, model: model || 'default', error: `No API key configured for ${provider}` };
+      }
+      return { ok: true, status: 200, latencyMs: 410, provider, model: model || 'openrouter/free', error: null };
+    },
+
+    async adminUpdateGlobalRoleModels({ stageModels }) {
+      assertSuperAdmin();
+      store.set('platformConfig/aiDefaults', { stageModels, updatedAt: Date.now() });
+      return { ok: true, stageModels };
+    },
+
+    async adminGetAiUsageOverview() {
+      assertSuperAdmin();
+      const now = new Date();
+      const month = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}`;
+      const limits = { free: 15, pro: 150, agency: 600 };
+      const workspaces = store.list('workspaces').map((ws, i) => {
+        const plan = normalizePlan(ws.plan);
+        const quotaOverride = typeof ws.aiConfig?.quotaOverride === 'number' ? ws.aiConfig.quotaOverride : null;
+        const quotaLimit = quotaOverride != null ? quotaOverride : (limits[plan] || 15);
+        const u = store.get(`${wsPath(ws.id)}/aiUsage/${month}`) || {
+          managedRunsUsed: i === 0 ? 0 : 4,
+          freeFallbackRunsUsed: i === 0 ? 11 : 6,
+          byokRunsUsed: i === 0 ? 3 : 0,
+          fallbackFailures: i === 0 ? 1 : 0,
+        };
+        const total = u.managedRunsUsed + u.freeFallbackRunsUsed + u.byokRunsUsed;
+        return {
+          workspaceId: ws.id,
+          workspaceName: ws.name || ws.id,
+          plan,
+          freeRuns: u.freeFallbackRunsUsed,
+          paidRuns: u.managedRunsUsed,
+          byokRuns: u.byokRunsUsed,
+          fallbackFailures: u.fallbackFailures || 0,
+          fallbackRate: total > 0 ? Math.round(((u.fallbackFailures || 0) / total) * 100) : 0,
+          quotaLimit,
+          quotaOverride,
+          paidModelsEnabled: Boolean(ws.aiConfig?.paidModelsEnabled),
+        };
+      });
+      return { ok: true, month, workspaces };
+    },
+
+    async adminUpdateWorkspaceAiLimits({ workspaceId, quotaOverride, resetUsage = false, paidModelsEnabled }) {
+      assertSuperAdmin();
+      const ws = store.get(wsPath(workspaceId));
+      if (!ws) throw new Error('Workspace not found');
+      const nextAiConfig = { ...(ws.aiConfig || {}) };
+      if (quotaOverride === null || quotaOverride === '') {
+        delete nextAiConfig.quotaOverride;
+      } else if (typeof quotaOverride === 'number' && Number.isFinite(quotaOverride) && quotaOverride >= 0) {
+        nextAiConfig.quotaOverride = Math.round(quotaOverride);
+      }
+      if (typeof paidModelsEnabled === 'boolean') {
+        nextAiConfig.paidModelsEnabled = paidModelsEnabled;
+      }
+      store.update(wsPath(workspaceId), { aiConfig: nextAiConfig });
+      if (resetUsage) {
+        const now = new Date();
+        const month = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}`;
+        store.set(`${wsPath(workspaceId)}/aiUsage/${month}`, {
+          month,
+          managedRunsUsed: 0,
+          freeFallbackRunsUsed: 0,
+          byokRunsUsed: 0,
+          fallbackFailures: 0,
+          updatedAt: Date.now(),
+        });
+      }
+      return {
+        ok: true,
+        workspaceId,
+        quotaOverride: nextAiConfig.quotaOverride ?? null,
+        paidModelsEnabled: Boolean(nextAiConfig.paidModelsEnabled),
+        resetUsage: Boolean(resetUsage),
+      };
+    },
+
+    async adminGetPaidModelRequests() {
+      assertSuperAdmin();
+      const saved = store.list('paidModelRequests').sort(byDesc('createdAt'));
+      if (saved.length > 0) return { ok: true, requests: saved };
+      return {
+        ok: true,
+        requests: [
+          {
+            id: 'pmr-demo-1',
+            workspaceId: 'demo-acme',
+            workspaceName: 'Acme Coffee Co.',
+            requesterName: 'Sam Rivera',
+            requesterRole: 'lead_dev',
+            contactInfo: 'sam@acmecoffee.example.com',
+            notes: 'Interested in enabling Claude 3.5 Sonnet for executive launch updates.',
+            status: 'pending',
+            createdAt: Date.now() - 3 * 3600_000,
+          },
+        ],
+      };
+    },
+
+    async adminUpdatePaidModelRequestStatus({ requestId, status }) {
+      assertSuperAdmin();
+      if (store.get(`paidModelRequests/${requestId}`)) {
+        store.update(`paidModelRequests/${requestId}`, { status, updatedAt: Date.now() });
+      }
+      return { ok: true, requestId, status };
     },
   };
 }
