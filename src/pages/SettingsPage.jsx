@@ -15,6 +15,7 @@ import { useAuditLogs, useInvites } from '@/hooks/useWorkspaceData';
 import { useWorkspacePresence, PresenceBadge } from '@/hooks/usePresence';
 import { PageHeader } from '@/components/layout/AppShell';
 import { AuditLogList } from '@/components/settings/AuditLogList';
+import { AiCouncilSettingsCard } from '@/components/settings/AiCouncilSettingsCard';
 import { GitHubConnection } from '@/components/settings/GitHubConnection';
 import { DeleteProjectSheet, DeletionRequestBanner } from '@/components/settings/DeleteProjectSheet';
 import { MemberProfileSheet } from '@/components/settings/MemberProfileSheet';
@@ -598,6 +599,8 @@ export function SettingsPage() {
               </div>
             </form>
           </Section>
+
+          <AiCouncilSettingsCard />
         </>
       )}
 

@@ -34,10 +34,16 @@ export function AISummary({ summary, update = null, compact = false }) {
 
 export function AISourceTag({ source }) {
   const { t } = useLanguage();
+  const label =
+    source === 'council'
+      ? t('feed.explainedCouncil')
+      : source === 'gemini'
+        ? t('feed.explainedGemini')
+        : t('feed.autoExplained');
   return (
     <span className="inline-flex items-center gap-1 text-[11px] font-medium text-ink-400 dark:text-slate-400">
       <Sparkles className="h-3 w-3" />
-      {source === 'gemini' ? t('feed.explainedGemini') : t('feed.autoExplained')}
+      {label}
     </span>
   );
 }

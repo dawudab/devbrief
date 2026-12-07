@@ -116,7 +116,7 @@ export function TechnicalDetails({ update }) {
         </div>
         {showSummary && (
           <div className="mt-2 rounded-xl border border-slate-200/70 bg-white p-3 dark:border-slate-800 dark:bg-slate-900">
-            <AISummary summary={update.summary} update={update} compact />
+            <AISummary summary={update.draftSummary || update.summary} update={update} compact />
           </div>
         )}
       </div>

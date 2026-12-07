@@ -81,7 +81,9 @@ function resolveActiveBackend() {
  *             publishUpdate(wsId, updateId, { summary, verifiedMismatch? }, author, sourceUpdate)  — lead_dev/developer only,
  *             setUpdateApproval(wsId, updateId, { approvalStatus, approvalNote? }, author),
  *             deleteFeedEvent(wsId, eventId)  — lead_dev only,
- *             retranslateUpdate(wsId, updateId), retranslateAllUpdates(wsId), translatePreview(wsId, change)
+ *             retranslateUpdate(wsId, updateId), retranslateAllUpdates(wsId), translatePreview(wsId, change),
+ *             restyleUpdateWithPreset(wsId, updateId, preset), runCouncilOnUpdate(wsId, updateId, { preset?, forceFullCouncil? }?),
+ *             updateWorkspaceAiConfig(wsId, patch)  — lead_dev only
  * Comments:   subscribeComments(wsId, updateId, cb), addComment(wsId, updateId, { text, parentId }, author)
  * Tickets:    subscribeTickets(wsId, cb), createTicket(wsId, data, author), updateTicket(wsId, ticketId, patch, actor, activityEntry?)
  * Milestones: subscribeMilestones(wsId, cb), createMilestone(wsId, data, uid), updateMilestone(wsId, milestoneId, patch), deleteMilestone(wsId, milestoneId)

@@ -3,7 +3,16 @@ import { FieldValue } from 'firebase-admin/firestore';
 import { db } from './admin.js';
 import { resolveActorName, writeAuditLog } from './audit.js';
 import { createGitHubApp, exchangeOAuthCode, signState, userCanAccessInstallation } from './github.js';
-import { backfillRepositoryActivity, getCustomAiConfig, translate } from './pipeline.js';
+import {
+  backfillRepositoryActivity,
+  getCouncilDefaults,
+  getCustomAiConfig,
+  getMergedAiConfig,
+  runCouncilForWorkspace,
+  translate,
+} from './pipeline.js';
+import { VALID_PRESETS, restyleWithPreset } from './ai/council.js';
+import { COUNCIL_ROLES } from './ai/modelRouter.js';
 import { annotateReposWithLocks, lockRepoInTx, releaseRepoLock, wipeWorkspaceFeed } from './repoLock.js';
 import { normalizeGithubEvent } from './shared/github-events.js';
 import { getMasterRepo, masterRepoFields } from './shared/master-repo.js';
@@ -583,4 +592,162 @@ export const simulateEvent = onCall(opts, async (request) => {
     receivedAt: FieldValue.serverTimestamp(),
   });
   return { deliveryId };
+});
+
+/** Rewrites an update in a chosen style preset across en/fr/ar with Fact-Checker verification. */
+export const restyleUpdateWithPreset = onCall({ ...opts, secrets: [GEMINI_API_KEY], timeoutSeconds: 120 }, async (request) => {
+  const { workspaceId, updateId, preset } = request.data || {};
+  const { ws, role, userData } = await requireMember(request, workspaceId, TECH_ROLES);
+  if (typeof updateId !== 'string' || !ID.test(updateId)) {
+    throw new HttpsError('invalid-argument', 'Invalid update ID');
+  }
+  if (!VALID_PRESETS.includes(preset)) {
+    throw new HttpsError('invalid-argument', `Unsupported preset. Use one of: ${VALID_PRESETS.join(', ')}`);
+  }
+
+  const ref = db.doc(`workspaces/${workspaceId}/updates/${updateId}`);
+  const snap = await ref.get();
+  if (!snap.exists) throw new HttpsError('not-found', 'Update not found');
+  const existing = snap.data();
+
+  const aiConfig = await getMergedAiConfig(workspaceId, ws);
+  const { summary, translations, factCheck, passedVerification } = await restyleWithPreset({
+    change: existing,
+    currentSummary: existing.draftSummary || existing.summary,
+    preset,
+    aiConfig,
+    defaults: getCouncilDefaults(),
+  });
+
+  const patch = {
+    summary,
+    draftSummary: summary,
+    translations,
+    preset,
+    hasSemanticWarning: Boolean(summary.hasSemanticWarning),
+    semanticWarnings: summary.semanticWarnings || [],
+    evidenceDomains: summary.evidenceDomains || [],
+    semanticVerifiedByUid: null,
+    semanticVerifiedByName: null,
+    semanticVerifiedAt: null,
+    ...(existing.publishStatus === 'published' && passedVerification ? { publishedSummary: summary } : {}),
+  };
+  await ref.update(patch);
+
+  await writeAuditLog(workspaceId, {
+    action: 'update.regenerated',
+    actorUid: request.auth.uid,
+    actorName: resolveActorName(request, ws, userData),
+    actorRole: role,
+    targetType: 'update',
+    targetId: updateId,
+    summary: `Restyled update ${existing.sourceTitle || updateId} with preset "${preset}" (Fact-Checker: ${factCheck.status})`,
+  });
+
+  return { ok: true, summary, translations, factCheck, passedVerification };
+});
+
+/** Runs the Full 6-Agent Council on demand for any existing update. */
+export const runCouncilOnUpdate = onCall({ ...opts, secrets: [GEMINI_API_KEY], timeoutSeconds: 180 }, async (request) => {
+  const { workspaceId, updateId, preset = null } = request.data || {};
+  const { ws, role, userData } = await requireMember(request, workspaceId, TECH_ROLES);
+  if (typeof updateId !== 'string' || !ID.test(updateId)) {
+    throw new HttpsError('invalid-argument', 'Invalid update ID');
+  }
+  if (preset != null && !VALID_PRESETS.includes(preset)) {
+    throw new HttpsError('invalid-argument', `Unsupported preset. Use one of: ${VALID_PRESETS.join(', ')}`);
+  }
+
+  const ref = db.doc(`workspaces/${workspaceId}/updates/${updateId}`);
+  const snap = await ref.get();
+  if (!snap.exists) throw new HttpsError('not-found', 'Update not found');
+  const existing = snap.data();
+
+  const { summary, translations, councilReview } = await runCouncilForWorkspace(workspaceId, existing, {
+    ws,
+    preset,
+    forceFullCouncil: true,
+  });
+
+  await ref.update({
+    summary,
+    draftSummary: summary,
+    translations,
+    councilReview,
+    preset: councilReview.preset,
+    hasSemanticWarning: Boolean(summary.hasSemanticWarning),
+    semanticWarnings: summary.semanticWarnings || [],
+    evidenceDomains: summary.evidenceDomains || [],
+    semanticVerifiedByUid: null,
+    semanticVerifiedByName: null,
+    semanticVerifiedAt: null,
+  });
+
+  await writeAuditLog(workspaceId, {
+    action: 'update.regenerated',
+    actorUid: request.auth.uid,
+    actorName: resolveActorName(request, ws, userData),
+    actorRole: role,
+    targetType: 'update',
+    targetId: updateId,
+    summary: `Ran Full 6-Agent Council on ${existing.sourceTitle || updateId} (verdict: ${councilReview.overallVerdict}, ${councilReview.confidence}% confidence)`,
+  });
+
+  return { ok: true, summary, translations, councilReview };
+});
+
+/** Lead Dev only: configures workspace defaultPreset, autoPublishCleanUpdates, and optional roleModels. */
+export const updateWorkspaceAiConfig = onCall(opts, async (request) => {
+  const { workspaceId, aiConfig } = request.data || {};
+  const { ref, ws, role, userData } = await requireMember(request, workspaceId, ['lead_dev']);
+  if (!aiConfig || typeof aiConfig !== 'object') {
+    throw new HttpsError('invalid-argument', 'Provide an aiConfig object');
+  }
+
+  const defaultPreset = VALID_PRESETS.includes(aiConfig.defaultPreset)
+    ? aiConfig.defaultPreset
+    : VALID_PRESETS.includes(ws?.aiConfig?.defaultPreset)
+      ? ws.aiConfig.defaultPreset
+      : 'detailed_brief';
+  const autoPublishCleanUpdates =
+    typeof aiConfig.autoPublishCleanUpdates === 'boolean'
+      ? aiConfig.autoPublishCleanUpdates
+      : ws?.aiConfig?.autoPublishCleanUpdates !== false;
+
+  const cleanRoleModels = {};
+  if (aiConfig.roleModels && typeof aiConfig.roleModels === 'object') {
+    for (const r of COUNCIL_ROLES) {
+      const entry = aiConfig.roleModels[r];
+      if (!entry) continue;
+      if (typeof entry === 'string' && entry.trim()) {
+        cleanRoleModels[r] = entry.trim().slice(0, 120);
+      } else if (typeof entry === 'object' && entry.provider) {
+        cleanRoleModels[r] = {
+          provider: String(entry.provider).toLowerCase().slice(0, 32),
+          model: entry.model ? String(entry.model).trim().slice(0, 100) : '',
+        };
+      }
+    }
+  }
+
+  const nextAiConfig = {
+    defaultPreset,
+    autoPublishCleanUpdates,
+    roleModels: cleanRoleModels,
+    updatedAt: FieldValue.serverTimestamp(),
+  };
+
+  await ref.update({ aiConfig: nextAiConfig });
+
+  await writeAuditLog(workspaceId, {
+    action: 'workspace.ai_config_updated',
+    actorUid: request.auth.uid,
+    actorName: resolveActorName(request, ws, userData),
+    actorRole: role,
+    targetType: 'workspace',
+    targetId: workspaceId,
+    summary: `Updated AI council config (preset=${defaultPreset}, autoPublish=${autoPublishCleanUpdates})`,
+  });
+
+  return { ok: true, aiConfig: { defaultPreset, autoPublishCleanUpdates, roleModels: cleanRoleModels } };
 });

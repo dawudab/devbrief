@@ -828,6 +828,246 @@ export function createLocalBackend() {
       return { updated, skippedPublished };
     },
 
+    async restyleUpdateWithPreset(wsId, updateId, preset = 'detailed_brief') {
+      const { user, role } = assertMember(wsId, TECH_ROLES);
+      await delay(550);
+      const path = `${wsPath(wsId)}/updates/${updateId}`;
+      const existing = store.get(path);
+      if (!existing) throw new Error('Update not found');
+
+      const base = existing.draftSummary || existing.summary || heuristicTranslate(existing);
+      const baseEn = existing.translations?.en || {
+        headline: base.headline,
+        bullets: base.bullets || [],
+        detailedBreakdown: base.detailedBreakdown || base.bullets || [],
+      };
+      const baseFr = existing.translations?.fr || base.fr || baseEn;
+      const baseAr = existing.translations?.ar || base.ar || heuristicTranslate(existing).ar;
+
+      const PRESET_PREFIX = {
+        detailed_brief: { en: '', fr: '', ar: '' },
+        executive_brief: { en: 'Executive takeaway: ', fr: 'Synthèse exécutive : ', ar: 'ملخص تنفيذي: ' },
+        client_friendly: { en: 'Customer experience update: ', fr: 'Pour vos clients : ', ar: 'تحديث لتجربة العملاء: ' },
+        launch_milestone: { en: 'Milestone shipped: ', fr: 'Jalon livré : ', ar: 'إنجاز جديد: ' },
+        technical_stakeholder: { en: 'Architecture & delivery: ', fr: 'Architecture et livraison : ', ar: 'البنية والتسليم التقني: ' },
+      };
+
+      const stripPrefix = (text = '') =>
+        String(text).replace(
+          /^(Executive takeaway|Customer experience update|Milestone shipped|Architecture & delivery|Synthèse exécutive|Pour vos clients|Jalon livré|Architecture et livraison|ملخص تنفيذي|تحديث لتجربة العملاء|إنجاز جديد|البنية والتسليم التقني)\s*:\s*/i,
+          '',
+        );
+
+      const p = PRESET_PREFIX[preset] || PRESET_PREFIX.detailed_brief;
+      const formatBlock = (blk, prefix) => ({
+        headline: `${prefix}${stripPrefix(blk.headline)}`,
+        bullets:
+          preset === 'executive_brief'
+            ? (blk.bullets || []).slice(0, 3).map((b) => String(b).split('. ')[0].replace(/\.?$/, '.'))
+            : (blk.bullets || []).slice(0, 3),
+        detailedBreakdown:
+          preset === 'executive_brief'
+            ? (blk.detailedBreakdown || blk.bullets || []).slice(0, 2)
+            : (blk.detailedBreakdown || blk.bullets || []),
+      });
+
+      const translations = {
+        en: formatBlock(baseEn, p.en),
+        fr: formatBlock(baseFr, p.fr),
+        ar: formatBlock(baseAr, p.ar),
+      };
+
+      const nextSummary = {
+        ...base,
+        ...translations.en,
+        fr: translations.fr,
+        ar: translations.ar,
+        translations,
+        preset,
+        source: 'council',
+        reviewed: true,
+      };
+
+      const patch = {
+        summary: nextSummary,
+        draftSummary: nextSummary,
+        translations,
+        councilReview: {
+          ...(existing.councilReview || {
+            tier: 'standard',
+            overallVerdict: 'passed',
+            confidence: 95,
+            revisionLoops: 0,
+            factCheckerFlags: 0,
+            agents: [],
+          }),
+          preset,
+          generatedAt: Date.now(),
+        },
+      };
+      if (existing.publishStatus === 'published') {
+        patch.publishedSummary = nextSummary;
+      }
+
+      store.update(path, patch);
+      auditLog(wsId, {
+        action: 'update.regenerated',
+        actorUid: user.uid,
+        actorName: user.displayName,
+        actorRole: role,
+        targetType: 'update',
+        targetId: updateId,
+        summary: `Restyled update ${updateId} using "${preset}" preset`,
+      });
+      return { ok: true, preset, summary: nextSummary, translations, passedVerification: true };
+    },
+
+    async runCouncilOnUpdate(wsId, updateId, { preset = null, forceFullCouncil = true } = {}) {
+      const { user, role } = assertMember(wsId, TECH_ROLES);
+      await delay(750);
+      const path = `${wsPath(wsId)}/updates/${updateId}`;
+      const existing = store.get(path);
+      if (!existing) throw new Error('Update not found');
+
+      const ws = store.get(wsPath(wsId));
+      const activePreset = preset || existing.councilReview?.preset || ws?.aiConfig?.defaultPreset || 'detailed_brief';
+      const base = existing.draftSummary || existing.summary || heuristicTranslate(existing);
+      const translations = existing.translations || {
+        en: {
+          headline: base.headline,
+          bullets: base.bullets || [],
+          detailedBreakdown: base.detailedBreakdown || base.bullets || [],
+        },
+        fr: base.fr || {
+          headline: base.headline,
+          bullets: base.bullets || [],
+          detailedBreakdown: base.detailedBreakdown || base.bullets || [],
+        },
+        ar: base.ar || heuristicTranslate(existing).ar,
+      };
+
+      const hasWarning = Boolean(existing.hasSemanticWarning);
+      const councilReview = {
+        tier: forceFullCouncil ? 'complex' : 'standard',
+        preset: activePreset,
+        overallVerdict: hasWarning ? 'needs_review' : 'passed',
+        confidence: hasWarning ? 62 : 96,
+        revisionLoops: hasWarning ? 1 : 0,
+        factCheckerFlags: hasWarning ? 1 : 0,
+        totalDurationMs: 740,
+        generatedAt: Date.now(),
+        agents: [
+          {
+            role: 'factChecker',
+            status: hasWarning ? 'flag' : 'pass',
+            confidence: hasWarning ? 45 : 98,
+            issues: hasWarning ? ['Detected claim requiring manual confirmation against diff.'] : [],
+            suggestions: hasWarning ? ['Review highlighted wording before publishing.'] : ['All claims verified against commit diff.'],
+            provider: 'gemini',
+            model: 'gemini-2.5-flash',
+          },
+          {
+            role: 'clarity',
+            status: 'pass',
+            confidence: 95,
+            issues: [],
+            suggestions: ['Plain language reads cleanly for non-technical stakeholders.'],
+            provider: 'gemini',
+            model: 'gemini-2.5-flash',
+          },
+          {
+            role: 'antiMonotony',
+            status: 'pass',
+            confidence: 94,
+            issues: [],
+            suggestions: ['Headline phrasing is distinct from recent workspace updates.'],
+            provider: 'gemini',
+            model: 'gemini-2.5-flash',
+          },
+          {
+            role: 'businessImpact',
+            status: 'pass',
+            confidence: 96,
+            issues: [],
+            suggestions: ['Clear customer and operational outcome highlighted.'],
+            provider: 'gemini',
+            model: 'gemini-2.5-flash',
+          },
+          {
+            role: 'redactor',
+            status: 'pass',
+            confidence: 99,
+            issues: [],
+            suggestions: ['Zero internal file paths, secrets, or stack traces leaked.'],
+            provider: 'gemini',
+            model: 'gemini-2.5-flash',
+          },
+          {
+            role: 'leadEditor',
+            status: 'pass',
+            confidence: 97,
+            issues: [],
+            suggestions: ['Synthesized final brief in EN, FR, and AR with zero Markdown tokens.'],
+            provider: 'gemini',
+            model: 'gemini-2.5-pro',
+          },
+        ],
+      };
+
+      const autoPublishEnabled = ws?.aiConfig?.autoPublishCleanUpdates !== false;
+      const shouldAutoPub = autoPublishEnabled && !hasWarning && existing.publishStatus !== 'published';
+      const patch = {
+        councilReview,
+        translations,
+        summary: { ...base, translations, preset: activePreset, source: 'council', reviewed: true },
+        draftSummary: { ...base, translations, preset: activePreset, source: 'council', reviewed: true },
+      };
+      if (shouldAutoPub) {
+        patch.publishStatus = 'published';
+        patch.publishedSummary = patch.summary;
+        patch.publishedByUid = 'system:council';
+        patch.publishedByName = 'DevBrief Council';
+        patch.publishedAt = Date.now();
+      }
+      store.update(path, patch);
+      auditLog(wsId, {
+        action: shouldAutoPub ? 'update.auto_published' : 'update.regenerated',
+        actorUid: shouldAutoPub ? 'system:council' : user.uid,
+        actorName: shouldAutoPub ? 'DevBrief Council' : user.displayName,
+        actorRole: role,
+        targetType: 'update',
+        targetId: updateId,
+        summary: `Ran Full AI Council on update ${updateId} (${councilReview.overallVerdict})`,
+      });
+      return { ok: true, councilReview, autoPublished: shouldAutoPub };
+    },
+
+    async updateWorkspaceAiConfig(wsId, patch = {}) {
+      const { user, role } = assertMember(wsId, ['lead_dev']);
+      const ws = store.get(wsPath(wsId));
+      const nextAiConfig = {
+        ...(ws?.aiConfig || {}),
+        ...(typeof patch.autoPublishCleanUpdates === 'boolean'
+          ? { autoPublishCleanUpdates: patch.autoPublishCleanUpdates }
+          : {}),
+        ...(patch.defaultPreset ? { defaultPreset: patch.defaultPreset } : {}),
+        ...(patch.roleModels ? { roleModels: patch.roleModels } : {}),
+        updatedAt: Date.now(),
+        updatedBy: user.uid,
+      };
+      store.update(wsPath(wsId), { aiConfig: nextAiConfig });
+      auditLog(wsId, {
+        action: 'workspace.ai_config_updated',
+        actorUid: user.uid,
+        actorName: user.displayName,
+        actorRole: role,
+        targetType: 'workspace',
+        targetId: wsId,
+        summary: 'Updated AI Council & Presets workspace settings',
+      });
+      return { ok: true, aiConfig: nextAiConfig };
+    },
+
     subscribeComments(wsId, updateId, cb) {
       return store.watch(() => store.list(`${wsPath(wsId)}/updates/${updateId}/comments`).sort(byAsc('createdAt')), cb);
     },

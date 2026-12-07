@@ -82,8 +82,17 @@ export const MILESTONE_STATUSES = [
   { value: 'completed', label: 'Completed', tone: 'emerald' },
 ];
 
+export const COUNCIL_PRESET_OPTIONS = [
+  { id: 'detailed_brief', labelKey: 'council.preset.detailed_brief' },
+  { id: 'executive_brief', labelKey: 'council.preset.executive_brief' },
+  { id: 'client_friendly', labelKey: 'council.preset.client_friendly' },
+  { id: 'launch_milestone', labelKey: 'council.preset.launch_milestone' },
+  { id: 'technical_stakeholder', labelKey: 'council.preset.technical_stakeholder' },
+];
+
 export const AUDIT_ACTION_META = {
   'update.published': { label: 'Published', tone: 'emerald' },
+  'update.auto_published': { label: 'Auto-published', tone: 'emerald' },
   'update.approved': { label: 'Approved', tone: 'emerald' },
   'update.tweaks_requested': { label: 'Tweaks requested', tone: 'amber' },
   'update.deleted': { label: 'Post deleted', tone: 'rose' },
@@ -94,4 +103,5 @@ export const AUDIT_ACTION_META = {
   'member.invited': { label: 'Member invited', tone: 'sky' },
   'member.removed': { label: 'Member removed', tone: 'rose' },
   'workspace.plan_changed': { label: 'Plan changed', tone: 'brand' },
+  'workspace.ai_config_updated': { label: 'AI Council updated', tone: 'violet' },
 };

@@ -15,7 +15,8 @@ import { Button } from '@/components/ui/Button';
 import { DirectShareActions } from '@/components/ui/DirectShareMenu';
 import { ConfirmActionModal } from '@/components/ui/ConfirmActionModal';
 import { AISummary, AISourceTag } from './AISummary';
-import { DraftPublishPanel, PublishedProvenanceBar } from './DraftPublishPanel';
+import { CouncilReviewCard } from './CouncilReviewCard';
+import { DraftPublishPanel, PresetToolbar, PublishedProvenanceBar } from './DraftPublishPanel';
 import { TechnicalDetails } from './TechnicalDetails';
 import { ReactionBar } from './ReactionBar';
 import { CommentThread } from './CommentThread';
@@ -125,6 +126,8 @@ export const FeedCard = memo(function FeedCard({ update, highlighted = false, fo
 
       {showTechnical ? <TechnicalDetails update={update} /> : <AISummary summary={activeSummary} update={update} />}
 
+      {showTechnical && <CouncilReviewCard update={update} />}
+      {showTechnical && !isDraft && <PresetToolbar update={update} compact />}
       {isDeveloper && isDraft && <DraftPublishPanel update={update} />}
       {isDeveloper && !isDraft && <PublishedProvenanceBar update={update} />}
 

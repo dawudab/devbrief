@@ -15,7 +15,8 @@ export function UpdateDetailSheet({ update, open, onClose }) {
 
   if (!update) return null;
 
-  const display = localizedSummary(update.summary, update, lang);
+  const activeSummary = isDeveloper ? (update.draftSummary || update.summary) : (update.publishedSummary || update.summary);
+  const display = localizedSummary(activeSummary, update, lang);
   const impact = IMPACT_META[display?.impact] || IMPACT_META.maintenance;
   const ImpactIcon = impact.icon;
   const impactKey = IMPACT_META[display?.impact] ? display.impact : 'maintenance';
@@ -89,7 +90,7 @@ export function UpdateDetailSheet({ update, open, onClose }) {
             <p className="flex items-center gap-1.5 text-xs font-medium text-ink-500 dark:text-slate-400">
               <Layers className="h-3.5 w-3.5" /> {t('feed.breakdownArea')}
             </p>
-            <p className="mt-1 text-sm font-semibold text-ink-900 dark:text-slate-100">{display?.area || '—'}</p>
+            <p className="mt-1 text-sm font-semibold text-ink-900 dark:text-slate-100">{sanitizeMarkdown(display?.area) || '—'}</p>
             {filesChanged != null && (
               <p className="mt-0.5 text-xs text-ink-500 dark:text-slate-400">{t('feed.breakdownFilesCount', { count: filesChanged })}</p>
             )}

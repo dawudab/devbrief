@@ -1,13 +1,87 @@
 import { useMemo, useState } from 'react';
-import { AlertTriangle, CheckCircle2, Edit3, EyeOff, Save, Send, ShieldCheck, X } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Edit3, EyeOff, Loader2, Save, Send, ShieldCheck, Wand2, X } from 'lucide-react';
 import { detectSemanticMismatch } from '@shared/translator-core.js';
 import { backend } from '@/lib/data';
 import { useWorkspace } from '@/context/WorkspaceContext';
 import { useLanguage } from '@/context/LanguageContext';
 import { useToast } from '@/context/ToastContext';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
+import { COUNCIL_PRESET_OPTIONS } from '@/lib/constants';
 import { Button } from '@/components/ui/Button';
 import { cn } from '@/lib/utils';
+
+export function PresetToolbar({ update, compact = false }) {
+  const { workspaceId, isDeveloper } = useWorkspace();
+  const { t } = useLanguage();
+  const toast = useToast();
+  const isOnline = useOnlineStatus();
+  const [restylingPreset, setRestylingPreset] = useState(null);
+
+  if (!isDeveloper) return null;
+
+  const activePreset =
+    update?.councilReview?.preset ||
+    update?.draftSummary?.preset ||
+    update?.summary?.preset ||
+    'detailed_brief';
+
+  const handleSelectPreset = async (presetId) => {
+    if (!isOnline || restylingPreset || presetId === activePreset) return;
+    setRestylingPreset(presetId);
+    try {
+      await backend.restyleUpdateWithPreset(workspaceId, update.id, presetId);
+      toast.success(t('council.restyleSuccess', { preset: t(`council.preset.${presetId}`) }));
+    } catch (err) {
+      toast.error(err);
+    } finally {
+      setRestylingPreset(null);
+    }
+  };
+
+  return (
+    <div
+      className={cn(
+        'flex flex-wrap items-center gap-1.5',
+        compact
+          ? 'mt-2.5'
+          : 'rounded-xl bg-white/80 px-2.5 py-2 ring-1 ring-inset ring-amber-200/70 dark:bg-slate-900/70 dark:ring-slate-800',
+      )}
+      role="group"
+      aria-label={t('council.presetToolbarLabel')}
+    >
+      <span className="inline-flex items-center gap-1 pe-1 text-[11px] font-semibold text-ink-500 dark:text-slate-400">
+        {restylingPreset ? (
+          <Loader2 className="h-3 w-3 animate-spin text-brand-600 dark:text-brand-400" aria-hidden="true" />
+        ) : (
+          <Wand2 className="h-3 w-3 text-brand-600 dark:text-brand-400" aria-hidden="true" />
+        )}
+        {t('council.stylePreset')}
+      </span>
+      {COUNCIL_PRESET_OPTIONS.map((opt) => {
+        const isActive = activePreset === opt.id;
+        const isBusyThis = restylingPreset === opt.id;
+        return (
+          <button
+            key={opt.id}
+            type="button"
+            disabled={!isOnline || Boolean(restylingPreset)}
+            aria-pressed={isActive}
+            onClick={() => handleSelectPreset(opt.id)}
+            className={cn(
+              'inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 disabled:opacity-60',
+              isActive
+                ? 'bg-brand-600 text-white shadow-xs dark:bg-brand-500'
+                : 'bg-slate-100 text-ink-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700',
+            )}
+          >
+            {isBusyThis && <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />}
+            <span>{t(opt.labelKey)}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
 
 function buildCandidateSummary(baseSummary, headline, bulletsText) {
   const cleanHeadline = headline.trim() || baseSummary?.headline || '';
@@ -126,6 +200,8 @@ export function DraftPublishPanel({ update }) {
           </Button>
         </div>
       </div>
+
+      <PresetToolbar update={update} />
 
       {editing && (
         <div className="space-y-3 rounded-xl bg-white p-3 ring-1 ring-inset ring-amber-200/80 dark:bg-slate-900 dark:ring-slate-800">

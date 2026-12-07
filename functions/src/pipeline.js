@@ -2,12 +2,23 @@ import { logger } from 'firebase-functions';
 import { onDocumentCreated } from 'firebase-functions/v2/firestore';
 import { FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { db } from './admin.js';
+import { writeAuditLog } from './audit.js';
+import { compileMultiCommitChange } from './ai/complexity.js';
+import { runAdaptiveCouncil } from './ai/council.js';
 import { buildUpdateDoc } from './shared/github-events.js';
 import { matchesMasterRepo } from './shared/master-repo.js';
 import { heuristicTranslate } from './shared/translator-core.js';
 import { createGitHubApp } from './github.js';
 import { translateChange } from './translator.js';
-import { AI_INCLUDE_DIFFS, GEMINI_API_KEY, GEMINI_MODEL, GITHUB_APP_ID, GITHUB_PRIVATE_KEY } from './config.js';
+import {
+  AI_INCLUDE_DIFFS,
+  GEMINI_API_KEY,
+  GEMINI_FAST_MODEL,
+  GEMINI_MODEL,
+  GEMINI_STRONG_MODEL,
+  GITHUB_APP_ID,
+  GITHUB_PRIVATE_KEY,
+} from './config.js';
 
 const SKIP_DIFF = /(^|\/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|.*\.min\.(js|css)|.*\.(png|jpe?g|gif|svg|ico|woff2?|pdf))$/i;
 
@@ -53,9 +64,63 @@ export function translate(change, customAi = null) {
   return translateChange(change, { apiKey: GEMINI_API_KEY.value(), model: GEMINI_MODEL.value(), customAi });
 }
 
+export function getCouncilDefaults() {
+  return {
+    geminiApiKey: GEMINI_API_KEY.value(),
+    fastModel: GEMINI_FAST_MODEL.value() || GEMINI_MODEL.value() || 'gemini-2.5-flash',
+    strongModel: GEMINI_STRONG_MODEL.value() || GEMINI_MODEL.value() || 'gemini-2.5-pro',
+  };
+}
+
 export async function getCustomAiConfig(workspaceId) {
   const snap = await db.doc(`workspaces/${workspaceId}/private/aiConfig`).get();
   return snap.exists ? snap.data() : null;
+}
+
+export async function getMergedAiConfig(workspaceId, ws = null) {
+  const [privateCfg, wsData] = await Promise.all([
+    getCustomAiConfig(workspaceId),
+    ws ? Promise.resolve(ws) : db.doc(`workspaces/${workspaceId}`).get().then((s) => s.data() || {}),
+  ]);
+  return {
+    ...(wsData?.aiConfig || {}),
+    ...(privateCfg || {}),
+    roleModels: {
+      ...(wsData?.aiConfig?.roleModels || {}),
+      ...(privateCfg?.roleModels || {}),
+    },
+  };
+}
+
+export async function getRecentUpdatesForCouncil(workspaceId, maxCount = 8) {
+  try {
+    const snap = await db
+      .collection(`workspaces/${workspaceId}/updates`)
+      .orderBy('createdAt', 'desc')
+      .limit(maxCount)
+      .get();
+    return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+  } catch {
+    return [];
+  }
+}
+
+export async function runCouncilForWorkspace(
+  workspaceId,
+  change,
+  { ws = null, preset = null, forceFullCouncil = false } = {},
+) {
+  const [aiConfig, recentUpdates] = await Promise.all([
+    getMergedAiConfig(workspaceId, ws),
+    getRecentUpdatesForCouncil(workspaceId, 8),
+  ]);
+  return runAdaptiveCouncil(change, {
+    aiConfig,
+    recentUpdates,
+    preset,
+    forceFullCouncil,
+    defaults: getCouncilDefaults(),
+  });
 }
 
 /**
@@ -178,23 +243,59 @@ export const processWebhookLog = onDocumentCreated(
         return;
       }
 
-      const change = await enrichChange(log.change, log.installationId);
-      const customAi = await getCustomAiConfig(workspaceId);
-      const summary = await translate(change, customAi);
+      const enriched = await enrichChange(log.change, log.installationId);
+      const compiledChange = compileMultiCommitChange(enriched) || enriched;
+      const { summary, translations, councilReview, autoPublish } = await runCouncilForWorkspace(
+        workspaceId,
+        compiledChange,
+        { ws },
+      );
+
       const updateRef = db.doc(`workspaces/${workspaceId}/updates/${log.deliveryId}`);
       const observedAt = log.createdAtMs || Date.now();
       const createdAt = log.createdAtMs ? Timestamp.fromMillis(log.createdAtMs) : FieldValue.serverTimestamp();
-      await updateRef.set(
-        {
-          ...buildUpdateDoc(change, summary, { deliveryId: log.deliveryId, observedAt, publishStatus: 'draft' }),
-          approvalStatus: 'pending',
-          createdAt,
-        },
-        { merge: true },
-      );
+      const baseDoc = buildUpdateDoc(compiledChange, summary, {
+        deliveryId: log.deliveryId,
+        observedAt,
+        publishStatus: autoPublish ? 'published' : 'draft',
+      });
+
+      const updatePayload = {
+        ...baseDoc,
+        translations,
+        councilReview,
+        preset: councilReview.preset,
+        compiledCommitCount: compiledChange.compiledCommitCount || (compiledChange.commits || []).length,
+        approvalStatus: 'pending',
+        createdAt,
+        ...(autoPublish
+          ? {
+              publishStatus: 'published',
+              publishedSummary: summary,
+              publishedByUid: 'system:council',
+              publishedByName: 'DevBrief Council',
+              publishedAt: FieldValue.serverTimestamp(),
+            }
+          : {}),
+      };
+
+      await updateRef.set(updatePayload, { merge: true });
+
+      if (autoPublish) {
+        await writeAuditLog(workspaceId, {
+          action: 'update.auto_published',
+          actorUid: 'system:council',
+          actorName: 'DevBrief Council',
+          actorRole: 'system',
+          targetType: 'update',
+          targetId: log.deliveryId,
+          summary: `Auto-published "${summary.headline}" after ${councilReview.tier} council pass (${councilReview.confidence}% confidence, 0 flags)`,
+        });
+      }
+
       await logRef.update({
         status: 'processed',
-        message: `Translated ${change.commits.length} commit(s) on ${change.branch} via ${summary.source}`,
+        message: `Council (${councilReview.tier}) ${autoPublish ? 'auto-published' : 'held as draft'} · ${(compiledChange.commits || []).length} commit(s) on ${compiledChange.branch}`,
         durationMs: Date.now() - started,
         change: FieldValue.delete(),
       });

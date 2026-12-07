@@ -975,9 +975,22 @@ export function withSemanticCheck(summary, source) {
 }
 
 
-/** Returns `{ headline, bullets, detailedBreakdown, ... }` in the requested UI language (`'ar'` or `'en'`). */
+/** Returns `{ headline, bullets, detailedBreakdown, ... }` in the requested UI language (`'en'`, `'fr'`, or `'ar'`). */
 export function localizedSummary(summary, changeOrUpdate, lang = 'en') {
   if (!summary) return null;
+  const translations = summary.translations || changeOrUpdate?.translations || null;
+  const tr = translations?.[lang];
+  if (tr?.headline && Array.isArray(tr?.bullets) && tr.bullets.length) {
+    return {
+      ...summary,
+      headline: tr.headline,
+      bullets: tr.bullets,
+      detailedBreakdown:
+        Array.isArray(tr.detailedBreakdown) && tr.detailedBreakdown.length
+          ? tr.detailedBreakdown
+          : tr.bullets,
+    };
+  }
   const fallback = changeOrUpdate ? heuristicTranslate(changeOrUpdate) : null;
   if (lang === 'ar') {
     if (summary.ar?.headline && Array.isArray(summary.ar?.bullets) && summary.ar.bullets.length) {
@@ -1000,6 +1013,17 @@ export function localizedSummary(summary, changeOrUpdate, lang = 'en') {
       };
     }
     return summary;
+  }
+  if (lang === 'fr' && summary.fr?.headline && Array.isArray(summary.fr?.bullets) && summary.fr.bullets.length) {
+    return {
+      ...summary,
+      headline: summary.fr.headline,
+      bullets: summary.fr.bullets,
+      detailedBreakdown:
+        Array.isArray(summary.fr.detailedBreakdown) && summary.fr.detailedBreakdown.length
+          ? summary.fr.detailedBreakdown
+          : summary.fr.bullets,
+    };
   }
   return {
     ...summary,

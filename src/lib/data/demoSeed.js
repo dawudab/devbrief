@@ -81,6 +81,7 @@ function workspaceDoc({ name, inviteCode, repo, links, businessProfile, now }) {
     inviteCode,
     businessProfile: businessProfile || { tagline: '', industry: '' },
     workspaceLinks: links || { productionUrl: '', stagingUrl: '', designUrl: '' },
+    aiConfig: { autoPublishCleanUpdates: true, defaultPreset: 'detailed_brief', roleModels: {} },
     deletionRequest: null,
     ticketCounter: 0,
     createdAt: now - 30 * DAY,
@@ -117,6 +118,127 @@ function seedMembers(docs, wsId, now) {
   }
 }
 
+function buildDemoTranslations(summary) {
+  const en = {
+    headline: summary.headline,
+    bullets: summary.bullets || [],
+    detailedBreakdown: summary.detailedBreakdown || summary.bullets || [],
+  };
+  const ar = summary.ar || {
+    headline: summary.headline,
+    bullets: summary.bullets || [],
+    detailedBreakdown: summary.detailedBreakdown || summary.bullets || [],
+  };
+  const frHeadlineMap = {
+    feature: 'Nouvelle fonctionnalité livrée',
+    fix: 'Correctif déployé',
+    improvement: 'Amélioration déployée',
+    security: 'Renforcement de la sécurité',
+    maintenance: 'Mise à jour de maintenance',
+  };
+  const frPrefix = frHeadlineMap[summary.impact] || 'Mise à jour produit';
+  const fr = {
+    headline: `${frPrefix} : ${summary.area || 'application'} — ${summary.headline}`,
+    bullets: (summary.bullets || []).map((b, idx) =>
+      idx === 0
+        ? `Changement vérifié : ${b}`
+        : idx === 1
+          ? `Impact client : ${b}`
+          : `Qualité et suivi : ${b}`,
+    ),
+    detailedBreakdown: (summary.detailedBreakdown || summary.bullets || []).map(
+      (item, idx) => `Point ${idx + 1} : ${item}`,
+    ),
+  };
+  return { en, fr, ar };
+}
+
+function buildDemoCouncilReview(change, isPublished, atMs, i) {
+  const tier = !isPublished ? 'complex' : change.kind === 'pull_request_merged' ? 'complex' : i % 3 === 0 ? 'simple' : 'standard';
+  const isClean = isPublished;
+  const baseAgents = [
+    {
+      role: 'factChecker',
+      status: isClean ? 'pass' : 'flag',
+      confidence: isClean ? 98 : 64,
+      issues: isClean ? [] : ['One detail should be double-checked against the latest commit diff before publishing.'],
+      suggestions: isClean ? ['Every claim matches the committed files and PR scope.'] : ['Confirm scope wording or click Run Full Council.'],
+      provider: 'gemini',
+      model: 'gemini-2.5-flash',
+    },
+    {
+      role: 'clarity',
+      status: 'pass',
+      confidence: 95,
+      issues: [],
+      suggestions: ['Removed technical jargon so non-technical owners can scan in seconds.'],
+      provider: 'gemini',
+      model: 'gemini-2.5-flash',
+    },
+    {
+      role: 'antiMonotony',
+      status: isClean && i % 4 === 0 ? 'revise' : 'pass',
+      confidence: 94,
+      issues: [],
+      suggestions: ['Varied headline phrasing from the previous 8 workspace updates.'],
+      provider: 'gemini',
+      model: 'gemini-2.5-flash',
+    },
+  ];
+  if (tier === 'complex') {
+    baseAgents.push(
+      {
+        role: 'businessImpact',
+        status: 'pass',
+        confidence: 96,
+        issues: [],
+        suggestions: ['Highlighted clear customer and revenue-path impact.'],
+        provider: 'gemini',
+        model: 'gemini-2.5-flash',
+      },
+      {
+        role: 'redactor',
+        status: 'pass',
+        confidence: 99,
+        issues: [],
+        suggestions: ['Confirmed zero internal paths, tokens, or stack traces exposed.'],
+        provider: 'gemini',
+        model: 'gemini-2.5-flash',
+      },
+      {
+        role: 'leadEditor',
+        status: 'pass',
+        confidence: isClean ? 97 : 78,
+        issues: [],
+        suggestions: ['Synthesized EN, FR, and AR briefs with clean plain-language formatting.'],
+        provider: 'gemini',
+        model: 'gemini-2.5-pro',
+      },
+    );
+  } else if (tier === 'standard') {
+    baseAgents.push({
+      role: 'leadEditor',
+      status: 'pass',
+      confidence: 96,
+      issues: [],
+      suggestions: ['Synthesized final trilingual brief after parallel critic checks.'],
+      provider: 'gemini',
+      model: 'gemini-2.5-pro',
+    });
+  }
+  return {
+    tier,
+    preset: 'detailed_brief',
+    overallVerdict: isClean ? 'passed' : 'needs_review',
+    confidence: isClean ? (tier === 'complex' ? 97 : 95) : 68,
+    revisionLoops: !isClean ? 1 : i % 5 === 0 ? 1 : 0,
+    factCheckerFlags: isClean ? 0 : 1,
+    agents: baseAgents,
+    totalDurationMs: tier === 'simple' ? 420 : tier === 'standard' ? 980 : 1640,
+    generatedAt: atMs + 2000,
+  };
+}
+
 function seedUpdates(docs, wsId, repo, scenarioIdx, now) {
   const ids = [];
   scenarioIdx.forEach(([idx, ago, approval = 'pending', publishStatus = 'published'], i) => {
@@ -129,12 +251,25 @@ function seedUpdates(docs, wsId, repo, scenarioIdx, now) {
     }
     const id = generateId();
     const deliveryId = crypto.randomUUID();
-    const summary = heuristicTranslate(change);
+    const rawSummary = heuristicTranslate(change);
+    const translations = buildDemoTranslations(rawSummary);
+    const summary = {
+      ...rawSummary,
+      fr: translations.fr,
+      ar: translations.ar,
+      translations,
+      preset: 'detailed_brief',
+      source: 'council',
+      reviewed: true,
+    };
     const isPublished = publishStatus === 'published';
+    const councilReview = buildDemoCouncilReview(change, isPublished, at.getTime(), i);
     docs[`workspaces/${wsId}/updates/${id}`] = {
       ...buildUpdateDoc(change, summary, { deliveryId, observedAt: at.getTime(), publishStatus }),
-      publishedByUid: isPublished ? DEMO_PERSONAS.lead_dev.uid : null,
-      publishedByName: isPublished ? DEMO_PERSONAS.lead_dev.displayName : null,
+      translations,
+      councilReview,
+      publishedByUid: isPublished ? (i % 2 === 0 ? 'system:council' : DEMO_PERSONAS.lead_dev.uid) : null,
+      publishedByName: isPublished ? (i % 2 === 0 ? 'DevBrief Council' : DEMO_PERSONAS.lead_dev.displayName) : null,
       publishedAt: isPublished ? at.getTime() + 5 * MIN : null,
       approvalStatus: approval,
       approvedBy: approval === 'approved' ? { uid: DEMO_PERSONAS.owner.uid, name: DEMO_PERSONAS.owner.displayName } : null,

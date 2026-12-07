@@ -15,6 +15,9 @@ export {
   retranslateAllUpdates,
   translatePreview,
   simulateEvent,
+  restyleUpdateWithPreset,
+  runCouncilOnUpdate,
+  updateWorkspaceAiConfig,
 } from './src/callables.js';
 export { adminLogin } from './src/adminAuth.js';
 export {

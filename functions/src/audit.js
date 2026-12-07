@@ -3,6 +3,7 @@ import { db } from './admin.js';
 
 export const AUDIT_ACTIONS = [
   'update.published',
+  'update.auto_published',
   'update.approved',
   'update.tweaks_requested',
   'update.deleted',
@@ -12,6 +13,8 @@ export const AUDIT_ACTIONS = [
   'member.role_changed',
   'member.invited',
   'member.removed',
+  'workspace.plan_changed',
+  'workspace.ai_config_updated',
 ];
 
 export function resolveActorName(request, ws, userData) {
