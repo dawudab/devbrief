@@ -14,18 +14,12 @@ export const COUNCIL_ROLES = [
 ];
 
 export const STAGE_MAX_TOKENS = {
-  drafter: 1800,
-  critics: 2200,
-  leadEditor: 2800,
+  drafter: 4096,
+  critics: 4096,
+  leadEditor: 6144,
 };
 
-export const STAGE_REASONING_EFFORT = {
-  drafter: 'minimal',
-  critics: 'low',
-  leadEditor: 'minimal',
-};
-
-export const CANDIDATE_TIMEOUT_MS = 22_000;
+export const CANDIDATE_TIMEOUT_MS = 30_000;
 export const OPENROUTER_FREE_MODEL = 'openrouter/free';
 export const OPENCODE_FREE_MODELS = ['deepseek-v4.1-flash-free', 'nemotron-3-ultra-free', 'beam-free'];
 
@@ -379,18 +373,19 @@ async function callOpenAICompatibleAdapter({
   userPrompt,
   temperature,
   maxTokens,
-  reasoningEffort = null,
+  reasoningParam = null,
   timeoutMs = CANDIDATE_TIMEOUT_MS,
   fetchImpl,
   returnRawMeta = false,
   retriedReasoning = false,
 }) {
+  const isOpenRouter = provider === 'openrouter';
   const payload = {
     model,
     temperature,
     ...(maxTokens ? { max_tokens: maxTokens } : {}),
-    ...(provider === 'openrouter' && reasoningEffort ? { reasoning: { effort: reasoningEffort } } : {}),
-    response_format: { type: 'json_object' },
+    ...(isOpenRouter && reasoningParam ? { reasoning: reasoningParam } : {}),
+    ...(!isOpenRouter ? { response_format: { type: 'json_object' } } : {}),
     messages: [
       {
         role: 'system',
@@ -413,14 +408,14 @@ async function callOpenAICompatibleAdapter({
   if (!res.ok) {
     const errText = (await res.text()).slice(0, 300);
     if (
-      provider === 'openrouter' &&
+      isOpenRouter &&
       res.status === 400 &&
       !retriedReasoning &&
-      /reasoning/i.test(errText)
+      /(reasoning|cannot be disabled)/i.test(errText)
     ) {
-      logger.warn('OpenRouter rejected reasoning parameter (400); retrying once with minimal/default reasoning', {
+      logger.warn('OpenRouter rejected reasoning config (400); retrying once with effort: minimal', {
         model,
-        previousEffort: reasoningEffort,
+        previousReasoning: reasoningParam,
       });
       return callOpenAICompatibleAdapter({
         apiKey,
@@ -432,7 +427,7 @@ async function callOpenAICompatibleAdapter({
         userPrompt,
         temperature,
         maxTokens: Math.max(maxTokens || 512, 512),
-        reasoningEffort: reasoningEffort === 'minimal' ? null : 'minimal',
+        reasoningParam: reasoningParam?.effort === 'minimal' ? null : { effort: 'minimal' },
         timeoutMs,
         fetchImpl,
         returnRawMeta,
@@ -448,7 +443,23 @@ async function callOpenAICompatibleAdapter({
   const data = await res.json();
   const choice = data.choices?.[0];
   const text = choice?.message?.content;
-  if (!text || !String(text).trim()) {
+
+  let parsed = null;
+  if (text && String(text).trim()) {
+    parsed = extractJson(text);
+  } else if (choice?.finish_reason === 'stop' && choice?.message?.reasoning && String(choice.message.reasoning).trim()) {
+    // Smart recovery: some OpenRouter models emit final JSON inside `reasoning` with finish_reason: 'stop'
+    try {
+      const recovered = extractJson(choice.message.reasoning);
+      if (recovered && typeof recovered === 'object' && !Array.isArray(recovered)) {
+        parsed = recovered;
+      }
+    } catch {
+      // fall through to empty content error
+    }
+  }
+
+  if (!parsed) {
     const spentOnReasoning = Boolean(choice?.message?.reasoning) || choice?.finish_reason === 'length';
     const err = new Error(
       spentOnReasoning
@@ -459,7 +470,7 @@ async function callOpenAICompatibleAdapter({
     err.isReasoningExhausted = spentOnReasoning;
     throw err;
   }
-  const parsed = extractJson(text);
+
   if (returnRawMeta) {
     return { parsed, actualModel: data.model || model };
   }
@@ -574,9 +585,26 @@ function buildStageFailoverChain({ role, excludeProvider, excludeModel, defaults
   return candidates;
 }
 
+function shortAttemptError(err) {
+  if (!err) return 'error';
+  if (err.status) return String(err.status);
+  if (err.isReasoningExhausted) return 'empty content';
+  if (err.name === 'TimeoutError' || err.name === 'AbortError' || /timeout|aborted/i.test(String(err.message || ''))) {
+    return 'timeout';
+  }
+  if (err.isMalformedJson) return 'bad JSON';
+  return String(err.message || 'error').slice(0, 40);
+}
+
+function shortModelName(model = '') {
+  const parts = String(model || '').split('/');
+  return parts[parts.length - 1] || model;
+}
+
 /**
- * Provider-agnostic role/stage model invocation with 22s per-candidate timeout,
- * max_tokens cap, 1-shot malformed-JSON retry, and fast free-model failover.
+ * Provider-agnostic role/stage model invocation with 30s per-candidate timeout,
+ * max_tokens headroom, reasoning disabled by default on OpenRouter (auto-retrying
+ * effort: 'minimal' on 400 mandatory reasoning), and stage-level failure diagnostics.
  */
 export async function invokeRoleModel({
   role,
@@ -595,8 +623,8 @@ export async function invokeRoleModel({
 }) {
   const started = Date.now();
   const stage = stageForRole(role);
-  const resolvedMaxTokens = maxTokens || STAGE_MAX_TOKENS[stage] || 2200;
-  const resolvedReasoningEffort = STAGE_REASONING_EFFORT[stage] || 'minimal';
+  const resolvedMaxTokens = maxTokens || STAGE_MAX_TOKENS[stage] || 4096;
+  const defaultReasoningParam = { enabled: false };
   const resolved = resolveRoleModel({ role, complexity, aiConfig, defaults, env, keyContext });
 
   if (typeof defaults?.mockInvoke === 'function') {
@@ -649,7 +677,7 @@ export async function invokeRoleModel({
       userPrompt,
       temperature,
       maxTokens: resolvedMaxTokens,
-      reasoningEffort: resolvedReasoningEffort,
+      reasoningParam: defaultReasoningParam,
       timeoutMs,
       jsonSchema,
       fetchImpl,
@@ -671,6 +699,7 @@ export async function invokeRoleModel({
 
     if (!isRetryableFailoverError(primaryErr)) throw primaryErr;
 
+    const attempts = [`${shortModelName(resolved.model)} (${shortAttemptError(primaryErr)})`];
     const failoverChain = buildStageFailoverChain({
       role,
       excludeProvider: resolved.provider,
@@ -700,7 +729,7 @@ export async function invokeRoleModel({
           userPrompt,
           temperature,
           maxTokens: resolvedMaxTokens,
-          reasoningEffort: resolvedReasoningEffort,
+          reasoningParam: defaultReasoningParam,
           timeoutMs,
           jsonSchema,
           fetchImpl,
@@ -721,6 +750,7 @@ export async function invokeRoleModel({
           billingSource: candidate.billingSource,
         };
       } catch (fbErr) {
+        attempts.push(`${shortModelName(candidate.model)} (${shortAttemptError(fbErr)})`);
         logger.warn('AI failover candidate failed', {
           role,
           stage,
@@ -733,7 +763,14 @@ export async function invokeRoleModel({
       }
     }
 
-    throw lastErr;
+    const summaryErr = makeProviderError(
+      `Stage [${stage}] failed: ${attempts.join(', ')}`,
+      lastErr?.status || primaryErr?.status || null,
+      lastErr?.provider || resolved.provider,
+    );
+    summaryErr.stage = stage;
+    summaryErr.attempts = attempts;
+    throw summaryErr;
   }
 }
 
@@ -790,7 +827,7 @@ export async function pingProviderModel({
       userPrompt: 'Ping',
       temperature: 0,
       maxTokens: 512,
-      reasoningEffort: 'minimal',
+      reasoningParam: { enabled: false },
       timeoutMs,
       fetchImpl,
       returnRawMeta: cleanProvider === 'openrouter' || cleanProvider === 'opencode' || cleanProvider === 'openai' || cleanProvider === 'deepseek',

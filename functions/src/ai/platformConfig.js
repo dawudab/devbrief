@@ -7,10 +7,10 @@ export const STAGE_IDS = ['drafter', 'critics', 'leadEditor'];
 
 export const RECOMMENDED_STAGE_MODELS = {
   drafter: {
-    primary: 'openrouter:recursive/flint-v1.1:free',
+    primary: 'openrouter:nvidia/nemotron-3.5-lightning:free',
     fallbacks: [
       'openrouter:baidu/ernie-5.5-flash-preview:free',
-      'openrouter:nvidia/nemotron-3.5-lightning:free',
+      'openrouter:nvidia/nemotron-3.5-super-vl:free',
       'openrouter:openrouter/free',
     ],
   },

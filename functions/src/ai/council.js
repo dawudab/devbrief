@@ -623,11 +623,14 @@ Return JSON { headline, bullets[3], detailedBreakdown[], impact, area, risk, rev
     };
   } catch (err) {
     if (err?.isByokError) throw err;
-    const exactReason = err?.status
-      ? `HTTP ${err.status}: ${err.message}`
-      : String(err?.message || 'All remote providers unreachable or rate-limited');
+    const exactReason = String(err?.message || '').startsWith('Stage [')
+      ? err.message
+      : err?.status
+        ? `HTTP ${err.status}: ${err.message}`
+        : String(err?.message || 'All remote providers unreachable or rate-limited');
     logger.warn('All remote AI providers failed; falling back to deterministic grounded translator', {
       status: err?.status || null,
+      stage: err?.stage || null,
       error: err?.message,
     });
     return buildDeterministicFallbackResult(exactReason);

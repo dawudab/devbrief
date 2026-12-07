@@ -120,9 +120,9 @@ test('keyVault: AES-256-GCM encrypt/decrypt round-trip, tamper rejection, and ke
 
 // ---- 2. Zero-Gemini Default Pool, 22s Timeout, Token Caps & Exact Fallback Reason ----------------
 
-test('modelRouter: routes stage free models with 22s timeout, max_tokens caps, reasoning failover, and zero opencode default', async () => {
-  assert.equal(CANDIDATE_TIMEOUT_MS, 22_000);
-  assert.deepEqual(STAGE_MAX_TOKENS, { drafter: 1800, critics: 2200, leadEditor: 2800 });
+test('modelRouter: routes stage free models with 30s timeout, high max_tokens, reasoning disabled default, 400 retry, and reasoning JSON recovery', async () => {
+  assert.equal(CANDIDATE_TIMEOUT_MS, 30_000);
+  assert.deepEqual(STAGE_MAX_TOKENS, { drafter: 4096, critics: 4096, leadEditor: 6144 });
   for (const p of ['gemini', 'openrouter', 'opencode', 'deepseek', 'openai', 'anthropic']) {
     assert.equal(typeof PROVIDER_ADAPTERS[p], 'function', `Missing adapter for ${p}`);
   }
@@ -130,35 +130,41 @@ test('modelRouter: routes stage free models with 22s timeout, max_tokens caps, r
   const defaults = { geminiApiKey: 'gem-ignored', openrouterApiKey: 'or-key', opencodeApiKey: 'oc-optional' };
 
   // Never defaults to Gemini or OpenCode in default free fleet
-  assert.equal(resolveRoleModel({ role: 'drafter', defaults }).model, 'recursive/flint-v1.1:free');
+  assert.equal(resolveRoleModel({ role: 'drafter', defaults }).model, 'nvidia/nemotron-3.5-lightning:free');
   assert.equal(resolveRoleModel({ role: 'critics', defaults }).model, 'nvidia/nemotron-3-ultra-550b-a55b:free');
   assert.equal(resolveRoleModel({ role: 'leadEditor', defaults }).model, 'nvidia/nemotron-3.5-super-vl:free');
   const defaultCandidates = getRoleFreeFleetCandidates('drafter', defaults);
   assert.equal(defaultCandidates.some((c) => c.provider === 'opencode'), false);
 
-  // Verify max_tokens, reasoning effort, and empty-content reasoning exhaustion failing over cleanly
+  // 1. Default sends reasoning: { enabled: false }, NO response_format on OpenRouter, and recovers JSON from reasoning when finish_reason === 'stop'
   const seenRequests = [];
   const fakeFetch = async (url, init) => {
     const body = JSON.parse(init.body);
-    seenRequests.push({ model: body.model, max_tokens: body.max_tokens, reasoning: body.reasoning });
-    if (body.model === 'recursive/flint-v1.1:free') {
-      // Simulate model spending all max_tokens on reasoning with empty message.content
+    seenRequests.push(body);
+    if (body.model === 'nvidia/nemotron-3.5-lightning:free') {
+      // Simulate model spending all max_tokens on reasoning with finish_reason: 'length' (not recoverable -> failover)
       return {
         ok: true,
         status: 200,
         json: async () => ({
-          model: 'recursive/flint-v1.1:free',
-          choices: [{ finish_reason: 'length', message: { content: '', reasoning: 'long internal thought...' } }],
+          model: 'nvidia/nemotron-3.5-lightning:free',
+          choices: [{ finish_reason: 'length', message: { content: '', reasoning: 'truncated thinking...' } }],
         }),
       };
     }
     if (body.model === 'baidu/ernie-5.5-flash-preview:free') {
+      // Simulate content: null with finish_reason: 'stop' and valid JSON inside reasoning -> recovers cleanly!
       return {
         ok: true,
         status: 200,
         json: async () => ({
           model: 'baidu/ernie-5.5-flash-preview:free',
-          choices: [{ message: { content: '<think>reasoning</think>\n```json\n{"ok":true,"stage":"drafter"}\n```' } }],
+          choices: [
+            {
+              finish_reason: 'stop',
+              message: { content: null, reasoning: 'Final output:\n{"ok":true,"recoveredFromReasoning":true}' },
+            },
+          ],
         }),
       };
     }
@@ -173,9 +179,10 @@ test('modelRouter: routes stage free models with 22s timeout, max_tokens caps, r
   });
   assert.equal(res.model, 'baidu/ernie-5.5-flash-preview:free');
   assert.equal(res.fallbackUsed, true);
-  assert.equal(seenRequests[0].max_tokens, 1800);
-  assert.deepEqual(seenRequests[0].reasoning, { effort: 'minimal' });
-  assert.deepEqual(res.data, { ok: true, stage: 'drafter' });
+  assert.equal(seenRequests[0].max_tokens, 4096);
+  assert.deepEqual(seenRequests[0].reasoning, { enabled: false });
+  assert.equal(seenRequests[0].response_format, undefined);
+  assert.deepEqual(res.data, { ok: true, recoveredFromReasoning: true });
 
   // extractJson strips <think> blocks + markdown fences
   assert.deepEqual(extractJson('<think>hmm</think>\n```json\n{"x":42}\n```'), { x: 42 });
@@ -199,6 +206,7 @@ test('runAdaptiveCouncil: records exact HTTP status/error in fallbackReason when
   assert.equal(result.councilReview.overallVerdict, 'needs_review');
   assert.equal(result.councilReview.providerUsed, 'deterministic_fallback');
   assert.equal(result.councilReview.usedDeterministicFallback, true);
+  assert.ok(result.councilReview.fallbackReason.includes('Stage [drafter] failed:'));
   assert.ok(result.councilReview.fallbackReason.includes('429'));
   assert.notEqual(result.councilReview.confidence, 60);
   assert.equal(result.autoPublish, false);
@@ -254,17 +262,16 @@ test('platformConfig & pingProviderModel: encrypts platform keys, loads live sta
   const loadedStages = await getGlobalStageModels({ firestore, bypassCache: true });
   assert.equal(loadedStages.drafter.primary, 'openrouter:custom/coder:free');
 
-  // Live ping diagnostic: sends max_tokens 512, reasoning effort minimal, and retries 400 "Reasoning is mandatory"
-  let pingPayload = null;
-  let pingAttempts = 0;
+  // Live ping diagnostic: sends reasoning: { enabled: false }, retries 400 "Reasoning is mandatory" with effort: 'minimal'
+  const pingPayloads = [];
   const okPing = await pingProviderModel({
     provider: 'openrouter',
     model: '',
     apiKey: 'sk-or-test',
     fetchImpl: async (_url, init) => {
-      pingAttempts += 1;
-      pingPayload = JSON.parse(init.body);
-      if (pingAttempts === 1) {
+      const body = JSON.parse(init.body);
+      pingPayloads.push(body);
+      if (pingPayloads.length === 1) {
         return { ok: false, status: 400, text: async () => '{"error":"Reasoning is mandatory for this endpoint"}' };
       }
       return {
@@ -280,8 +287,10 @@ test('platformConfig & pingProviderModel: encrypts platform keys, loads live sta
   assert.equal(okPing.ok, true);
   assert.equal(okPing.status, 200);
   assert.equal(okPing.model, 'nvidia/nemotron-3.5-lightning:free');
-  assert.equal(pingAttempts, 2);
-  assert.equal(pingPayload.max_tokens, 512);
+  assert.equal(pingPayloads.length, 2);
+  assert.deepEqual(pingPayloads[0].reasoning, { enabled: false });
+  assert.deepEqual(pingPayloads[1].reasoning, { effort: 'minimal' });
+  assert.equal(pingPayloads[1].max_tokens, 512);
 
   const errPing = await pingProviderModel({
     provider: 'openrouter',

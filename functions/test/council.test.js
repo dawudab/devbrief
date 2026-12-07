@@ -91,7 +91,7 @@ test('resolveRoleModel: never defaults to Gemini; uses OpenRouter free stage mod
 
   const drafter = resolveRoleModel({ role: 'drafter', defaults });
   assert.equal(drafter.provider, 'openrouter');
-  assert.equal(drafter.model, 'recursive/flint-v1.1:free');
+  assert.equal(drafter.model, 'nvidia/nemotron-3.5-lightning:free');
   assert.notEqual(drafter.provider, 'gemini');
 
   const critics = resolveRoleModel({ role: 'critics', defaults });
@@ -518,7 +518,7 @@ test('invokeRoleModel: fails over across stage free models on 429/402 and preser
   });
   assert.equal(res.model, 'openrouter/free');
   assert.equal(res.fallbackUsed, true);
-  assert.ok(visited.includes('recursive/flint-v1.1:free'));
+  assert.ok(visited.includes('nvidia/nemotron-3.5-lightning:free'));
 
   assert.equal(isQuotaOrBillingError({ status: 429 }), true);
   assert.equal(isQuotaOrBillingError({ status: 402 }), true);
