@@ -366,6 +366,7 @@ async function callGeminiAdapter({
 async function callOpenAICompatibleAdapter({
   apiKey,
   model,
+  models = null,
   endpointUrl,
   provider = 'openai',
   extraHeaders = {},
@@ -380,8 +381,10 @@ async function callOpenAICompatibleAdapter({
   retriedReasoning = false,
 }) {
   const isOpenRouter = provider === 'openrouter';
+  const useNativeRouting = isOpenRouter && Array.isArray(models) && models.length > 1;
+  const modelLabel = useNativeRouting ? models.join(',') : model;
   const payload = {
-    model,
+    ...(useNativeRouting ? { models, route: 'fallback' } : { model }),
     temperature,
     ...(maxTokens ? { max_tokens: maxTokens } : {}),
     ...(isOpenRouter && reasoningParam ? { reasoning: reasoningParam } : {}),
@@ -414,12 +417,13 @@ async function callOpenAICompatibleAdapter({
       /(reasoning|cannot be disabled)/i.test(errText)
     ) {
       logger.warn('OpenRouter rejected reasoning config (400); retrying once with effort: minimal', {
-        model,
+        model: modelLabel,
         previousReasoning: reasoningParam,
       });
       return callOpenAICompatibleAdapter({
         apiKey,
         model,
+        models,
         endpointUrl,
         provider,
         extraHeaders,
@@ -435,7 +439,7 @@ async function callOpenAICompatibleAdapter({
       });
     }
     throw makeProviderError(
-      `AI provider (${provider}/${model}) responded ${res.status}: ${errText}`,
+      `AI provider (${provider}/${modelLabel}) responded ${res.status}: ${errText}`,
       res.status,
       provider,
     );
@@ -463,8 +467,8 @@ async function callOpenAICompatibleAdapter({
     const spentOnReasoning = Boolean(choice?.message?.reasoning) || choice?.finish_reason === 'length';
     const err = new Error(
       spentOnReasoning
-        ? `Model spent max_tokens on reasoning with empty content (${provider}/${model})`
-        : `Empty response from ${provider}/${model}`,
+        ? `Model spent max_tokens on reasoning with empty content (${provider}/${modelLabel})`
+        : `Empty response from ${provider}/${modelLabel}`,
     );
     err.isMalformedJson = true;
     err.isReasoningExhausted = spentOnReasoning;
@@ -472,7 +476,7 @@ async function callOpenAICompatibleAdapter({
   }
 
   if (returnRawMeta) {
-    return { parsed, actualModel: data.model || model };
+    return { parsed, actualModel: data.model || model || models?.[0] };
   }
   return parsed;
 }
@@ -659,119 +663,138 @@ export async function invokeRoleModel({
     );
   }
 
-  const adapter = PROVIDER_ADAPTERS[resolved.provider];
-  if (!adapter) {
-    throw new Error(`Unsupported AI provider "${resolved.provider}"`);
-  }
-
   const isByok =
     resolved.billingSource === 'byok_personal' || resolved.billingSource === 'byok_workspace';
 
-  try {
-    const data = await invokeAdapterWithJsonRetry(adapter, {
-      provider: resolved.provider,
-      apiKey: resolved.apiKey,
-      model: resolved.model,
-      endpointUrl: resolved.endpointUrl,
-      systemPrompt,
-      userPrompt,
-      temperature,
-      maxTokens: resolvedMaxTokens,
-      reasoningParam: defaultReasoningParam,
-      timeoutMs,
-      jsonSchema,
-      fetchImpl,
-    });
+  const failoverChain = buildStageFailoverChain({
+    role,
+    excludeProvider: resolved.provider,
+    excludeModel: resolved.model,
+    defaults,
+    env,
+  });
+  const allCandidates = [resolved, ...failoverChain];
+  const attempts = [];
+  let lastErr = null;
+  let idx = 0;
 
-    return {
-      data,
-      provider: resolved.provider,
-      model: resolved.model,
-      durationMs: Date.now() - started,
-      fallbackUsed: resolved.fallbackUsed,
-      billingSource: resolved.billingSource,
-    };
-  } catch (primaryErr) {
-    if (isByok && (isAuthError(primaryErr) || isQuotaOrBillingError(primaryErr))) {
-      primaryErr.isByokError = true;
-      throw primaryErr;
+  while (idx < allCandidates.length) {
+    const head = allCandidates[idx];
+    const isFirstAttempt = idx === 0;
+    const canCollapseOpenRouter =
+      head.provider === 'openrouter' && !head.endpointUrl;
+
+    const batch = [head];
+    let nextIdx = idx + 1;
+    if (canCollapseOpenRouter) {
+      while (
+        nextIdx < allCandidates.length &&
+        allCandidates[nextIdx].provider === 'openrouter' &&
+        !allCandidates[nextIdx].endpointUrl &&
+        allCandidates[nextIdx].apiKey === head.apiKey
+      ) {
+        batch.push(allCandidates[nextIdx]);
+        nextIdx += 1;
+      }
     }
 
-    if (!isRetryableFailoverError(primaryErr)) throw primaryErr;
+    const models = batch.length > 1 ? batch.map((c) => c.model) : null;
+    const candidateAdapter = PROVIDER_ADAPTERS[head.provider];
+    if (!candidateAdapter) {
+      throw new Error(`Unsupported AI provider "${head.provider}"`);
+    }
 
-    const attempts = [`${shortModelName(resolved.model)} (${shortAttemptError(primaryErr)})`];
-    const failoverChain = buildStageFailoverChain({
-      role,
-      excludeProvider: resolved.provider,
-      excludeModel: resolved.model,
-      defaults,
-      env,
-    });
-
-    let lastErr = primaryErr;
-    for (const candidate of failoverChain) {
-      try {
+    try {
+      if (!isFirstAttempt) {
         logger.warn('AI stage candidate failed; failing over to next candidate', {
           role,
           stage,
           primaryProvider: resolved.provider,
           primaryModel: resolved.model,
-          primaryStatus: primaryErr.status || null,
-          fallbackProvider: candidate.provider,
-          fallbackModel: candidate.model,
+          primaryStatus: lastErr?.status || null,
+          fallbackProvider: head.provider,
+          fallbackModel: models ? models.join(',') : head.model,
         });
-        const data = await invokeAdapterWithJsonRetry(PROVIDER_ADAPTERS[candidate.provider], {
-          provider: candidate.provider,
-          apiKey: candidate.apiKey,
-          model: candidate.model,
-          endpointUrl: candidate.endpointUrl,
-          systemPrompt,
-          userPrompt,
-          temperature,
-          maxTokens: resolvedMaxTokens,
-          reasoningParam: defaultReasoningParam,
-          timeoutMs,
-          jsonSchema,
-          fetchImpl,
-        });
+      }
+
+      const rawResult = await invokeAdapterWithJsonRetry(candidateAdapter, {
+        provider: head.provider,
+        apiKey: head.apiKey,
+        model: head.model,
+        models,
+        endpointUrl: head.endpointUrl,
+        systemPrompt,
+        userPrompt,
+        temperature,
+        maxTokens: resolvedMaxTokens,
+        reasoningParam: defaultReasoningParam,
+        timeoutMs,
+        jsonSchema,
+        fetchImpl,
+        returnRawMeta: head.provider === 'openrouter',
+      });
+
+      const data = head.provider === 'openrouter' ? rawResult.parsed : rawResult;
+      const actualModel = head.provider === 'openrouter' ? (rawResult.actualModel || head.model) : head.model;
+      const matchedCandidate = batch.find((c) => c.model === actualModel) || head;
+      const fallbackUsed =
+        !isFirstAttempt ||
+        Boolean(resolved.fallbackUsed) ||
+        actualModel !== resolved.model;
+
+      if (!isFirstAttempt || actualModel !== resolved.model) {
         logger.info('AI stage failover succeeded', {
           role,
           stage,
-          handledByProvider: candidate.provider,
-          handledByModel: candidate.model,
-          billingSource: candidate.billingSource,
+          handledByProvider: head.provider,
+          handledByModel: actualModel,
+          billingSource: matchedCandidate.billingSource,
+          nativeRouting: Boolean(models),
         });
-        return {
-          data,
-          provider: candidate.provider,
-          model: candidate.model,
-          durationMs: Date.now() - started,
-          fallbackUsed: true,
-          billingSource: candidate.billingSource,
-        };
-      } catch (fbErr) {
-        attempts.push(`${shortModelName(candidate.model)} (${shortAttemptError(fbErr)})`);
-        logger.warn('AI failover candidate failed', {
-          role,
-          stage,
-          fallbackProvider: candidate.provider,
-          fallbackModel: candidate.model,
-          status: fbErr.status || null,
-          error: fbErr.message,
-        });
-        lastErr = fbErr;
       }
-    }
 
-    const summaryErr = makeProviderError(
-      `Stage [${stage}] failed: ${attempts.join(', ')}`,
-      lastErr?.status || primaryErr?.status || null,
-      lastErr?.provider || resolved.provider,
-    );
-    summaryErr.stage = stage;
-    summaryErr.attempts = attempts;
-    throw summaryErr;
+      return {
+        data,
+        provider: head.provider,
+        model: actualModel,
+        durationMs: Date.now() - started,
+        fallbackUsed,
+        billingSource: matchedCandidate.billingSource,
+      };
+    } catch (err) {
+      if (isFirstAttempt && isByok && (isAuthError(err) || isQuotaOrBillingError(err))) {
+        err.isByokError = true;
+        throw err;
+      }
+      if (isFirstAttempt && !isRetryableFailoverError(err)) {
+        throw err;
+      }
+
+      const errCode = shortAttemptError(err);
+      for (const c of batch) {
+        attempts.push(`${shortModelName(c.model)} (${errCode})`);
+      }
+      logger.warn('AI stage candidate failed', {
+        role,
+        stage,
+        provider: head.provider,
+        model: models ? models.join(',') : head.model,
+        status: err.status || null,
+        error: err.message,
+      });
+      lastErr = err;
+      idx = nextIdx;
+    }
   }
+
+  const summaryErr = makeProviderError(
+    `Stage [${stage}] failed: ${attempts.join(', ')}`,
+    lastErr?.status || null,
+    lastErr?.provider || resolved.provider,
+  );
+  summaryErr.stage = stage;
+  summaryErr.attempts = attempts;
+  throw summaryErr;
 }
 
 /**

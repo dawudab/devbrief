@@ -1,6 +1,7 @@
 import { logger } from 'firebase-functions';
 import {
   IMPACT_LABELS,
+  applyEvidenceGuardrails,
   classifyInternalChange,
   detectSemanticMismatch,
   heuristicTranslate,
@@ -243,6 +244,7 @@ export async function runAdaptiveCouncil(
     recentUpdates = [],
     preset = null,
     forceFullCouncil = false,
+    isAutomaticWebhook = false,
     defaults = {},
     env = process.env,
     fetchImpl = globalThis.fetch,
@@ -259,19 +261,105 @@ export async function runAdaptiveCouncil(
       : 'detailed_brief';
   const presetInfo = STYLE_PRESETS[activePreset];
 
-  const complexityInfo = classifyUpdateComplexity(change);
-  const tier = forceFullCouncil ? 'full' : complexityInfo.tier;
+  const complexityInfo = classifyUpdateComplexity(change, {
+    isManualTrigger: forceFullCouncil || !isAutomaticWebhook,
+  });
+  const tier = forceFullCouncil
+    ? 'full'
+    : complexityInfo.tier === 'deterministic'
+      ? 'light'
+      : complexityInfo.tier;
 
-  const buildDeterministicFallbackResult = (reason = 'All remote providers unreachable or rate-limited') => {
+  // ---- Deterministic Fast-Track for Trivial Automatic Webhooks (0 LLM API calls, 0 quota) -------
+  if (
+    isAutomaticWebhook &&
+    complexityInfo.isTrivial &&
+    !forceFullCouncil &&
+    aiConfig?.alwaysRunLlmCouncil !== true
+  ) {
     const enBlock = sanitizeLangBlock(fallback, fallback);
+    const frBlock = sanitizeLangBlock(fallback.fr || fallback, enBlock);
     const arBlock = sanitizeLangBlock(fallback.ar, fallback.ar);
-    const translations = { en: enBlock, fr: enBlock, ar: arBlock };
+    const guarded = applyEvidenceGuardrails({ en: enBlock, fr: frBlock, ar: arBlock }, change);
+    const translations = guarded.translations;
+
     const summary = withSemanticCheck(
       {
         ...fallback,
-        ...enBlock,
-        ar: arBlock,
-        fr: enBlock,
+        ...translations.en,
+        fr: translations.fr,
+        ar: translations.ar,
+        translations,
+        preset: activePreset,
+        source: 'heuristic',
+      },
+      change,
+    );
+
+    const filesCount = complexityInfo.metrics?.filesChanged || 1;
+    const linesCount = complexityInfo.metrics?.linesChanged || 0;
+    let confidence = change.diffExcerpt ? 85 : filesCount > 0 ? 82 : 78;
+    if (summary.hasSemanticWarning) confidence = Math.min(confidence, 45);
+
+    const ruleAuditNote = `Deterministic fast-track: ${filesCount} file${filesCount === 1 ? '' : 's'} / ${linesCount} line${linesCount === 1 ? '' : 's'} changed; passed evidence & scope checks with 0 AI tokens spent.`;
+
+    const councilReview = {
+      tier: 'deterministic',
+      preset: activePreset,
+      overallVerdict: summary.hasSemanticWarning ? 'needs_review' : 'passed',
+      confidence,
+      revisionLoops: 0,
+      factCheckerFlags: 0,
+      billingSource: 'deterministic_rules',
+      providerUsed: 'deterministic_rules',
+      usedDeterministicFallback: false,
+      evidenceGuardrailsApplied: guarded.evidenceGuardrailsApplied,
+      revisionsMade: [ruleAuditNote],
+      agents: [
+        {
+          role: 'factChecker',
+          status: summary.hasSemanticWarning ? 'flag' : 'pass',
+          confidence,
+          note: ruleAuditNote,
+          issues: summary.hasSemanticWarning
+            ? summary.semanticWarnings.map((w) => `Unsupported domain claim "${w.term}"`)
+            : [],
+          suggestions: [],
+          provider: 'deterministic_rules',
+          model: 'translator-core',
+          providerUsed: 'deterministic_rules',
+          modelUsed: 'translator-core',
+          durationMs: Date.now() - started,
+        },
+      ],
+      totalDurationMs: Date.now() - started,
+      generatedAt: Date.now(),
+    };
+
+    const autoPublish = shouldAutoPublish({ councilReview, summary, aiConfig });
+
+    return {
+      change,
+      complexity: complexityInfo,
+      summary,
+      translations,
+      councilReview,
+      autoPublish,
+    };
+  }
+
+  const buildDeterministicFallbackResult = (reason = 'All remote providers unreachable or rate-limited') => {
+    const enBlock = sanitizeLangBlock(fallback, fallback);
+    const frBlock = sanitizeLangBlock(fallback.fr || fallback, enBlock);
+    const arBlock = sanitizeLangBlock(fallback.ar, fallback.ar);
+    const guarded = applyEvidenceGuardrails({ en: enBlock, fr: frBlock, ar: arBlock }, change);
+    const translations = guarded.translations;
+    const summary = withSemanticCheck(
+      {
+        ...fallback,
+        ...translations.en,
+        ar: translations.ar,
+        fr: translations.fr,
         translations,
         preset: activePreset,
         source: 'heuristic',
@@ -289,6 +377,7 @@ export async function runAdaptiveCouncil(
       providerUsed: 'deterministic_fallback',
       fallbackReason: String(reason).slice(0, 300),
       usedDeterministicFallback: true,
+      evidenceGuardrailsApplied: guarded.evidenceGuardrailsApplied,
       agents: [],
       totalDurationMs: Date.now() - started,
       generatedAt: Date.now(),
@@ -562,15 +651,16 @@ Return JSON { headline, bullets[3], detailedBreakdown[], impact, area, risk, rev
     }
 
     const enBlock = sanitizeLangBlock(currentDraft, fallback);
-    const translations = { en: enBlock, fr: frBlock, ar: arBlock };
+    const guarded = applyEvidenceGuardrails({ en: enBlock, fr: frBlock, ar: arBlock }, change);
+    const translations = guarded.translations;
 
     const summary = withSemanticCheck(
       {
-        headline: enBlock.headline,
-        bullets: enBlock.bullets,
-        detailedBreakdown: enBlock.detailedBreakdown,
-        ar: arBlock,
-        fr: frBlock,
+        headline: translations.en.headline,
+        bullets: translations.en.bullets,
+        detailedBreakdown: translations.en.detailedBreakdown,
+        ar: translations.ar,
+        fr: translations.fr,
         translations,
         impact: currentDraft.impact,
         area: currentDraft.area,
@@ -595,6 +685,11 @@ Return JSON { headline, bullets[3], detailedBreakdown[], impact, area, risk, rev
       hasSemanticWarning: summary.hasSemanticWarning,
     });
 
+    const finalRevisions = revisionsMade.length ? [...revisionsMade] : [editorNote.slice(0, 240)];
+    if (guarded.evidenceGuardrailsApplied.length > 0) {
+      finalRevisions.push(`Hard evidence guardrails enforced: ${guarded.evidenceGuardrailsApplied.join(', ')}.`);
+    }
+
     const councilReview = {
       tier,
       preset: activePreset,
@@ -604,7 +699,8 @@ Return JSON { headline, bullets[3], detailedBreakdown[], impact, area, risk, rev
       factCheckerFlags,
       billingSource: effectiveBillingSource,
       providerUsed: primaryProviderUsed || 'openrouter',
-      revisionsMade: revisionsMade.length ? revisionsMade : [editorNote.slice(0, 240)],
+      evidenceGuardrailsApplied: guarded.evidenceGuardrailsApplied,
+      revisionsMade: finalRevisions,
       usedDeterministicFallback: false,
       agents: agentLogs,
       totalDurationMs: Date.now() - started,
@@ -677,14 +773,15 @@ Return JSON { headline, bullets[3], detailedBreakdown[], impact, area, risk, tra
   const enBlock = sanitizeLangBlock(restyled, fallback);
   const frBlock = sanitizeLangBlock(restyleRes.data?.translations?.fr || restyleRes.data?.fr, restyled);
   const arBlock = sanitizeLangBlock(restyleRes.data?.translations?.ar || restyleRes.data?.ar, fallback.ar);
-  const translations = { en: enBlock, fr: frBlock, ar: arBlock };
+  const guarded = applyEvidenceGuardrails({ en: enBlock, fr: frBlock, ar: arBlock }, change);
+  const translations = guarded.translations;
 
   const summary = withSemanticCheck(
     {
       ...restyled,
-      ...enBlock,
-      ar: arBlock,
-      fr: frBlock,
+      ...translations.en,
+      ar: translations.ar,
+      fr: translations.fr,
       translations,
       preset: activePreset,
       source: 'council',
@@ -713,6 +810,7 @@ Return JSON { headline, bullets[3], detailedBreakdown[], impact, area, risk, tra
     translations,
     factCheck: factVerdict,
     passedVerification: !summary.hasSemanticWarning,
+    evidenceGuardrailsApplied: guarded.evidenceGuardrailsApplied,
     billingSource: restyleRes.billingSource || keyContext?.billingSource || 'free_fallback',
     providerUsed: restyleRes.provider || 'openrouter',
   };

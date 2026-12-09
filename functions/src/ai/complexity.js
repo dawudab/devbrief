@@ -3,9 +3,11 @@
  */
 
 const TRIVIAL_FILE_RE =
-  /\.(css|scss|sass|less|styl|svg|md|mdx|txt|rst|json)$/i;
+  /\.(css|scss|sass|less|styl|svg|md|mdx|txt|rst|json|ya?ml|toml|ini|po|pot|xliff|lock)$/i;
+const TRIVIAL_PATH_RE =
+  /(^|\/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|\.editorconfig|\.gitignore|\.prettierrc[^/]*|\.eslintrc[^/]*|locales?\/.*|translations?\/.*)$/i;
 const COPY_OR_STYLE_MSG_RE =
-  /\b(typo|copy|wording|text|label|color|colour|css|style|styling|padding|margin|spacing|font|icon|readme|docs?|comment)\b/i;
+  /\b(typo|copy|wording|text|label|color|colour|css|style|styling|padding|margin|spacing|font|icon|readme|docs?|comment|translation|translations|i18n|l10n|locale|lockfile|config)\b/i;
 
 function moduleKey(filepath = '') {
   const clean = String(filepath).replace(/^\/+/, '');
@@ -79,11 +81,12 @@ export function compileMultiCommitChange(input) {
 }
 
 /**
- * Classifies an incoming normalized push/PR payload into one of two council depths:
- * - 'light' : Light Council (tiny 1–2 file styling/copy tweaks: Drafter -> Fact-Checker, Clarity, Anti-Monotony -> Lead Editor)
- * - 'full'  : Full 6-Agent Council (everything else: Drafter -> All 5 Parallel Critics -> Lead Editor -> Revision Loop)
+ * Classifies an incoming normalized push/PR payload into complexity tiers:
+ * - 'deterministic' ('trivial') : Automatic single-commit push with <= 2 files & <= 25 lines (or pure CSS/copy/lockfile/config tweaks), never a PR or manual trigger.
+ * - 'light' ('standard')        : Small non-trivial update (Drafter -> Fact-Checker, Clarity, Anti-Monotony -> Lead Editor).
+ * - 'full' ('complex')          : Multi-commit pushes, > 2 files or > 25 lines, all PRs, or manual triggers.
  */
-export function classifyUpdateComplexity(eventPayload = {}) {
+export function classifyUpdateComplexity(eventPayload = {}, { isManualTrigger = false } = {}) {
   const commits = Array.isArray(eventPayload.commits) ? eventPayload.commits : [];
   const commitCount = Math.max(1, commits.length);
   const files = Array.isArray(eventPayload.stats?.files) ? eventPayload.stats.files.filter(Boolean) : [];
@@ -98,7 +101,8 @@ export function classifyUpdateComplexity(eventPayload = {}) {
   const isPr = isMergedPr || eventPayload.kind === 'pull_request_opened' || Boolean(eventPayload.pr);
   const moduleCount = new Set(files.map(moduleKey)).size;
 
-  const allTrivialFiles = files.length > 0 && files.every((f) => TRIVIAL_FILE_RE.test(f));
+  const allTrivialFiles =
+    files.length > 0 && files.every((f) => TRIVIAL_FILE_RE.test(f) || TRIVIAL_PATH_RE.test(f));
   const combinedMessages = [eventPayload.pr?.title, ...commits.map((c) => c?.message)].filter(Boolean).join(' ');
   const isTrivialStylingOrCopy = allTrivialFiles || (filesChanged <= 2 && linesChanged < 30 && COPY_OR_STYLE_MSG_RE.test(combinedMessages));
 
@@ -147,6 +151,18 @@ export function classifyUpdateComplexity(eventPayload = {}) {
     reasons.push('trivial_styling_or_copy');
   }
 
+  const isTrivial =
+    !isManualTrigger &&
+    !isPr &&
+    commitCount === 1 &&
+    ((filesChanged <= 2 && linesChanged <= 25) ||
+      (filesChanged <= 2 && allTrivialFiles) ||
+      (filesChanged <= 2 && linesChanged < 30 && isTrivialStylingOrCopy));
+
+  if (isTrivial && !reasons.includes('trivial_fast_track')) {
+    reasons.push('trivial_fast_track');
+  }
+
   const isLightCandidate =
     !isPr &&
     commitCount === 1 &&
@@ -155,10 +171,13 @@ export function classifyUpdateComplexity(eventPayload = {}) {
     moduleCount <= 1 &&
     (isTrivialStylingOrCopy || linesChanged <= 15);
 
-  const tier = isLightCandidate ? 'light' : 'full';
+  const tier = isTrivial ? 'deterministic' : isLightCandidate ? 'light' : 'full';
+  const complexity = isTrivial ? 'trivial' : tier === 'full' ? 'complex' : 'standard';
 
   return {
     tier,
+    complexity,
+    isTrivial,
     score,
     reasons,
     metrics: {

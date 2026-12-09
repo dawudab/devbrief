@@ -19,6 +19,7 @@ import { Button } from '@/components/ui/Button';
 import { cn, sanitizeMarkdown } from '@/lib/utils';
 
 const TIER_KEY = {
+  deterministic: 'council.tierDeterministic',
   light: 'council.tierLight',
   simple: 'council.tierLight',
   standard: 'council.tierStandard',
@@ -72,6 +73,10 @@ const BILLING_SOURCE_META = {
     labelKey: 'council.billingWorkspaceByok',
     cls: 'bg-sky-50 text-sky-700 ring-sky-200 dark:bg-sky-500/15 dark:text-sky-300 dark:ring-sky-500/30',
   },
+  deterministic_rules: {
+    labelKey: 'council.billingDeterministicRules',
+    cls: 'bg-teal-50 text-teal-700 ring-teal-200 dark:bg-teal-500/15 dark:text-teal-300 dark:ring-teal-500/30',
+  },
 };
 
 function shortModelLabel(model = '') {
@@ -99,6 +104,9 @@ export function CouncilReviewCard({ update }) {
   const revisionLoops = Number(review?.revisionLoops) || 0;
   const isOfflineFallback =
     Boolean(review?.fallbackReason) || review?.providerUsed === 'deterministic_fallback';
+  const guardrails = Array.isArray(review?.evidenceGuardrailsApplied)
+    ? review.evidenceGuardrailsApplied.filter(Boolean)
+    : [];
 
   const agents = Array.isArray(review?.agents)
     ? [...review.agents].sort((a, b) => {
@@ -199,6 +207,13 @@ export function CouncilReviewCard({ update }) {
           </span>
         )}
 
+        {guardrails.length > 0 && (
+          <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[10.5px] font-semibold text-amber-800 ring-1 ring-inset ring-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:ring-amber-500/30">
+            <ShieldCheck className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
+            {t('council.guardrailBadge', { count: guardrails.length })}
+          </span>
+        )}
+
         <div className="ms-auto flex items-center gap-2 text-[11px] font-semibold text-ink-500 dark:text-slate-400">
           {confidence != null && (
             <span
@@ -236,6 +251,21 @@ export function CouncilReviewCard({ update }) {
                 <p className="mt-0.5 leading-relaxed opacity-90">
                   {sanitizeMarkdown(review?.fallbackReason) || t('council.fallbackAlertDesc')}
                 </p>
+              </div>
+            </div>
+          )}
+
+          {/* Hard Evidence Guardrails Banner */}
+          {guardrails.length > 0 && (
+            <div className="flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50/80 p-3 text-xs text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
+              <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+              <div className="min-w-0 flex-1">
+                <p className="font-semibold">{t('council.guardrailTitle')}</p>
+                <ul className="mt-1 space-y-0.5 text-[11.5px] opacity-90">
+                  {guardrails.map((g) => (
+                    <li key={g}>• {t(`council.guardrail.${g}`)}</li>
+                  ))}
+                </ul>
               </div>
             </div>
           )}

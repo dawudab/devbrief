@@ -136,39 +136,33 @@ test('modelRouter: routes stage free models with 30s timeout, high max_tokens, r
   const defaultCandidates = getRoleFreeFleetCandidates('drafter', defaults);
   assert.equal(defaultCandidates.some((c) => c.provider === 'opencode'), false);
 
-  // 1. Default sends reasoning: { enabled: false }, NO response_format on OpenRouter, and recovers JSON from reasoning when finish_reason === 'stop'
+  // 1. Collapses consecutive OpenRouter stage candidates into 1 request with models + route:'fallback',
+  //    sends reasoning: { enabled: false }, NO response_format on OpenRouter, captures response.model,
+  //    and recovers JSON from reasoning when finish_reason === 'stop'
   const seenRequests = [];
   const fakeFetch = async (url, init) => {
     const body = JSON.parse(init.body);
     seenRequests.push(body);
-    if (body.model === 'nvidia/nemotron-3.5-lightning:free') {
-      // Simulate model spending all max_tokens on reasoning with finish_reason: 'length' (not recoverable -> failover)
-      return {
-        ok: true,
-        status: 200,
-        json: async () => ({
-          model: 'nvidia/nemotron-3.5-lightning:free',
-          choices: [{ finish_reason: 'length', message: { content: '', reasoning: 'truncated thinking...' } }],
-        }),
-      };
-    }
-    if (body.model === 'baidu/ernie-5.5-flash-preview:free') {
-      // Simulate content: null with finish_reason: 'stop' and valid JSON inside reasoning -> recovers cleanly!
-      return {
-        ok: true,
-        status: 200,
-        json: async () => ({
-          model: 'baidu/ernie-5.5-flash-preview:free',
-          choices: [
-            {
-              finish_reason: 'stop',
-              message: { content: null, reasoning: 'Final output:\n{"ok":true,"recoveredFromReasoning":true}' },
-            },
-          ],
-        }),
-      };
-    }
-    throw new Error(`Unexpected model: ${body.model}`);
+    assert.deepEqual(body.models, [
+      'nvidia/nemotron-3.5-lightning:free',
+      'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free',
+      'openrouter/free',
+    ]);
+    assert.equal(body.route, 'fallback');
+    assert.equal(body.model, undefined);
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        model: 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free',
+        choices: [
+          {
+            finish_reason: 'stop',
+            message: { content: null, reasoning: 'Final output:\n{"ok":true,"recoveredFromReasoning":true}' },
+          },
+        ],
+      }),
+    };
   };
 
   const res = await invokeRoleModel({
@@ -177,7 +171,8 @@ test('modelRouter: routes stage free models with 30s timeout, high max_tokens, r
     timeoutMs: 30,
     fetchImpl: fakeFetch,
   });
-  assert.equal(res.model, 'baidu/ernie-5.5-flash-preview:free');
+  assert.equal(seenRequests.length, 1);
+  assert.equal(res.model, 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free');
   assert.equal(res.fallbackUsed, true);
   assert.equal(seenRequests[0].max_tokens, 4096);
   assert.deepEqual(seenRequests[0].reasoning, { enabled: false });

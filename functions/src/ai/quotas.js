@@ -83,7 +83,7 @@ export async function recordAiUsage({
   firestore = db,
   now = new Date(),
 }) {
-  if (!workspaceId) return;
+  if (!workspaceId || billingSource === 'deterministic_rules') return;
   const month = currentMonthKey(now);
   const ref = firestore.doc(`workspaces/${workspaceId}/aiUsage/${month}`);
 

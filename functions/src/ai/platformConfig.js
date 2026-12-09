@@ -9,8 +9,7 @@ export const RECOMMENDED_STAGE_MODELS = {
   drafter: {
     primary: 'openrouter:nvidia/nemotron-3.5-lightning:free',
     fallbacks: [
-      'openrouter:baidu/ernie-5.5-flash-preview:free',
-      'openrouter:nvidia/nemotron-3.5-super-vl:free',
+      'openrouter:nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free',
       'openrouter:openrouter/free',
     ],
   },
@@ -18,14 +17,13 @@ export const RECOMMENDED_STAGE_MODELS = {
     primary: 'openrouter:nvidia/nemotron-3-ultra-550b-a55b:free',
     fallbacks: [
       'openrouter:nvidia/nemotron-3.5-super-vl:free',
-      'openrouter:nvidia/nemotron-3.5-lightning:free',
       'openrouter:openrouter/free',
     ],
   },
   leadEditor: {
     primary: 'openrouter:nvidia/nemotron-3.5-super-vl:free',
     fallbacks: [
-      'openrouter:baidu/ernie-5.5-flash-preview:free',
+      'openrouter:nvidia/nemotron-3.5-lightning:free',
       'openrouter:openrouter/free',
     ],
   },

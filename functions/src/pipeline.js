@@ -148,7 +148,7 @@ export async function getResolvedCouncilDefaults() {
 export async function runCouncilForWorkspace(
   workspaceId,
   change,
-  { ws = null, preset = null, forceFullCouncil = false, actorUid = null } = {},
+  { ws = null, preset = null, forceFullCouncil = false, actorUid = null, isAutomaticWebhook = false } = {},
 ) {
   const [aiConfig, recentUpdates, defaults] = await Promise.all([
     getMergedAiConfig(workspaceId, ws),
@@ -175,16 +175,19 @@ export async function runCouncilForWorkspace(
     recentUpdates,
     preset,
     forceFullCouncil,
+    isAutomaticWebhook,
     defaults,
     keyContext,
   });
 
-  // Record atomic monthly usage (BYOK runs never count against managed quota)
-  await recordAiUsage({
-    workspaceId,
-    billingSource: result?.councilReview?.billingSource || keyContext?.billingSource || 'free_fallback',
-    usedDeterministicFallback: Boolean(result?.councilReview?.usedDeterministicFallback),
-  }).catch((err) => logger.warn('Failed to record AI usage', { workspaceId, error: err.message }));
+  // Record atomic monthly usage (deterministic fast-track and BYOK runs never deduct managed quota)
+  if (result?.councilReview?.billingSource !== 'deterministic_rules') {
+    await recordAiUsage({
+      workspaceId,
+      billingSource: result?.councilReview?.billingSource || keyContext?.billingSource || 'free_fallback',
+      usedDeterministicFallback: Boolean(result?.councilReview?.usedDeterministicFallback),
+    }).catch((err) => logger.warn('Failed to record AI usage', { workspaceId, error: err.message }));
+  }
 
   return result;
 }
@@ -314,7 +317,7 @@ export const processWebhookLog = onDocumentCreated(
       const { summary, translations, councilReview, autoPublish } = await runCouncilForWorkspace(
         workspaceId,
         compiledChange,
-        { ws },
+        { ws, isAutomaticWebhook: true },
       );
 
       const updateRef = db.doc(`workspaces/${workspaceId}/updates/${log.deliveryId}`);

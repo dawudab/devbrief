@@ -9,11 +9,11 @@ import {
   sanitizeProse,
   shouldAutoPublish,
 } from '../src/ai/council.js';
-import { localizedSummary } from '../src/shared/translator-core.js';
+import { applyEvidenceGuardrails, localizedSummary } from '../src/shared/translator-core.js';
 
 // ---- 1. 2-Tier Adaptive Complexity Classifier ----------------------------------------------------
 
-test('classifyUpdateComplexity: trivial CSS/copy single-commit push -> light', () => {
+test('classifyUpdateComplexity: trivial CSS/copy single-commit push -> deterministic (or light on manual trigger)', () => {
   const payload = {
     kind: 'push',
     repo: 'acme/web',
@@ -22,7 +22,12 @@ test('classifyUpdateComplexity: trivial CSS/copy single-commit push -> light', (
     stats: { additions: 6, deletions: 4, filesChanged: 1, files: ['src/styles/header.css'] },
   };
   const result = classifyUpdateComplexity(payload);
-  assert.equal(result.tier, 'light');
+  assert.equal(result.tier, 'deterministic');
+  assert.equal(result.complexity, 'trivial');
+  assert.equal(result.isTrivial, true);
+
+  const manual = classifyUpdateComplexity(payload, { isManualTrigger: true });
+  assert.equal(manual.tier, 'light');
 });
 
 test('classifyUpdateComplexity: feature push and merged PR -> full', () => {
@@ -494,21 +499,19 @@ test('runAdaptiveCouncil (light) & restyleWithPreset: produce sanitized trilingu
 
 // ---- 7. Fast Failover & Quota Error Detection ----------------------------------------------------
 
-test('invokeRoleModel: fails over across stage free models on 429/402 and preserves quota errors', async () => {
-  const visited = [];
+test('invokeRoleModel: collapses OpenRouter stage free models into 1 request with models + route=fallback', async () => {
+  const requests = [];
   const fakeFetch = async (url, init) => {
     const body = init?.body ? JSON.parse(init.body) : {};
-    visited.push(body.model);
-    if (body.model === 'openrouter/free') {
-      return {
-        ok: true,
-        status: 200,
-        json: async () => ({
-          choices: [{ message: { content: JSON.stringify({ ok: true, model: 'openrouter/free' }) } }],
-        }),
-      };
-    }
-    return { ok: false, status: 429, text: async () => '{"error":"Rate limited"}' };
+    requests.push(body);
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        model: 'openrouter/free',
+        choices: [{ message: { content: JSON.stringify({ ok: true, model: 'openrouter/free' }) } }],
+      }),
+    };
   };
 
   const res = await invokeRoleModel({
@@ -516,10 +519,179 @@ test('invokeRoleModel: fails over across stage free models on 429/402 and preser
     defaults: { openrouterApiKey: 'or-test' },
     fetchImpl: fakeFetch,
   });
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].route, 'fallback');
+  assert.deepEqual(requests[0].models, [
+    'nvidia/nemotron-3.5-lightning:free',
+    'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free',
+    'openrouter/free',
+  ]);
   assert.equal(res.model, 'openrouter/free');
   assert.equal(res.fallbackUsed, true);
-  assert.ok(visited.includes('nvidia/nemotron-3.5-lightning:free'));
 
   assert.equal(isQuotaOrBillingError({ status: 429 }), true);
   assert.equal(isQuotaOrBillingError({ status: 402 }), true);
+});
+
+// ---- 8. Deterministic Fast-Track for Trivial Webhooks & Hard Evidence Guardrails ----------------
+
+test('runAdaptiveCouncil: trivial automatic webhook runs deterministically with 0 LLM calls; forceFullCouncil invokes 3-call council', async () => {
+  const trivialPush = {
+    kind: 'push',
+    repo: 'acme/web',
+    branch: 'main',
+    defaultBranch: 'main',
+    commits: [{ sha: 't111111', message: 'style: adjust footer padding', author: 'dev' }],
+    stats: { additions: 5, deletions: 3, filesChanged: 1, files: ['src/styles/footer.css'] },
+  };
+
+  let llmCalls = 0;
+  const mockInvoke = async ({ role }) => {
+    llmCalls += 1;
+    if (role === 'drafter') {
+      return {
+        headline: 'Adjusted footer padding',
+        bullets: ['Updated footer spacing.', 'Kept layout consistent.', 'No breaking changes.'],
+        detailedBreakdown: ['Adjusted footer padding in stylesheet.'],
+        impact: 'improvement',
+        area: 'Design',
+        risk: 'low',
+      };
+    }
+    if (role === 'critics') {
+      return { critics: [{ role: 'factChecker', status: 'pass', confidence: 95, note: 'Verified footer.css.', issues: [], suggestions: [] }] };
+    }
+    return {
+      headline: 'Adjusted footer padding',
+      bullets: ['Updated footer spacing.', 'Kept layout consistent.', 'Merged to codebase; production deployment unverified.'],
+      detailedBreakdown: ['Adjusted footer padding.'],
+      impact: 'improvement',
+      area: 'Design',
+      risk: 'low',
+      revisionsMade: ['Polished footer note.'],
+      editorNote: 'Finalized footer update.',
+      translations: {
+        en: { headline: 'Adjusted footer padding', bullets: ['Updated footer spacing.', 'Kept layout consistent.', 'Merged to codebase; production deployment unverified.'], detailedBreakdown: ['Adjusted footer padding.'] },
+        fr: { headline: 'Espacement du pied de page ajusté', bullets: ['Espacement mis à jour.', 'Mise en page cohérente.', 'Fusionné dans le code source ; déploiement en production non vérifié.'], detailedBreakdown: ['Espacement ajusté.'] },
+        ar: { headline: 'تعديل تباعد التذييل', bullets: ['تحديث التباعد.', 'الحفاظ على التناسق.', 'تم الدمج في قاعدة الشيفرة؛ النشر في بيئة الإنتاج غير مؤكد.'], detailedBreakdown: ['تعديل التباعد.'] },
+      },
+    };
+  };
+
+  // Automatic webhook -> 0 LLM calls, deterministic_rules
+  const autoRes = await runAdaptiveCouncil(trivialPush, {
+    isAutomaticWebhook: true,
+    defaults: { mockInvoke, openrouterApiKey: 'or-key' },
+  });
+  assert.equal(llmCalls, 0);
+  assert.equal(autoRes.councilReview.tier, 'deterministic');
+  assert.equal(autoRes.councilReview.billingSource, 'deterministic_rules');
+  assert.equal(autoRes.autoPublish, false);
+  assert.ok(autoRes.councilReview.confidence >= 75);
+  assert.ok(autoRes.translations.en.headline.length > 0);
+  assert.ok(autoRes.translations.fr.headline.length > 0);
+  assert.ok(autoRes.translations.ar.headline.length > 0);
+
+  // Manual "Run Full Council" (forceFullCouncil: true) -> invokes 3-Call LLM Council
+  const manualRes = await runAdaptiveCouncil(trivialPush, {
+    isAutomaticWebhook: false,
+    forceFullCouncil: true,
+    defaults: { mockInvoke, openrouterApiKey: 'or-key' },
+  });
+  assert.equal(llmCalls, 3);
+  assert.equal(manualRes.councilReview.tier, 'full');
+});
+
+test('applyEvidenceGuardrails & runAdaptiveCouncil: blocks unverified "now live" claims on merge-only PRs and flags migration files', async () => {
+  const migrationMergePr = {
+    kind: 'pull_request_merged',
+    repo: 'acme/web',
+    branch: 'main',
+    defaultBranch: 'main',
+    pr: { number: 510, title: 'Add user preferences migration and rules' },
+    commits: [{ sha: 'm510111', message: 'feat: add preferences SQL migration', author: 'dev' }],
+    stats: {
+      additions: 45,
+      deletions: 2,
+      filesChanged: 2,
+      files: ['migrations/004_user_prefs.sql', 'firestore.rules'],
+    },
+  };
+
+  const mockInvoke = async ({ role }) => {
+    if (role === 'drafter') {
+      return {
+        headline: 'User preferences update is now live on the live site',
+        bullets: ['Database has been migrated for user preferences.', 'Access rules updated.', 'Available to users now.'],
+        detailedBreakdown: ['Schema updated in production.'],
+        impact: 'feature',
+        area: 'Accounts',
+        risk: 'medium',
+      };
+    }
+    if (role === 'critics') {
+      return {
+        critics: [
+          { role: 'factChecker', status: 'pass', confidence: 90, note: 'Checked migration files.', issues: [], suggestions: [] },
+        ],
+      };
+    }
+    return {
+      headline: 'User preferences update is now live on the live site',
+      bullets: [
+        'Database has been migrated for user preferences.',
+        'Preferences are now available on the live site.',
+        'Security rules updated.',
+      ],
+      detailedBreakdown: ['Schema updated in production.'],
+      impact: 'feature',
+      area: 'Accounts',
+      risk: 'medium',
+      revisionsMade: ['Drafted release notes.'],
+      editorNote: 'Finalized migration notes.',
+      translations: {
+        en: {
+          headline: 'User preferences update is now live on the live site',
+          bullets: [
+            'Database has been migrated for user preferences.',
+            'Preferences are now available on the live site.',
+            'Security rules updated.',
+          ],
+          detailedBreakdown: ['Schema updated in production.'],
+        },
+        fr: {
+          headline: 'La mise à jour est maintenant en ligne',
+          bullets: ['Base de données migrée.', 'Disponible en production.', 'Règles mises à jour.'],
+          detailedBreakdown: ['Schéma mis à jour en production.'],
+        },
+        ar: {
+          headline: 'التحديث متاح الآن في الإنتاج',
+          bullets: ['تم ترحيل قاعدة البيانات.', 'متاح الآن على التطبيق الرئيسي.', 'تم تحديث القواعد.'],
+          detailedBreakdown: ['تم تحديث المخطط في الإنتاج.'],
+        },
+      },
+    };
+  };
+
+  const res = await runAdaptiveCouncil(migrationMergePr, {
+    isAutomaticWebhook: true,
+    defaults: { mockInvoke, openrouterApiKey: 'or-key' },
+  });
+
+  assert.ok(res.councilReview.evidenceGuardrailsApplied.includes('merged_not_live'));
+  assert.ok(res.councilReview.evidenceGuardrailsApplied.includes('migration_not_executed'));
+  assert.equal(/now live/i.test(res.translations.en.headline), false);
+  assert.ok(/production deployment unverified/i.test(res.translations.en.headline));
+  assert.ok(/Database migration file added; production execution unverified/i.test(res.translations.en.bullets[0]));
+
+  // Direct unit check on applyEvidenceGuardrails with deploymentVerified: true
+  const verified = applyEvidenceGuardrails(
+    {
+      en: { headline: 'Feature is now live', bullets: ['Live now', 'B2', 'B3'], detailedBreakdown: ['D1'] },
+      fr: { headline: 'En ligne', bullets: ['A', 'B', 'C'], detailedBreakdown: ['D'] },
+      ar: { headline: 'متاح الآن', bullets: ['أ', 'ب', 'ج'], detailedBreakdown: ['د'] },
+    },
+    { kind: 'pull_request_merged', deploymentVerified: true, stats: { files: ['src/App.jsx'] } },
+  );
+  assert.deepEqual(verified.evidenceGuardrailsApplied, []);
 });

@@ -337,11 +337,12 @@ function sizeOf(stats = {}) {
 }
 
 function statusSentence(change) {
+  if (hasProductionDeploymentEvidence(change)) return 'This update has been deployed and verified in production.';
   const branch = change.branch || change.pr?.headBranch;
   const isDefault = branch && change.defaultBranch && branch === change.defaultBranch;
   if (change.kind === 'pull_request_opened') return 'This update is waiting for review and is not live yet.';
-  if (change.kind === 'pull_request_merged') return 'This update has been approved and is now live on the main app.';
-  if (isDefault) return 'This update is now live on the main app.';
+  if (change.kind === 'pull_request_merged') return 'Merged to codebase; production deployment unverified.';
+  if (isDefault) return 'Merged to codebase; production deployment unverified.';
   return 'This update is still in progress on a test version and is not live yet.';
 }
 
@@ -407,12 +408,23 @@ function commitImpact(parsed) {
 }
 
 function statusSentenceAr(change) {
+  if (hasProductionDeploymentEvidence(change)) return 'تم نشر هذا التحديث والتحقق منه في بيئة الإنتاج.';
   const branch = change.branch || change.pr?.headBranch;
   const isDefault = branch && change.defaultBranch && branch === change.defaultBranch;
   if (change.kind === 'pull_request_opened') return 'هذا التحديث بانتظار المراجعة ولم يُنشر بعد.';
-  if (change.kind === 'pull_request_merged') return 'تمت الموافقة على هذا التحديث وهو متاح الآن على التطبيق الرئيسي.';
-  if (isDefault) return 'هذا التحديث متاح الآن على التطبيق الرئيسي.';
+  if (change.kind === 'pull_request_merged') return 'تم الدمج في قاعدة الشيفرة؛ النشر في بيئة الإنتاج غير مؤكد.';
+  if (isDefault) return 'تم الدمج في قاعدة الشيفرة؛ النشر في بيئة الإنتاج غير مؤكد.';
   return 'هذا التحديث لا يزال قيد العمل على نسخة تجريبية ولم يُنشر بعد.';
+}
+
+function statusSentenceFr(change) {
+  if (hasProductionDeploymentEvidence(change)) return 'Cette mise à jour a été déployée et vérifiée en production.';
+  const branch = change.branch || change.pr?.headBranch;
+  const isDefault = branch && change.defaultBranch && branch === change.defaultBranch;
+  if (change.kind === 'pull_request_opened') return 'Cette mise à jour est en attente de relecture et n’est pas encore en ligne.';
+  if (change.kind === 'pull_request_merged') return 'Fusionné dans le code source ; déploiement en production non vérifié.';
+  if (isDefault) return 'Fusionné dans le code source ; déploiement en production non vérifié.';
+  return 'Cette mise à jour est en cours sur une branche de test et n’est pas encore en ligne.';
 }
 
 function whySentenceAr(impact, areaAr, symptomEn) {
@@ -627,7 +639,59 @@ function buildDetailedBreakdownAr(change, { area, areaAr }) {
   return items;
 }
 
-/** Deterministic, offline translation. Always returns English + Arabic (3 bullets each). */
+const AREA_FR = {
+  'sign-in': 'la connexion',
+  'payments & checkout': 'les paiements et le passage en caisse',
+  'sign-up': 'l’inscription',
+  notifications: 'les notifications',
+  search: 'la recherche',
+  'products & orders': 'les produits et commandes',
+  'customer accounts': 'les comptes clients',
+  'the admin dashboard': 'le tableau de bord administrateur',
+  'file & photo uploads': 'l’envoi de fichiers et photos',
+  'reports & analytics': 'les rapports et analyses',
+  'language support': 'la gestion des langues',
+  speed: 'la vitesse de l’application',
+  "the app's look and feel": 'l’apparence de l’application',
+  'how data is stored': 'le stockage des données',
+  'the behind-the-scenes systems': 'les systèmes internes',
+  'the release process': 'le processus de publication',
+  'automated quality checks': 'les tests automatisés',
+  'the software building blocks': 'les composants logiciels',
+  'the app': 'l’application',
+  'internal documentation': 'la documentation interne',
+  'code organization': 'l’organisation du code',
+};
+
+function buildFrenchSummary(change, { impact, area, meaningfulCount }) {
+  const areaFr = AREA_FR[area] || 'l’application';
+  const headlineByImpact = {
+    fix: `Nous avons corrigé un problème concernant ${areaFr}.`,
+    feature: `Nous avons ajouté une nouvelle fonctionnalité dans ${areaFr}.`,
+    improvement: area === 'speed' ? 'Nous avons amélioré la rapidité de l’application.' : `Nous avons amélioré ${areaFr}.`,
+    security: `Nous avons renforcé la sécurité autour de ${areaFr}.`,
+    maintenance: `Nous avons effectué une maintenance interne sur ${areaFr}.`,
+  };
+  const whyByImpact = {
+    fix: `Le fonctionnement de ${areaFr} est désormais plus fiable pour les utilisateurs.`,
+    feature: `Cela offre de nouvelles possibilités dans ${areaFr}.`,
+    improvement: `${areaFr.charAt(0).toUpperCase() + areaFr.slice(1)} gagne en fluidité et en clarté.`,
+    security: 'Cela contribue à protéger les comptes et les données.',
+    maintenance: 'Aucun changement visible pour les clients aujourd’hui, mais la stabilité est renforcée.',
+  };
+  const filesCount = (change.stats?.files || []).length || change.stats?.filesChanged || 0;
+  const scopeFr = filesCount
+    ? `${filesCount} fichier${filesCount > 1 ? 's' : ''} modifié${filesCount > 1 ? 's' : ''} (${meaningfulCount || 1} mise${meaningfulCount > 1 ? 's' : ''} à jour).`
+    : `Mise à jour portée sur ${areaFr}.`;
+  const statusFr = statusSentenceFr(change);
+  return {
+    headline: headlineByImpact[impact] || headlineByImpact.maintenance,
+    bullets: [scopeFr, whyByImpact[impact] || whyByImpact.maintenance, statusFr],
+    detailedBreakdown: [scopeFr, whyByImpact[impact] || whyByImpact.maintenance, statusFr],
+  };
+}
+
+/** Deterministic, offline translation. Always returns English, French + Arabic (3 bullets each). */
 export function heuristicTranslate(change) {
   const primary = pickPrimary(change);
   const internalKind = classifyInternalChange(change, primary);
@@ -647,6 +711,9 @@ export function heuristicTranslate(change) {
   const meaningful = (change.commits || []).filter((c) => !parseCommitMessage(c.message).isMerge);
   const detail = firstSentence(change.pr?.body) || firstSentence(primary.body);
   const detailedBreakdown = buildDetailedBreakdown(change, { area, symptom });
+  if (hasMigrationFiles(change) && change.migrationExecuted !== true) {
+    detailedBreakdown.push('Database migration file added; production execution unverified.');
+  }
   // Quick breakdown: pick the top 3 concrete change points (never obvious status boilerplate or generic filler).
   const concrete = detailedBreakdown.filter((line) => !line.startsWith('Context:') && !line.startsWith('This update'));
   const quickBullets = concrete.slice(0, 3);
@@ -665,12 +732,18 @@ export function heuristicTranslate(change) {
   }
 
   const ar = buildArabicSummary(change, { primary, impact, area, symptom, meaningfulCount: meaningful.length });
+  const fr = buildFrenchSummary(change, { impact, area, meaningfulCount: meaningful.length });
+  if (hasMigrationFiles(change) && change.migrationExecuted !== true) {
+    fr.detailedBreakdown.push('Fichier de migration de base de données ajouté ; exécution en production non vérifiée.');
+    ar.detailedBreakdown.push('تمت إضافة ملف ترحيل قاعدة البيانات؛ التنفيذ في بيئة الإنتاج غير مؤكد.');
+  }
 
   return withSemanticCheck(
     {
       headline,
       bullets: quickBullets,
       detailedBreakdown,
+      fr,
       ar,
       impact,
       area,
@@ -709,10 +782,13 @@ function internalTranslate(change, primary, kind) {
   const arDetailed = buildDetailedBreakdownAr(change, { area, areaAr });
   arDetailed.splice(arDetailed.length - 1, 0, NO_CUSTOMER_CHANGE_AR);
 
+  const fr = buildFrenchSummary(change, { impact: 'maintenance', area, meaningfulCount: (change.commits || []).length });
+
   return {
     headline: INTERNAL_HEADLINE[kind],
     bullets,
     detailedBreakdown,
+    fr,
     ar: {
       headline: INTERNAL_HEADLINE_AR[kind],
       bullets: [`ما الذي تغيّر: ${upperFirst(subject)}.`, scopeAr || statusSentenceAr(change), NO_CUSTOMER_CHANGE_AR],
@@ -1031,5 +1107,149 @@ export function localizedSummary(summary, changeOrUpdate, lang = 'en') {
       Array.isArray(summary.detailedBreakdown) && summary.detailedBreakdown.length
         ? summary.detailedBreakdown
         : fallback?.detailedBreakdown || summary.bullets || [],
+  };
+}
+
+// ---- Hard Evidence Guardrails --------------------------------------------------------------------------------
+// Deterministic post-check veto: prevents hallucinated live/deployed, migration-executed, or business-result claims.
+
+const MIGRATION_FILE_RE = /(^|\/)(migrations?\/|firestore\.rules$|firestore\.indexes\.json$|schema\.[^/]+$)|\.sql$/i;
+const TEST_OR_CI_FILE_RE = /(^|\/)(__tests__\/|\.github\/workflows\/)|\.test\.|\.spec\./i;
+
+export function hasProductionDeploymentEvidence(change = {}) {
+  if (!change || typeof change !== 'object') return false;
+  if (change.deploymentVerified === true) return true;
+  const ds = change.deployment_status || change.deploymentStatus || change.deployment || null;
+  if (ds && typeof ds === 'object') {
+    const state = String(ds.state || ds.status || '').toLowerCase();
+    const env = String(ds.environment || ds.environment_name || '').toLowerCase();
+    if (state === 'success' && (!env || env === 'production' || env === 'prod')) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function hasMigrationFiles(change = {}) {
+  const files = Array.isArray(change?.stats?.files) ? change.stats.files : [];
+  return files.some((f) => MIGRATION_FILE_RE.test(String(f || '')));
+}
+
+function hasTestOrCiFiles(change = {}) {
+  const files = Array.isArray(change?.stats?.files) ? change.stats.files : [];
+  if (files.length > 0 && files.every((f) => TEST_OR_CI_FILE_RE.test(String(f || '')) || Boolean(fileKind(String(f || ''))))) {
+    return true;
+  }
+  const internalKind = classifyInternalChange(change);
+  return internalKind === 'testing' || internalKind === 'ci';
+}
+
+const LIVE_CLAIM_RE = {
+  en: /\b(?:is\s+now\s+live(?:\s+on\s+the\s+(?:main\s+app|live\s+site|site))?|now\s+live(?:\s+on\s+the\s+(?:main\s+app|live\s+site|site))?|live\s+in\s+production|now\s+available\s+on\s+the\s+live\s+site|deployed\s+to\s+(?:production|users|customers)|in\s+production\s+now)\b/gi,
+  fr: /\b(?:est\s+maintenant\s+en\s+ligne|maintenant\s+en\s+ligne|en\s+production\s+maintenant|déployé\s+en\s+production|disponible\s+en\s+production|déployé\s+pour\s+les\s+utilisateurs)\b/gi,
+  ar: /(?:متاح الآن على التطبيق الرئيسي|متاح الآن في الإنتاج|منشور الآن للمستخدمين|تم النشر في الإنتاج)/g,
+};
+
+const LIVE_REPLACEMENT = {
+  en: 'Merged to codebase; production deployment unverified',
+  fr: 'Fusionné dans le code source ; déploiement en production non vérifié',
+  ar: 'تم الدمج في قاعدة الشيفرة؛ النشر في بيئة الإنتاج غير مؤكد',
+};
+
+const MIGRATION_CLAIM_RE = {
+  en: /\b(?:database\s+(?:has\s+been\s+)?migrated|schema\s+(?:has\s+been\s+)?updated\s+in\s+production|migration\s+(?:completed|executed|applied)\s+in\s+production|live\s+database\s+updated)\b/gi,
+  fr: /\b(?:base\s+de\s+données\s+migrée|schéma\s+mis\s+à\s+jour\s+en\s+production|migration\s+exécutée\s+en\s+production)\b/gi,
+  ar: /(?:تم ترحيل قاعدة البيانات|تم تحديث المخطط في الإنتاج|تم تنفيذ الترحيل في الإنتاج)/g,
+};
+
+const MIGRATION_REPLACEMENT = {
+  en: 'Database migration file added; production execution unverified',
+  fr: 'Fichier de migration de base de données ajouté ; exécution en production non vérifiée',
+  ar: 'تمت إضافة ملف ترحيل قاعدة البيانات؛ التنفيذ في بيئة الإنتاج غير مؤكد',
+};
+
+const TEST_BUSINESS_CLAIM_RE = {
+  en: /\b(?:improv(?:e|ed|es|ing)\s+(?:customer\s+)?(?:conversion|revenue|sales)|boost(?:s|ed|ing)?\s+(?:conversion|revenue|sales)|(?:faster|better)\s+live\s+performance|increas(?:e|ed|es|ing)\s+(?:revenue|conversion))\b/gi,
+  fr: /\b(?:améliore(?:r|nt)?\s+(?:la\s+conversion|le\s+chiffre\s+d'affaires|les\s+ventes)|meilleure\s+performance\s+en\s+production)\b/gi,
+  ar: /(?:تحسين\s+(?:معدل\s+التحويل|الإيرادات|المبيعات)|أداء\s+أفضل\s+في\s+الإنتاج)/g,
+};
+
+const TEST_BUSINESS_REPLACEMENT = {
+  en: 'verified automated checks only; no direct live business or performance impact',
+  fr: 'vérification des tests automatisés uniquement ; aucun impact direct en production',
+  ar: 'تحقق من الاختبارات التلقائية فقط؛ دون تأثير مباشر على الأداء أو النتائج التجارية في الإنتاج',
+};
+
+function rewriteBlockWithGuardrails(block, lang, { checkLive, checkMigration, checkTestBusiness }, appliedSet) {
+  if (!block || typeof block !== 'object') return block;
+
+  const scrub = (text) => {
+    if (typeof text !== 'string' || !text.trim()) return text;
+    let out = text;
+    if (checkLive && LIVE_CLAIM_RE[lang]?.test(out)) {
+      LIVE_CLAIM_RE[lang].lastIndex = 0;
+      out = out.replace(LIVE_CLAIM_RE[lang], LIVE_REPLACEMENT[lang]);
+      appliedSet.add('merged_not_live');
+    }
+    if (checkMigration && MIGRATION_CLAIM_RE[lang]?.test(out)) {
+      MIGRATION_CLAIM_RE[lang].lastIndex = 0;
+      out = out.replace(MIGRATION_CLAIM_RE[lang], MIGRATION_REPLACEMENT[lang]);
+      appliedSet.add('migration_not_executed');
+    }
+    if (checkTestBusiness && TEST_BUSINESS_CLAIM_RE[lang]?.test(out)) {
+      TEST_BUSINESS_CLAIM_RE[lang].lastIndex = 0;
+      out = out.replace(TEST_BUSINESS_CLAIM_RE[lang], TEST_BUSINESS_REPLACEMENT[lang]);
+      appliedSet.add('test_pass_not_business_result');
+    }
+    return out;
+  };
+
+  return {
+    ...block,
+    headline: scrub(block.headline),
+    bullets: Array.isArray(block.bullets) ? block.bullets.map(scrub) : block.bullets,
+    detailedBreakdown: Array.isArray(block.detailedBreakdown)
+      ? block.detailedBreakdown.map(scrub)
+      : block.detailedBreakdown,
+  };
+}
+
+/**
+ * Enforces hard evidence guardrails across EN/FR/AR translations:
+ *   1. Merged != Live (unless deploymentVerified / deployment_status success)
+ *   2. Migration File != Migration Executed (unless migrationExecuted === true)
+ *   3. Test Pass != Business Result
+ */
+export function applyEvidenceGuardrails(translations = {}, change = {}) {
+  const checkLive = !hasProductionDeploymentEvidence(change);
+  const checkMigration = hasMigrationFiles(change) && change.migrationExecuted !== true;
+  const checkTestBusiness = hasTestOrCiFiles(change);
+  const appliedSet = new Set();
+
+  const opts = { checkLive, checkMigration, checkTestBusiness };
+  const en = rewriteBlockWithGuardrails(translations.en, 'en', opts, appliedSet);
+  const fr = rewriteBlockWithGuardrails(translations.fr, 'fr', opts, appliedSet);
+  const ar = rewriteBlockWithGuardrails(translations.ar, 'ar', opts, appliedSet);
+
+  // If migration files exist without execution proof, flag migration_not_executed and ensure explicit note
+  if (checkMigration) {
+    appliedSet.add('migration_not_executed');
+    const noteEn = `${MIGRATION_REPLACEMENT.en}.`;
+    const noteFr = `${MIGRATION_REPLACEMENT.fr}.`;
+    const noteAr = `${MIGRATION_REPLACEMENT.ar}.`;
+    if (en?.detailedBreakdown && !en.detailedBreakdown.some((l) => /migration file added/i.test(l))) {
+      en.detailedBreakdown = [...en.detailedBreakdown, noteEn];
+    }
+    if (fr?.detailedBreakdown && !fr.detailedBreakdown.some((l) => /fichier de migration/i.test(l))) {
+      fr.detailedBreakdown = [...fr.detailedBreakdown, noteFr];
+    }
+    if (ar?.detailedBreakdown && !ar.detailedBreakdown.some((l) => /ملف ترحيل قاعدة البيانات/.test(l))) {
+      ar.detailedBreakdown = [...ar.detailedBreakdown, noteAr];
+    }
+  }
+
+  return {
+    translations: { en, fr, ar },
+    evidenceGuardrailsApplied: [...appliedSet],
   };
 }
