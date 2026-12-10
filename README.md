@@ -146,10 +146,6 @@ npm run deploy        # vite build + firebase deploy (hosting, functions, firest
 
 Firebase Hosting rewrites `/api/github/webhook` and `/api/github/setup` to the functions, so the GitHub App URLs above work on your hosting domain.
 
-### Deploying the frontend to Vercel instead
-
-`vercel.json` is included, so `vercel --prod` works. Add the `VITE_FIREBASE_*` variables in Vercel project settings. Functions still deploy to Firebase (`firebase deploy --only functions,firestore`). Point the GitHub App at the function URLs directly (`https://us-central1-<project>.cloudfunctions.net/githubWebhook` and `.../githubSetup`), set `APP_URL` to your Vercel domain, and add that domain to Firebase Auth's authorized domains.
-
 ---
 
 ## Local development against emulators
@@ -221,7 +217,7 @@ devsync/
 │   ├── src/shared/               # copy of /shared (synced by `npm run sync-shared` / predeploy)
 │   └── test/                     # node:test unit tests
 ├── tests/firestore.rules.test.js # security rules test suite
-├── firestore.rules · firestore.indexes.json · firebase.json · vercel.json
+├── firestore.rules · firestore.indexes.json · firebase.json
 └── tailwind.config.js · vite.config.js · eslint.config.js · postcss.config.js
 ```
 
