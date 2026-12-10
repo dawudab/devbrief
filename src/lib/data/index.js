@@ -82,7 +82,10 @@ function resolveActiveBackend() {
  *             setUpdateApproval(wsId, updateId, { approvalStatus, approvalNote? }, author),
  *             deleteFeedEvent(wsId, eventId)  — lead_dev only,
  *             retranslateUpdate(wsId, updateId), retranslateAllUpdates(wsId), translatePreview(wsId, change),
- *             restyleUpdateWithPreset(wsId, updateId, preset), runCouncilOnUpdate(wsId, updateId, { preset?, forceFullCouncil? }?),
+ *             restyleUpdateWithPreset(wsId, updateId, preset, { force? }?)  — reads update.presetVersions[preset] first
+ *               (returns { cached: true, aiCalls: 0 }); only an uncached preset or force: true calls a model,
+ *             runCouncilOnUpdate(wsId, updateId, { preset?, forceFullCouncil? }?)  — resets presetVersions;
+ *               councilReview carries evidenceBundle + repairsApplied (see /shared/evidence.js, /shared/repairRules.js),
  *             updateWorkspaceAiConfig(wsId, patch),
  *             getMyWorkspaceAiPrefs(wsId), saveMyWorkspaceAiPrefs(wsId, { roleModels?, shareWithWorkspace? }),
  *             saveMyWorkspaceApiKey(wsId, provider, apiKey), deleteMyWorkspaceApiKey(wsId, provider),

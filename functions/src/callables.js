@@ -21,6 +21,8 @@ import {
 import { COUNCIL_ROLES, isAuthError, isQuotaOrBillingError } from './ai/modelRouter.js';
 import { getWorkspaceAiQuotaStatus, recordAiUsage, resolveWorkspacePlan } from './ai/quotas.js';
 import { annotateReposWithLocks, lockRepoInTx, releaseRepoLock, wipeWorkspaceFeed } from './repoLock.js';
+import { enforceFallbackPublicationInvariant } from './publication.js';
+import { buildCachedPresetSwitchPatch, snapshotActivePreset } from './shared/presetCache.js';
 import { normalizeGithubEvent } from './shared/github-events.js';
 import { getMasterRepo, masterRepoFields } from './shared/master-repo.js';
 import { ADMIN_ROLES, ALL_ROLES, MAX_LEAD_DEVS, TECH_ROLES, countLeadDevs, validateRoleAssignment } from './shared/roles.js';
@@ -647,9 +649,12 @@ function mapAiCallableError(err) {
   return err;
 }
 
-/** Rewrites an update in a chosen style preset across en/fr/ar with Fact-Checker verification. */
+/**
+ * Switches an update to a style preset across en/fr/ar. Reads the per-preset cache first (0 model calls); only an
+ * uncached preset or an explicit `force: true` (Regenerate) runs the Lead Editor restyle with Fact-Checker verification.
+ */
 export const restyleUpdateWithPreset = onCall({ ...opts, secrets: AI_SECRETS, timeoutSeconds: 180 }, async (request) => {
-  const { workspaceId, updateId, preset } = request.data || {};
+  const { workspaceId, updateId, preset, force = false } = request.data || {};
   const { ws, role, userData } = await requireMember(request, workspaceId, TECH_ROLES);
   if (typeof updateId !== 'string' || !ID.test(updateId)) {
     throw new HttpsError('invalid-argument', 'Invalid update ID');
@@ -662,6 +667,21 @@ export const restyleUpdateWithPreset = onCall({ ...opts, secrets: AI_SECRETS, ti
   const snap = await ref.get();
   if (!snap.exists) throw new HttpsError('not-found', 'Update not found');
   const existing = snap.data();
+
+  if (force !== true) {
+    const cachedPatch = buildCachedPresetSwitchPatch(existing, preset);
+    if (cachedPatch) {
+      await ref.update({ ...cachedPatch, 'councilReview.preset': preset });
+      return {
+        ok: true,
+        cached: true,
+        aiCalls: 0,
+        summary: cachedPatch.summary,
+        translations: cachedPatch.translations,
+        passedVerification: !cachedPatch.hasSemanticWarning,
+      };
+    }
+  }
 
   const defaults = await getResolvedCouncilDefaults();
   const [aiConfig, keyContext] = await Promise.all([
@@ -689,11 +709,18 @@ export const restyleUpdateWithPreset = onCall({ ...opts, secrets: AI_SECRETS, ti
   const { summary, translations, factCheck, passedVerification, billingSource } = restyleResult;
   await recordAiUsage({ workspaceId, billingSource }).catch(() => {});
 
+  const presetVersions = { ...(existing.presetVersions || {}) };
+  const previous = snapshotActivePreset(existing);
+  if (previous && previous.preset !== preset) presetVersions[previous.preset] = previous.entry;
+  presetVersions[preset] = { summary, translations, generatedAt: Date.now(), source: 'restyle' };
+
   const patch = {
     summary,
     draftSummary: summary,
     translations,
     preset,
+    presetVersions,
+    'councilReview.preset': preset,
     hasSemanticWarning: Boolean(summary.hasSemanticWarning),
     semanticWarnings: summary.semanticWarnings || [],
     evidenceDomains: summary.evidenceDomains || [],
@@ -714,7 +741,7 @@ export const restyleUpdateWithPreset = onCall({ ...opts, secrets: AI_SECRETS, ti
     summary: `Restyled update ${existing.sourceTitle || updateId} with preset "${preset}" (Fact-Checker: ${factCheck.status})`,
   });
 
-  return { ok: true, summary, translations, factCheck, passedVerification };
+  return { ok: true, cached: false, summary, translations, factCheck, passedVerification };
 });
 
 /** Runs the Full 6-Agent Council on demand for any existing update. */
@@ -744,7 +771,8 @@ export const runCouncilOnUpdate = onCall({ ...opts, secrets: AI_SECRETS, timeout
   } catch (err) {
     throw mapAiCallableError(err);
   }
-  const { summary, translations, councilReview } = councilResult;
+  const { summary, translations } = councilResult;
+  const { councilReview } = enforceFallbackPublicationInvariant(councilResult);
 
   await ref.update({
     summary,
@@ -752,6 +780,10 @@ export const runCouncilOnUpdate = onCall({ ...opts, secrets: AI_SECRETS, timeout
     translations,
     councilReview,
     preset: councilReview.preset,
+    // Fresh council output invalidates every cached audience view (new evidence / wording).
+    presetVersions: {
+      [councilReview.preset]: { summary, translations, generatedAt: Date.now(), source: 'council' },
+    },
     hasSemanticWarning: Boolean(summary.hasSemanticWarning),
     semanticWarnings: summary.semanticWarnings || [],
     evidenceDomains: summary.evidenceDomains || [],

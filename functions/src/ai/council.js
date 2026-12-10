@@ -1,12 +1,14 @@
 import { logger } from 'firebase-functions';
 import {
   IMPACT_LABELS,
-  applyEvidenceGuardrails,
   classifyInternalChange,
   detectSemanticMismatch,
+  guardTranslations,
   heuristicTranslate,
   withSemanticCheck,
 } from '../shared/translator-core.js';
+import { buildEvidenceBundle, formatEvidenceForPrompt } from '../shared/evidence.js';
+import { isDeterministicFallbackReview } from '../publication.js';
 import { classifyUpdateComplexity, compileMultiCommitChange } from './complexity.js';
 import { STAGE_MAX_TOKENS, invokeRoleModel } from './modelRouter.js';
 
@@ -224,6 +226,8 @@ function coerceEnglishDraft(raw, fallback) {
 export function shouldAutoPublish({ councilReview, summary, aiConfig = null }) {
   const autoPublishEnabled = aiConfig?.autoPublishCleanUpdates === true; // default: false (draft-first)
   if (!autoPublishEnabled) return false;
+  // DGI-2026-001: offline/deterministic fallback output is never published automatically.
+  if (isDeterministicFallbackReview(councilReview)) return false;
   if (!councilReview || councilReview.overallVerdict !== 'passed') return false;
   if ((councilReview.factCheckerFlags || 0) > 0) return false;
   if (summary?.hasSemanticWarning) return false;
@@ -254,6 +258,7 @@ export async function runAdaptiveCouncil(
   const started = Date.now();
   const change = compileMultiCommitChange(rawChange) || rawChange;
   const fallback = heuristicTranslate(change);
+  const evidenceBundle = buildEvidenceBundle(change);
   const activePreset = VALID_PRESETS.includes(preset)
     ? preset
     : VALID_PRESETS.includes(aiConfig?.defaultPreset)
@@ -280,7 +285,7 @@ export async function runAdaptiveCouncil(
     const enBlock = sanitizeLangBlock(fallback, fallback);
     const frBlock = sanitizeLangBlock(fallback.fr || fallback, enBlock);
     const arBlock = sanitizeLangBlock(fallback.ar, fallback.ar);
-    const guarded = applyEvidenceGuardrails({ en: enBlock, fr: frBlock, ar: arBlock }, change);
+    const guarded = guardTranslations({ en: enBlock, fr: frBlock, ar: arBlock }, change, { evidenceBundle });
     const translations = guarded.translations;
 
     const summary = withSemanticCheck(
@@ -314,6 +319,8 @@ export async function runAdaptiveCouncil(
       providerUsed: 'deterministic_rules',
       usedDeterministicFallback: false,
       evidenceGuardrailsApplied: guarded.evidenceGuardrailsApplied,
+      repairsApplied: guarded.repairsApplied,
+      evidenceBundle: guarded.evidenceBundle,
       revisionsMade: [ruleAuditNote],
       agents: [
         {
@@ -352,7 +359,9 @@ export async function runAdaptiveCouncil(
     const enBlock = sanitizeLangBlock(fallback, fallback);
     const frBlock = sanitizeLangBlock(fallback.fr || fallback, enBlock);
     const arBlock = sanitizeLangBlock(fallback.ar, fallback.ar);
-    const guarded = applyEvidenceGuardrails({ en: enBlock, fr: frBlock, ar: arBlock }, change);
+    const guarded = guardTranslations({ en: enBlock, fr: frBlock, ar: arBlock }, change, {
+      evidenceBundle: buildEvidenceBundle(change, { generation: 'offline-fallback' }),
+    });
     const translations = guarded.translations;
     const summary = withSemanticCheck(
       {
@@ -377,7 +386,10 @@ export async function runAdaptiveCouncil(
       providerUsed: 'deterministic_fallback',
       fallbackReason: String(reason).slice(0, 300),
       usedDeterministicFallback: true,
+      publicationHold: 'deterministic_fallback',
       evidenceGuardrailsApplied: guarded.evidenceGuardrailsApplied,
+      repairsApplied: guarded.repairsApplied,
+      evidenceBundle: guarded.evidenceBundle,
       agents: [],
       totalDurationMs: Date.now() - started,
       generatedAt: Date.now(),
@@ -413,6 +425,7 @@ export async function runAdaptiveCouncil(
   }
 
   const sourceText = formatSourceContext(change);
+  const evidenceText = formatEvidenceForPrompt(evidenceBundle);
   const recentText = formatRecentUpdates(recentUpdates);
   const agentLogs = [];
   let effectiveBillingSource = keyContext?.billingSource || 'free_fallback';
@@ -437,6 +450,7 @@ Rules:
 - Never use raw Markdown formatting (no **, ##, backticks, or HTML).
 - Never invent features, bugs, or domain claims (payments, billing, checkout, dates/times, login, passwords, security) absent from SOURCE.
 - If the change is a small UI/CSS/copy tweak, explain the exact tweak clearly—never write generic filler.
+- EVIDENCE BUNDLE is authoritative: state only its verified facts as release status and never make any claim it lists under "Unverified claims to avoid".
 - Return strictly valid JSON: { "headline": string, "bullets": [string, string, string], "detailedBreakdown": string[], "impact": "feature"|"fix"|"improvement"|"security"|"maintenance", "area": string, "risk": "low"|"medium"|"high" }.`;
 
     const draftRes = await invokeRoleModel({
@@ -444,7 +458,7 @@ Rules:
       complexity: tier,
       aiConfig,
       systemPrompt: drafterSystem,
-      userPrompt: `SOURCE:\n${sourceText}`,
+      userPrompt: `SOURCE:\n${sourceText}\n\n${evidenceText}`,
       temperature: 0.15,
       maxTokens: STAGE_MAX_TOKENS.drafter,
       defaults,
@@ -478,7 +492,7 @@ Rules:
 Evaluate DRAFT against SOURCE and RECENT WORKSPACE UPDATES in a SINGLE structured JSON pass, returning an array "critics" with one object for EACH of these roles: ${expectedCritics.join(', ')}.
 
 Role rules:
-- factChecker: Strictly audit every claim against PR title, commit messages, file paths, and diff. Flag invented features, wrong domains (payments/billing/checkout/dates/login/security absent in source), or claiming unshipped work is live.
+- factChecker: Strictly audit every claim against PR title, commit messages, file paths, diff, and EVIDENCE BUNDLE. Flag invented features, wrong domains (payments/billing/checkout/dates/login/security absent in source), claiming unshipped work is live, or any claim listed under "Unverified claims to avoid".
 - clarity: Audit for a non-technical business owner; catch dev jargon (PR, refactor, state, hydration, middleware, endpoint, hook, props) and suggest plain-language phrasing.
 - antiMonotony: Compare against the last 8 workspace updates; flag recycled openings ("We updated...", "We fixed an issue where...") and suggest fresh framing.
 ${tier === 'full' ? '- businessImpact: Separate user-facing value from internal plumbing (tests, CI, refactors) so behind-the-scenes work is framed honestly as reliability/speed maintenance.\n- redactor: Catch leaked internal file paths, database collection/table names, stack traces, API/secret terms, or alarming internal bug phrasing.' : ''}
@@ -494,7 +508,7 @@ Return strictly valid JSON:
         complexity: tier,
         aiConfig,
         systemPrompt: criticsSystem,
-        userPrompt: `SOURCE:\n${sourceText}\n\nRECENT WORKSPACE UPDATES:\n${recentText}\n\nDRAFT:\n${JSON.stringify(initialDraft)}`,
+        userPrompt: `SOURCE:\n${sourceText}\n\n${evidenceText}\n\nRECENT WORKSPACE UPDATES:\n${recentText}\n\nDRAFT:\n${JSON.stringify(initialDraft)}`,
         temperature: 0.1,
         maxTokens: STAGE_MAX_TOKENS.critics,
         defaults,
@@ -650,8 +664,9 @@ Return JSON { headline, bullets[3], detailedBreakdown[], impact, area, risk, rev
       }
     }
 
+    // Zero-cost post-check after Call 3: hard guardrails + deterministic repair rules (no extra LLM call).
     const enBlock = sanitizeLangBlock(currentDraft, fallback);
-    const guarded = applyEvidenceGuardrails({ en: enBlock, fr: frBlock, ar: arBlock }, change);
+    const guarded = guardTranslations({ en: enBlock, fr: frBlock, ar: arBlock }, change, { evidenceBundle });
     const translations = guarded.translations;
 
     const summary = withSemanticCheck(
@@ -689,6 +704,10 @@ Return JSON { headline, bullets[3], detailedBreakdown[], impact, area, risk, rev
     if (guarded.evidenceGuardrailsApplied.length > 0) {
       finalRevisions.push(`Hard evidence guardrails enforced: ${guarded.evidenceGuardrailsApplied.join(', ')}.`);
     }
+    if (guarded.repairsApplied.length > 0) {
+      const ruleIds = [...new Set(guarded.repairsApplied.map((r) => r.ruleId))];
+      finalRevisions.push(`Deterministic repairs applied (${guarded.repairsApplied.length}): ${ruleIds.join(', ')}.`);
+    }
 
     const councilReview = {
       tier,
@@ -700,6 +719,8 @@ Return JSON { headline, bullets[3], detailedBreakdown[], impact, area, risk, rev
       billingSource: effectiveBillingSource,
       providerUsed: primaryProviderUsed || 'openrouter',
       evidenceGuardrailsApplied: guarded.evidenceGuardrailsApplied,
+      repairsApplied: guarded.repairsApplied,
+      evidenceBundle: guarded.evidenceBundle,
       revisionsMade: finalRevisions,
       usedDeterministicFallback: false,
       agents: agentLogs,
@@ -773,7 +794,7 @@ Return JSON { headline, bullets[3], detailedBreakdown[], impact, area, risk, tra
   const enBlock = sanitizeLangBlock(restyled, fallback);
   const frBlock = sanitizeLangBlock(restyleRes.data?.translations?.fr || restyleRes.data?.fr, restyled);
   const arBlock = sanitizeLangBlock(restyleRes.data?.translations?.ar || restyleRes.data?.ar, fallback.ar);
-  const guarded = applyEvidenceGuardrails({ en: enBlock, fr: frBlock, ar: arBlock }, change);
+  const guarded = guardTranslations({ en: enBlock, fr: frBlock, ar: arBlock }, change);
   const translations = guarded.translations;
 
   const summary = withSemanticCheck(
@@ -811,6 +832,7 @@ Return JSON { headline, bullets[3], detailedBreakdown[], impact, area, risk, tra
     factCheck: factVerdict,
     passedVerification: !summary.hasSemanticWarning,
     evidenceGuardrailsApplied: guarded.evidenceGuardrailsApplied,
+    repairsApplied: guarded.repairsApplied,
     billingSource: restyleRes.billingSource || keyContext?.billingSource || 'free_fallback',
     providerUsed: restyleRes.provider || 'openrouter',
   };

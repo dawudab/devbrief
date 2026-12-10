@@ -6,6 +6,7 @@ import {
   ChevronDown,
   Cpu,
   FileEdit,
+  FingerprintPattern,
   RefreshCw,
   ShieldCheck,
   Sparkles,
@@ -15,6 +16,7 @@ import { useWorkspace } from '@/context/WorkspaceContext';
 import { useLanguage } from '@/context/LanguageContext';
 import { useToast } from '@/context/ToastContext';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
+import { projectPublicationStatus } from '@shared/evidence.js';
 import { Button } from '@/components/ui/Button';
 import { cn, sanitizeMarkdown } from '@/lib/utils';
 
@@ -51,6 +53,82 @@ const AGENT_STATUS_STYLES = {
     labelKey: 'council.statusFlagged',
   },
 };
+
+const CHIP_BASE = 'inline-flex items-center rounded-full px-2 py-0.5 text-[10.5px] font-semibold ring-1 ring-inset';
+const CHIP_OK = 'bg-emerald-50 text-emerald-700 ring-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:ring-emerald-500/30';
+const CHIP_WARN = 'bg-amber-50 text-amber-800 ring-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:ring-amber-500/30';
+const CHIP_NEUTRAL = 'bg-white text-ink-600 ring-slate-200 dark:bg-slate-900 dark:text-slate-300 dark:ring-slate-700';
+
+/** Developer-only: verified evidence chips + deterministic repairs (no extra LLM tokens). */
+function EvidenceAndRepairs({ bundle, repairs, isPublished, isOfflineFallback, t }) {
+  const status = projectPublicationStatus({
+    feedState: isPublished ? 'published' : 'draft',
+    reviewState: isOfflineFallback ? 'fallback-held' : 'completed',
+  });
+  const chips = [
+    { key: 'feed', label: t(status.feedKey === 'published' ? 'council.evidenceFeedPublished' : 'council.evidenceFeedDraft'), cls: CHIP_NEUTRAL },
+    { key: 'review', label: t(status.reviewKey === 'completed' ? 'council.evidenceReviewCompleted' : 'council.evidenceReviewPaused'), cls: status.reviewKey === 'completed' ? CHIP_OK : CHIP_WARN },
+  ];
+  if (bundle) {
+    if (bundle.codeState) {
+      chips.push({ key: 'code', label: t(`council.evidence.code.${bundle.codeState}`), cls: bundle.codeState === 'merged' ? CHIP_OK : CHIP_NEUTRAL });
+    }
+    const deploy = bundle.deployment || 'unverified';
+    chips.push({ key: 'deploy', label: t(`council.evidence.deploy.${deploy}`), cls: deploy === 'production-verified' ? CHIP_OK : CHIP_WARN });
+    if (bundle.filesChangedCount) {
+      chips.push({ key: 'files', label: t('council.evidenceFiles', { count: bundle.filesChangedCount }), cls: CHIP_NEUTRAL });
+    }
+    if (bundle.hasMigrationFiles) {
+      chips.push({
+        key: 'migration',
+        label: t(bundle.hasMigrationExecutionEvidence ? 'council.evidenceMigrationExecuted' : 'council.evidenceMigrationUnverified'),
+        cls: bundle.hasMigrationExecutionEvidence ? CHIP_OK : CHIP_WARN,
+      });
+    }
+    if (bundle.testOnlyChange) chips.push({ key: 'tests', label: t('council.evidenceTestOnly'), cls: CHIP_NEUTRAL });
+    if (bundle.generation === 'offline-fallback') chips.push({ key: 'gen', label: t('council.evidenceOfflineFallback'), cls: CHIP_WARN });
+  }
+  const missing = Array.isArray(bundle?.missingEvidenceMarkers) ? bundle.missingEvidenceMarkers : [];
+
+  return (
+    <div className="rounded-xl bg-white p-3 ring-1 ring-inset ring-slate-200/80 dark:bg-slate-900 dark:ring-slate-800">
+      <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-ink-600 dark:text-slate-300">
+        <FingerprintPattern className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+        {t('council.evidenceTitle')}
+      </p>
+      <div className="mt-1.5 flex flex-wrap gap-1.5">
+        {chips.map((c) => (
+          <span key={c.key} className={cn(CHIP_BASE, c.cls)}>
+            {c.label}
+          </span>
+        ))}
+      </div>
+      {missing.length > 0 && (
+        <p className="mt-1.5 font-mono text-[10px] text-ink-400 dark:text-slate-500">
+          {t('council.evidenceMissing', { items: missing.join(', ') })}
+        </p>
+      )}
+      {repairs.length > 0 && (
+        <div className="mt-2.5">
+          <p className="text-[11px] font-semibold text-ink-700 dark:text-slate-200">{t('council.repairsTitle')}</p>
+          <ul className="mt-1 space-y-1">
+            {repairs.map((r, i) => (
+              <li key={`${r.ruleId}-${r.lang}-${i}`} className="text-[11px] leading-relaxed text-ink-600 dark:text-slate-300">
+                <span className="font-semibold text-amber-800 dark:text-amber-300">{t(`council.repair.${r.ruleId}`)}</span>
+                <span className="ms-1 rounded bg-slate-100 px-1 font-mono text-[9.5px] uppercase dark:bg-slate-800">{r.lang}</span>
+                <span className="block" dir="auto">
+                  <span className="line-through opacity-70">{sanitizeMarkdown(r.before)}</span>
+                  {' → '}
+                  <span>{sanitizeMarkdown(r.after)}</span>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}
 
 const BILLING_SOURCE_META = {
   managed_pool: {
@@ -106,6 +184,11 @@ export function CouncilReviewCard({ update }) {
     Boolean(review?.fallbackReason) || review?.providerUsed === 'deterministic_fallback';
   const guardrails = Array.isArray(review?.evidenceGuardrailsApplied)
     ? review.evidenceGuardrailsApplied.filter(Boolean)
+    : [];
+
+  const evidenceBundle = review?.evidenceBundle && typeof review.evidenceBundle === 'object' ? review.evidenceBundle : null;
+  const repairsApplied = Array.isArray(review?.repairsApplied)
+    ? review.repairsApplied.filter((r) => r && r.ruleId && typeof r.before === 'string')
     : [];
 
   const agents = Array.isArray(review?.agents)
@@ -214,6 +297,13 @@ export function CouncilReviewCard({ update }) {
           </span>
         )}
 
+        {repairsApplied.length > 0 && (
+          <span className={cn(CHIP_BASE, 'gap-1', CHIP_WARN)}>
+            <ShieldCheck className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
+            {t('council.repairsBadge', { count: repairsApplied.length })}
+          </span>
+        )}
+
         <div className="ms-auto flex items-center gap-2 text-[11px] font-semibold text-ink-500 dark:text-slate-400">
           {confidence != null && (
             <span
@@ -268,6 +358,16 @@ export function CouncilReviewCard({ update }) {
                 </ul>
               </div>
             </div>
+          )}
+
+          {(evidenceBundle || repairsApplied.length > 0) && (
+            <EvidenceAndRepairs
+              bundle={evidenceBundle}
+              repairs={repairsApplied}
+              isPublished={isPublished}
+              isOfflineFallback={isOfflineFallback}
+              t={t}
+            />
           )}
 
           {/* 3-Stage Models Strip */}

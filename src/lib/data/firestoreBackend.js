@@ -585,8 +585,8 @@ export function createFirestoreBackend() {
     retranslateUpdate: (wsId, updateId) => call('retranslateUpdate', { workspaceId: wsId, updateId }),
     retranslateAllUpdates: (wsId) => call('retranslateAllUpdates', { workspaceId: wsId }),
     translatePreview: (wsId, change) => call('translatePreview', { workspaceId: wsId, change }),
-    restyleUpdateWithPreset: (wsId, updateId, preset) =>
-      call('restyleUpdateWithPreset', { workspaceId: wsId, updateId, preset }),
+    restyleUpdateWithPreset: (wsId, updateId, preset, { force = false } = {}) =>
+      call('restyleUpdateWithPreset', { workspaceId: wsId, updateId, preset, force: force === true }),
     runCouncilOnUpdate: (wsId, updateId, opts = {}) =>
       call('runCouncilOnUpdate', { workspaceId: wsId, updateId, ...opts }),
     updateWorkspaceAiConfig: (wsId, patch) =>

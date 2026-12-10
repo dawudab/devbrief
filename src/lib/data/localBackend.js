@@ -1,6 +1,7 @@
 import { createSampleEvent } from '@shared/sample-events.js';
 import { normalizeGithubEvent, buildUpdateDoc } from '@shared/github-events.js';
-import { heuristicTranslate, withSemanticCheck } from '@shared/translator-core.js';
+import { guardTranslations, heuristicTranslate, withSemanticCheck } from '@shared/translator-core.js';
+import { buildCachedPresetSwitchPatch, snapshotActivePreset } from '@shared/presetCache.js';
 import { getMasterRepo, masterRepoFields, matchesMasterRepo } from '@shared/master-repo.js';
 import {
   ADMIN_ROLES,
@@ -828,12 +829,32 @@ export function createLocalBackend() {
       return { updated, skippedPublished };
     },
 
-    async restyleUpdateWithPreset(wsId, updateId, preset = 'detailed_brief') {
+    async restyleUpdateWithPreset(wsId, updateId, preset = 'detailed_brief', { force = false } = {}) {
       const { user, role } = assertMember(wsId, TECH_ROLES);
-      await delay(550);
       const path = `${wsPath(wsId)}/updates/${updateId}`;
       const existing = store.get(path);
       if (!existing) throw new Error('Update not found');
+
+      // Cached audience view: 0 model calls unless the user explicitly regenerates.
+      if (!force) {
+        const cachedPatch = buildCachedPresetSwitchPatch(existing, preset);
+        if (cachedPatch) {
+          store.update(path, {
+            ...cachedPatch,
+            councilReview: { ...(existing.councilReview || {}), preset },
+          });
+          return {
+            ok: true,
+            cached: true,
+            aiCalls: 0,
+            preset,
+            summary: cachedPatch.summary,
+            translations: cachedPatch.translations,
+            passedVerification: !cachedPatch.hasSemanticWarning,
+          };
+        }
+      }
+      await delay(550);
 
       const base = existing.draftSummary || existing.summary || heuristicTranslate(existing);
       const baseEn = existing.translations?.en || {
@@ -848,13 +869,13 @@ export function createLocalBackend() {
         detailed_brief: { en: '', fr: '', ar: '' },
         executive_brief: { en: 'Executive takeaway: ', fr: 'Synthèse exécutive : ', ar: 'ملخص تنفيذي: ' },
         client_friendly: { en: 'Customer experience update: ', fr: 'Pour vos clients : ', ar: 'تحديث لتجربة العملاء: ' },
-        launch_milestone: { en: 'Milestone shipped: ', fr: 'Jalon livré : ', ar: 'إنجاز جديد: ' },
+        launch_milestone: { en: 'Milestone: ', fr: 'Jalon : ', ar: 'إنجاز جديد: ' },
         technical_stakeholder: { en: 'Architecture & delivery: ', fr: 'Architecture et livraison : ', ar: 'البنية والتسليم التقني: ' },
       };
 
       const stripPrefix = (text = '') =>
         String(text).replace(
-          /^(Executive takeaway|Customer experience update|Milestone shipped|Architecture & delivery|Synthèse exécutive|Pour vos clients|Jalon livré|Architecture et livraison|ملخص تنفيذي|تحديث لتجربة العملاء|إنجاز جديد|البنية والتسليم التقني)\s*:\s*/i,
+          /^(Executive takeaway|Customer experience update|Milestone shipped|Milestone|Architecture & delivery|Synthèse exécutive|Pour vos clients|Jalon livré|Jalon|Architecture et livraison|ملخص تنفيذي|تحديث لتجربة العملاء|إنجاز جديد|البنية والتسليم التقني)\s*:\s*/i,
           '',
         );
 
@@ -871,11 +892,17 @@ export function createLocalBackend() {
             : (blk.detailedBreakdown || blk.bullets || []),
       });
 
-      const translations = {
-        en: formatBlock(baseEn, p.en),
-        fr: formatBlock(baseFr, p.fr),
-        ar: formatBlock(baseAr, p.ar),
-      };
+      const { translations, repairsApplied } = guardTranslations(
+        {
+          en: formatBlock(baseEn, p.en),
+          fr: formatBlock(baseFr, p.fr),
+          ar: formatBlock(baseAr, p.ar),
+        },
+        existing,
+      );
+      const presetVersions = { ...(existing.presetVersions || {}) };
+      const previous = snapshotActivePreset(existing);
+      if (previous && previous.preset !== preset) presetVersions[previous.preset] = previous.entry;
 
       const nextSummary = {
         ...base,
@@ -888,10 +915,13 @@ export function createLocalBackend() {
         reviewed: true,
       };
 
+      presetVersions[preset] = { summary: nextSummary, translations, generatedAt: Date.now(), source: 'restyle' };
       const patch = {
         summary: nextSummary,
         draftSummary: nextSummary,
         translations,
+        preset,
+        presetVersions,
         councilReview: {
           ...(existing.councilReview || {
             tier: 'standard',
@@ -902,6 +932,7 @@ export function createLocalBackend() {
             agents: [],
           }),
           preset,
+          ...(repairsApplied.length ? { repairsApplied } : {}),
           generatedAt: Date.now(),
         },
       };
@@ -919,7 +950,7 @@ export function createLocalBackend() {
         targetId: updateId,
         summary: `Restyled update ${updateId} using "${preset}" preset`,
       });
-      return { ok: true, preset, summary: nextSummary, translations, passedVerification: true };
+      return { ok: true, cached: false, preset, summary: nextSummary, translations, passedVerification: true };
     },
 
     async runCouncilOnUpdate(wsId, updateId, { preset = null, forceFullCouncil = true } = {}) {
@@ -932,7 +963,7 @@ export function createLocalBackend() {
       const ws = store.get(wsPath(wsId));
       const activePreset = preset || existing.councilReview?.preset || ws?.aiConfig?.defaultPreset || 'detailed_brief';
       const base = existing.draftSummary || existing.summary || heuristicTranslate(existing);
-      const translations = existing.translations || {
+      const rawTranslations = existing.translations || {
         en: {
           headline: base.headline,
           bullets: base.bullets || [],
@@ -945,6 +976,10 @@ export function createLocalBackend() {
         },
         ar: base.ar || heuristicTranslate(existing).ar,
       };
+      const { translations, evidenceGuardrailsApplied, repairsApplied, evidenceBundle } = guardTranslations(
+        rawTranslations,
+        existing,
+      );
 
       const hasWarning = Boolean(existing.hasSemanticWarning);
       const revisionsMade = hasWarning
@@ -963,6 +998,9 @@ export function createLocalBackend() {
         billingSource: 'free_fallback',
         providerUsed: 'openrouter',
         revisionsMade,
+        evidenceGuardrailsApplied,
+        repairsApplied,
+        evidenceBundle,
         totalDurationMs: 740,
         generatedAt: Date.now(),
         agents: [
@@ -1044,13 +1082,28 @@ export function createLocalBackend() {
         ],
       };
 
-      const autoPublishEnabled = ws?.aiConfig?.autoPublishCleanUpdates !== false;
+      // Draft-first: matches server shouldAutoPublish (explicit opt-in only).
+      const autoPublishEnabled = ws?.aiConfig?.autoPublishCleanUpdates === true;
       const shouldAutoPub = autoPublishEnabled && !hasWarning && existing.publishStatus !== 'published';
+      const nextSummary = {
+        ...base,
+        ...translations.en,
+        fr: translations.fr,
+        ar: translations.ar,
+        translations,
+        preset: activePreset,
+        source: 'council',
+        reviewed: true,
+      };
       const patch = {
         councilReview,
         translations,
-        summary: { ...base, translations, preset: activePreset, source: 'council', reviewed: true },
-        draftSummary: { ...base, translations, preset: activePreset, source: 'council', reviewed: true },
+        preset: activePreset,
+        summary: nextSummary,
+        draftSummary: nextSummary,
+        presetVersions: {
+          [activePreset]: { summary: nextSummary, translations, generatedAt: Date.now(), source: 'council' },
+        },
       };
       if (shouldAutoPub) {
         patch.publishStatus = 'published';

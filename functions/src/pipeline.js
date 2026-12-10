@@ -12,6 +12,7 @@ import { buildUpdateDoc } from './shared/github-events.js';
 import { matchesMasterRepo } from './shared/master-repo.js';
 import { heuristicTranslate } from './shared/translator-core.js';
 import { createGitHubApp } from './github.js';
+import { enforceFallbackPublicationInvariant, preservePublishedState } from './publication.js';
 import { translateChange } from './translator.js';
 import {
   AI_INCLUDE_DIFFS,
@@ -314,13 +315,14 @@ export const processWebhookLog = onDocumentCreated(
 
       const enriched = await enrichChange(log.change, log.installationId);
       const compiledChange = compileMultiCommitChange(enriched) || enriched;
-      const { summary, translations, councilReview, autoPublish } = await runCouncilForWorkspace(
-        workspaceId,
-        compiledChange,
-        { ws, isAutomaticWebhook: true },
-      );
+      const councilResult = await runCouncilForWorkspace(workspaceId, compiledChange, { ws, isAutomaticWebhook: true });
+      const { summary, translations } = councilResult;
+      // DGI-2026-001: deterministic fallback is always held as draft + needs_review, even with Auto-Publish enabled.
+      const { councilReview, autoPublish } = enforceFallbackPublicationInvariant(councilResult);
 
       const updateRef = db.doc(`workspaces/${workspaceId}/updates/${log.deliveryId}`);
+      const existingSnap = await updateRef.get();
+      const existingUpdate = existingSnap.exists ? existingSnap.data() : null;
       const observedAt = log.createdAtMs || Date.now();
       const createdAt = log.createdAtMs ? Timestamp.fromMillis(log.createdAtMs) : FieldValue.serverTimestamp();
       const baseDoc = buildUpdateDoc(compiledChange, summary, {
@@ -329,11 +331,15 @@ export const processWebhookLog = onDocumentCreated(
         publishStatus: autoPublish ? 'published' : 'draft',
       });
 
-      const updatePayload = {
+      const updatePayload = preservePublishedState({
         ...baseDoc,
         translations,
         councilReview,
         preset: councilReview.preset,
+        // Per-preset cache: switching audience views later reads this instead of calling a model.
+        presetVersions: {
+          [councilReview.preset]: { summary, translations, generatedAt: Date.now(), source: 'council' },
+        },
         compiledCommitCount: compiledChange.compiledCommitCount || (compiledChange.commits || []).length,
         approvalStatus: 'pending',
         createdAt,
@@ -346,11 +352,12 @@ export const processWebhookLog = onDocumentCreated(
               publishedAt: FieldValue.serverTimestamp(),
             }
           : {}),
-      };
+      }, existingUpdate);
 
       await updateRef.set(updatePayload, { merge: true });
 
-      if (autoPublish) {
+      const alreadyPublished = existingUpdate?.publishStatus === 'published';
+      if (autoPublish && !alreadyPublished) {
         await writeAuditLog(workspaceId, {
           action: 'update.auto_published',
           actorUid: 'system:council',
@@ -364,7 +371,7 @@ export const processWebhookLog = onDocumentCreated(
 
       await logRef.update({
         status: 'processed',
-        message: `Council (${councilReview.tier}) ${autoPublish ? 'auto-published' : 'held as draft'} · ${(compiledChange.commits || []).length} commit(s) on ${compiledChange.branch}`,
+        message: `Council (${councilReview.tier}) ${alreadyPublished ? 'refreshed draft (already published)' : autoPublish ? 'auto-published' : 'held as draft'} · ${(compiledChange.commits || []).length} commit(s) on ${compiledChange.branch}`,
         durationMs: Date.now() - started,
         change: FieldValue.delete(),
       });

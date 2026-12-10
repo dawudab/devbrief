@@ -16,6 +16,9 @@
  * }
  */
 
+import { buildEvidenceBundle, hasMigrationExecutionReceipt, hasVerifiedProductionDeploy } from './evidence.js';
+import { applyExplanationRepairs } from './repairRules.js';
+
 export const IMPACT_LABELS = {
   feature: 'New feature',
   fix: 'Fix',
@@ -711,7 +714,7 @@ export function heuristicTranslate(change) {
   const meaningful = (change.commits || []).filter((c) => !parseCommitMessage(c.message).isMerge);
   const detail = firstSentence(change.pr?.body) || firstSentence(primary.body);
   const detailedBreakdown = buildDetailedBreakdown(change, { area, symptom });
-  if (hasMigrationFiles(change) && change.migrationExecuted !== true) {
+  if (hasMigrationFiles(change) && !hasMigrationExecutionReceipt(change)) {
     detailedBreakdown.push('Database migration file added; production execution unverified.');
   }
   // Quick breakdown: pick the top 3 concrete change points (never obvious status boilerplate or generic filler).
@@ -733,7 +736,7 @@ export function heuristicTranslate(change) {
 
   const ar = buildArabicSummary(change, { primary, impact, area, symptom, meaningfulCount: meaningful.length });
   const fr = buildFrenchSummary(change, { impact, area, meaningfulCount: meaningful.length });
-  if (hasMigrationFiles(change) && change.migrationExecuted !== true) {
+  if (hasMigrationFiles(change) && !hasMigrationExecutionReceipt(change)) {
     fr.detailedBreakdown.push('Fichier de migration de base de données ajouté ; exécution en production non vérifiée.');
     ar.detailedBreakdown.push('تمت إضافة ملف ترحيل قاعدة البيانات؛ التنفيذ في بيئة الإنتاج غير مؤكد.');
   }
@@ -1116,18 +1119,9 @@ export function localizedSummary(summary, changeOrUpdate, lang = 'en') {
 const MIGRATION_FILE_RE = /(^|\/)(migrations?\/|firestore\.rules$|firestore\.indexes\.json$|schema\.[^/]+$)|\.sql$/i;
 const TEST_OR_CI_FILE_RE = /(^|\/)(__tests__\/|\.github\/workflows\/)|\.test\.|\.spec\./i;
 
+/** Production deploy receipt for this exact revision (a receipt for another revision never counts). */
 export function hasProductionDeploymentEvidence(change = {}) {
-  if (!change || typeof change !== 'object') return false;
-  if (change.deploymentVerified === true) return true;
-  const ds = change.deployment_status || change.deploymentStatus || change.deployment || null;
-  if (ds && typeof ds === 'object') {
-    const state = String(ds.state || ds.status || '').toLowerCase();
-    const env = String(ds.environment || ds.environment_name || '').toLowerCase();
-    if (state === 'success' && (!env || env === 'production' || env === 'prod')) {
-      return true;
-    }
-  }
-  return false;
+  return hasVerifiedProductionDeploy(change);
 }
 
 export function hasMigrationFiles(change = {}) {
@@ -1222,7 +1216,7 @@ function rewriteBlockWithGuardrails(block, lang, { checkLive, checkMigration, ch
  */
 export function applyEvidenceGuardrails(translations = {}, change = {}) {
   const checkLive = !hasProductionDeploymentEvidence(change);
-  const checkMigration = hasMigrationFiles(change) && change.migrationExecuted !== true;
+  const checkMigration = hasMigrationFiles(change) && !hasMigrationExecutionReceipt(change);
   const checkTestBusiness = hasTestOrCiFiles(change);
   const appliedSet = new Set();
 
@@ -1251,5 +1245,23 @@ export function applyEvidenceGuardrails(translations = {}, change = {}) {
   return {
     translations: { en, fr, ar },
     evidenceGuardrailsApplied: [...appliedSet],
+  };
+}
+
+/**
+ * Full zero-token post-check used on deterministic and Council output alike:
+ *   1. applyEvidenceGuardrails (hard vetoes, unchanged), then
+ *   2. applyExplanationRepairs (evidence-gated EN/FR/AR repair rules from repairRules.js).
+ * @returns {{ translations, evidenceGuardrailsApplied: string[], repairsApplied: object[], evidenceBundle: object }}
+ */
+export function guardTranslations(translations = {}, change = {}, { evidenceBundle = null, generation = null } = {}) {
+  const bundle = evidenceBundle || buildEvidenceBundle(change, { generation });
+  const guarded = applyEvidenceGuardrails(translations, change);
+  const repaired = applyExplanationRepairs(guarded.translations, bundle);
+  return {
+    translations: repaired.translations,
+    evidenceGuardrailsApplied: guarded.evidenceGuardrailsApplied,
+    repairsApplied: repaired.repairsApplied,
+    evidenceBundle: bundle,
   };
 }

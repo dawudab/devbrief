@@ -1,0 +1,96 @@
+{
+  "id": "DGI-2026-001",
+  "basis": "Synthetic public scenario; not production account data",
+  "unknown": [
+    "feed audience and actual delivery",
+    "production deployment unless matching evidence is supplied"
+  ],
+  "fixtureCases": [
+    {
+      "id": "published-feed-and-paused-review",
+      "input": {
+        "feedState": "published",
+        "reviewState": "fallback-held",
+        "deploymentEvidence": null
+      },
+      "expected": {
+        "feedLabel": "Published",
+        "reviewLabel": "Draft saved · AI review paused",
+        "deploymentLabel": "Deployment unverified",
+        "publishAction": false
+      }
+    },
+    {
+      "id": "draft-feed-and-paused-review",
+      "input": {
+        "feedState": "draft",
+        "reviewState": "fallback-held",
+        "deploymentEvidence": null
+      },
+      "expected": {
+        "feedLabel": "Draft",
+        "reviewLabel": "Draft saved · AI review paused",
+        "deploymentLabel": "Deployment unverified",
+        "publishAction": false
+      }
+    },
+    {
+      "id": "published-with-reviewed-council-and-no-deploy-proof",
+      "input": {
+        "feedState": "published",
+        "reviewState": "completed",
+        "deploymentEvidence": null
+      },
+      "expected": {
+        "feedLabel": "Published",
+        "reviewLabel": "Council review completed",
+        "deploymentLabel": "Deployment unverified",
+        "publishAction": false
+      }
+    },
+    {
+      "id": "deployment-evidence-for-another-revision",
+      "input": {
+        "feedState": "published",
+        "reviewState": "fallback-held",
+        "revision": "rev-current",
+        "deploymentEvidence": {
+          "revision": "rev-other",
+          "environment": "production",
+          "state": "succeeded"
+        }
+      },
+      "expected": {
+        "feedLabel": "Published",
+        "reviewLabel": "Draft saved · AI review paused",
+        "deploymentLabel": "Deployment unverified",
+        "publishAction": false
+      }
+    },
+    {
+      "id": "deployment-evidence-matches",
+      "input": {
+        "feedState": "published",
+        "reviewState": "fallback-held",
+        "revision": "rev-current",
+        "deploymentEvidence": {
+          "revision": "rev-current",
+          "environment": "production",
+          "state": "succeeded"
+        }
+      },
+      "expected": {
+        "feedLabel": "Published",
+        "reviewLabel": "Draft saved · AI review paused",
+        "deploymentLabel": "Production deployment verified",
+        "publishAction": false
+      }
+    }
+  ],
+  "scenario": {
+    "feedPublicationLabel": "Published",
+    "councilLabel": "Held as Draft — Needs Review",
+    "fallbackLabel": "Offline Fallback",
+    "councilAgentNotesPresent": false
+  }
+}

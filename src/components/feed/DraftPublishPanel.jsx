@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { AlertTriangle, CheckCircle2, Edit3, EyeOff, Loader2, Save, Send, ShieldCheck, Wand2, X } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Edit3, EyeOff, Loader2, RefreshCw, Save, Send, ShieldCheck, Wand2, X } from 'lucide-react';
 import { detectSemanticMismatch } from '@shared/translator-core.js';
 import { backend } from '@/lib/data';
 import { useWorkspace } from '@/context/WorkspaceContext';
@@ -20,17 +20,25 @@ export function PresetToolbar({ update, compact = false }) {
   if (!isDeveloper) return null;
 
   const activePreset =
+    update?.preset ||
     update?.councilReview?.preset ||
     update?.draftSummary?.preset ||
     update?.summary?.preset ||
     'detailed_brief';
+  const cachedPresets = update?.presetVersions || {};
 
-  const handleSelectPreset = async (presetId) => {
-    if (!isOnline || restylingPreset || presetId === activePreset) return;
+  // Cached views switch with 0 AI calls; `force` (Regenerate) is the only path that re-runs the model for a cached view.
+  const handleSelectPreset = async (presetId, { force = false } = {}) => {
+    if (!isOnline || restylingPreset || (presetId === activePreset && !force)) return;
     setRestylingPreset(presetId);
     try {
-      await backend.restyleUpdateWithPreset(workspaceId, update.id, presetId);
-      toast.success(t('council.restyleSuccess', { preset: t(`council.preset.${presetId}`) }));
+      const res = await backend.restyleUpdateWithPreset(workspaceId, update.id, presetId, { force });
+      const presetLabel = t(`council.preset.${presetId}`);
+      toast.success(
+        res?.cached
+          ? t('council.presetSwitchedCached', { preset: presetLabel })
+          : t('council.restyleSuccess', { preset: presetLabel }),
+      );
     } catch (err) {
       toast.error(err);
     } finally {
@@ -60,12 +68,14 @@ export function PresetToolbar({ update, compact = false }) {
       {COUNCIL_PRESET_OPTIONS.map((opt) => {
         const isActive = activePreset === opt.id;
         const isBusyThis = restylingPreset === opt.id;
+        const isCached = !isActive && Boolean(cachedPresets[opt.id]?.summary);
         return (
           <button
             key={opt.id}
             type="button"
             disabled={!isOnline || Boolean(restylingPreset)}
             aria-pressed={isActive}
+            title={isCached ? t('council.presetCached') : undefined}
             onClick={() => handleSelectPreset(opt.id)}
             className={cn(
               'inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 disabled:opacity-60',
@@ -76,9 +86,22 @@ export function PresetToolbar({ update, compact = false }) {
           >
             {isBusyThis && <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />}
             <span>{t(opt.labelKey)}</span>
+            {isCached && (
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" aria-label={t('council.presetCached')} />
+            )}
           </button>
         );
       })}
+      <button
+        type="button"
+        disabled={!isOnline || Boolean(restylingPreset)}
+        onClick={() => handleSelectPreset(activePreset, { force: true })}
+        title={t('council.presetRegenerate')}
+        aria-label={t('council.presetRegenerate')}
+        className="inline-flex items-center rounded-full p-1 text-ink-500 transition hover:bg-slate-200 hover:text-ink-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 disabled:opacity-60 dark:text-slate-400 dark:hover:bg-slate-700 dark:hover:text-slate-100"
+      >
+        <RefreshCw className="h-3 w-3" aria-hidden="true" />
+      </button>
     </div>
   );
 }
