@@ -118,10 +118,6 @@ export function hasVerifiedProductionDeploy(change = {}) {
   return deploymentStateOf(change) === 'production-verified';
 }
 
-export function migrationFilesOf(change = {}) {
-  return filesOf(change).filter((f) => MIGRATION_FILE_RE.test(f));
-}
-
 /** True only for an explicit production execution receipt (never inferred from a migration file or staging run). */
 export function hasMigrationExecutionReceipt(change = {}) {
   if (change?.migrationExecuted === true) return true;
