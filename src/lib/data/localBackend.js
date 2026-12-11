@@ -216,8 +216,12 @@ export function createLocalBackend() {
     mode: 'demo',
 
     enterSandboxSession(role = 'owner') {
-      // Reseed when empty or when an older seed (without the Developer workspace) is cached in localStorage.
-      if (store.isEmpty() || !store.get(wsPath(DEMO_DEV_WORKSPACE_ID))) store.reset(buildDemoSeed());
+      // Reseed when empty or when an older seed is cached in localStorage (no Developer workspace, or no shared-project
+      // BYOK sample for the Lead Dev persona in Acme).
+      const stale =
+        !store.get(wsPath(DEMO_DEV_WORKSPACE_ID)) ||
+        !store.get(`${wsPath('demo-acme')}/memberAiPrefs/${DEMO_PERSONAS.lead_dev.uid}`);
+      if (store.isEmpty() || stale) store.reset(buildDemoSeed());
       localStorage.setItem(PERSONA_KEY, DEMO_PERSONAS[role] ? role : 'owner');
       localStorage.setItem(DEMO_AUTH_KEY, 'user');
       emitAuth();

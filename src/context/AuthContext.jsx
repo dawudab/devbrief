@@ -8,7 +8,13 @@ export function AuthProvider({ children }) {
   const [user, setUser] = useState(undefined);
   const [account, setAccount] = useState(null);
 
-  useEffect(() => subscribeSandboxMode(setSandbox), []);
+  useEffect(() => {
+    const unsub = subscribeSandboxMode(setSandbox);
+    // Child effects (e.g. the ?demo=1 deep-link handler) run before this one and may already have entered
+    // Sandbox Mode — re-read the flag so that change is not missed.
+    setSandbox(isSandboxMode());
+    return unsub;
+  }, []);
 
   useEffect(() => {
     let settled = false;

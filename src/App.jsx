@@ -17,7 +17,7 @@ import { PrivacyPage } from '@/pages/PrivacyPage';
 import { TermsPage } from '@/pages/TermsPage';
 import { SecurityPage } from '@/pages/SecurityPage';
 import { AdminPage } from '@/pages/AdminPage';
-import { DEMO_DEV_WORKSPACE_ID, DEMO_OWNER_WORKSPACE_ID } from '@/lib/data/demoIds';
+import { DEMO_OWNER_WORKSPACE_ID } from '@/lib/data/demoIds';
 import { OnboardingPage } from '@/pages/OnboardingPage';
 import { FeedPage } from '@/pages/FeedPage';
 import { RoadmapPage } from '@/pages/RoadmapPage';
@@ -45,8 +45,9 @@ function DemoLinkHandler() {
   useEffect(() => {
     const params = new URLSearchParams(location.search);
     if (params.get('demo') !== '1') return;
-    switchWorkspace(params.get('role') === 'dev' ? DEMO_DEV_WORKSPACE_ID : DEMO_OWNER_WORKSPACE_ID);
-    enterSandbox('owner');
+    // Both demos open the same shared project; only the persona differs (Owner: Sarah · Lead Dev: Alex).
+    switchWorkspace(DEMO_OWNER_WORKSPACE_ID);
+    enterSandbox(params.get('role') === 'dev' ? 'lead_dev' : 'owner');
     params.delete('demo');
     params.delete('role');
     const rest = params.toString();

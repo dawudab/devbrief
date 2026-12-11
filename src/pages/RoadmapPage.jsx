@@ -16,13 +16,14 @@ import { Sheet } from '@/components/ui/Sheet';
 import { CardSkeleton, EmptyState } from '@/components/ui/Feedback';
 import { cn, sanitizeMarkdown } from '@/lib/utils';
 import { localizeDemoText } from '@/lib/demoL10n';
+import { PremiumFeaturePill } from '@/components/billing/PremiumFeaturePill';
 
 const STATUS_TONE = Object.fromEntries(MILESTONE_STATUSES.map((s) => [s.value, s]));
 
 export function RoadmapPage() {
   const { user } = useAuth();
   const { workspaceId, isOwner, isDeveloper } = useWorkspace();
-  const { limits } = usePlan();
+  const { limits, isPremiumPreview } = usePlan();
   const { t, lang } = useLanguage();
   const toast = useToast();
   const { milestones, loading } = useMilestones();
@@ -117,8 +118,12 @@ export function RoadmapPage() {
           }
         />
 
-        <div className="relative overflow-hidden rounded-3xl bg-white p-6 shadow-card ring-1 ring-ink-200/70 sm:p-8 dark:bg-slate-900 dark:ring-slate-800">
-          <div className="pointer-events-none select-none grid grid-cols-1 gap-4 opacity-40 blur-[5px] md:grid-cols-2">
+        <div className="relative flex min-h-[340px] items-center justify-center rounded-3xl bg-white p-6 shadow-card ring-1 ring-ink-200/70 sm:p-8 dark:bg-slate-900 dark:ring-slate-800">
+          {/* Blurred sample sits behind the card; only this decorative layer is clipped, never the card or its CTA. */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 grid select-none grid-cols-1 content-start gap-4 overflow-hidden rounded-3xl p-6 opacity-40 blur-[5px] sm:p-8 md:grid-cols-2"
+          >
             {sampleCards.map((s) => (
               <div key={s.title} className="rounded-2xl bg-ink-50 p-5 ring-1 ring-ink-200 dark:bg-slate-800/70 dark:ring-slate-800">
                 <Badge tone={s.tone} dot>
@@ -132,8 +137,8 @@ export function RoadmapPage() {
             ))}
           </div>
 
-          <div className="inset-0 flex flex-col items-center justify-center pt-4 text-center sm:absolute sm:bg-white/65 sm:p-6 sm:backdrop-blur-[2px]">
-            <div className="max-w-md rounded-3xl bg-white p-6 shadow-elevated ring-1 ring-ink-200/80 dark:bg-slate-900 dark:ring-slate-800">
+          <div className="relative z-10 flex w-full justify-center text-center">
+            <div className="w-full max-w-md rounded-3xl bg-white p-6 shadow-elevated ring-1 ring-ink-200/80 dark:bg-slate-900 dark:ring-slate-800">
               <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-brand-50 text-brand-600 ring-1 ring-brand-200 dark:bg-brand-500/15 dark:text-brand-300 dark:ring-brand-500/30">
                 <Lock className="h-5 w-5" />
               </span>
@@ -142,7 +147,7 @@ export function RoadmapPage() {
               <button
                 type="button"
                 disabled
-                className="mt-5 inline-flex h-11 w-full cursor-not-allowed items-center justify-center gap-2 rounded-2xl bg-ink-100 px-4 text-xs font-semibold text-ink-500 ring-1 ring-inset ring-ink-200 dark:bg-slate-800 dark:text-slate-400 dark:ring-slate-800"
+                className="mt-5 inline-flex min-h-11 w-full cursor-not-allowed items-center justify-center gap-2 rounded-2xl bg-ink-100 px-4 py-2.5 text-xs font-semibold leading-snug text-ink-500 ring-1 ring-inset ring-ink-200 dark:bg-slate-800 dark:text-slate-400 dark:ring-slate-800"
               >
                 <Lock className="h-3.5 w-3.5 text-ink-400 dark:text-slate-400" />
                 <span>{t('plan.upgradeDisabledBtn')}</span>
@@ -160,10 +165,15 @@ export function RoadmapPage() {
         title={t('roadmap.title')}
         subtitle={t('roadmap.subtitle')}
         action={
-          isOwner && (
-            <Button size="sm" icon={Plus} onClick={() => setCreating(true)}>
-              {t('roadmap.newMilestone')}
-            </Button>
+          (isOwner || isPremiumPreview('roadmapUnlocked')) && (
+            <div className="flex flex-wrap items-center gap-2">
+              {isPremiumPreview('roadmapUnlocked') && <PremiumFeaturePill />}
+              {isOwner && (
+                <Button size="sm" icon={Plus} onClick={() => setCreating(true)}>
+                  {t('roadmap.newMilestone')}
+                </Button>
+              )}
+            </div>
           )
         }
       />

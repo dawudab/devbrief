@@ -353,6 +353,58 @@ function ticket(docs, wsId, data) {
   return id;
 }
 
+/**
+ * Rich 3-call Council Review on every draft: evidence bundle + deterministic repairs; the newest draft passes at 94%.
+ */
+function enrichDraftReviews(docs, wsId, updates) {
+  const drafts = updates.filter((u) => !u.isPublished);
+  drafts.forEach((u, i) => {
+    const path = `workspaces/${wsId}/updates/${u.id}`;
+    const review = docs[path].councilReview;
+    const evidenceBundle = buildEvidenceBundle(u.change);
+    const repairsApplied = [
+      {
+        ruleId: 'unverified_release_claim',
+        lang: 'en',
+        before: 'is now live for all customers',
+        after: 'is merged; production rollout is not yet verified',
+        reason: 'No deployment receipt in the evidence bundle.',
+      },
+    ];
+    docs[path].councilReview =
+      i === drafts.length - 1
+        ? {
+            ...review,
+            overallVerdict: 'passed',
+            confidence: 94,
+            factCheckerFlags: 0,
+            agents: review.agents.map((a) => ({ ...a, status: a.status === 'flag' ? 'pass' : a.status, confidence: Math.max(a.confidence, 92) })),
+            revisionsMade: [
+              'Replaced “live for all customers” with merge-only wording (no deploy receipt).',
+              'Rewrote technical names into the customer outcome the owner cares about.',
+            ],
+            evidenceBundle,
+            repairsApplied,
+          }
+        : { ...review, evidenceBundle, repairsApplied };
+  });
+}
+
+/** Workspace-scoped BYOK sample (masked metadata only — no real keys) shared with the workspace. */
+function seedSampleByok(docs, wsId, uid, now) {
+  docs[`workspaces/${wsId}/memberAiPrefs/${uid}`] = {
+    uid,
+    workspaceId: wsId,
+    roleModels: {},
+    configuredProviders: {
+      openrouter: { masked: 'sk-or-...9f2c', updatedAt: now - 3 * DAY },
+      gemini: { masked: 'AIz...q81T', updatedAt: now - 2 * DAY },
+    },
+    shareWithWorkspace: true,
+    updatedAt: now - 2 * DAY,
+  };
+}
+
 // ---- Developer workspace: the demo user (Sarah) is a Lead Dev here, so the Sandbox shows drafts, the full Council
 // Review, Style Presets and workspace-scoped BYOK — while Acme Coffee shows the same person the Owner experience.
 const DEV_WS_CLIENT = { uid: 'demo-core-client', name: 'Priya Shah', title: 'VP Product, Northwind Retail', email: 'priya@northwind.example.com' };
@@ -412,51 +464,9 @@ function seedDeveloperWorkspace(docs, now) {
     [2, 12 * MIN, 'pending', 'draft'],
   ], now);
 
-  // Rich Council Review on the two drafts: evidence bundle + deterministic repairs; one passes at 94%.
-  const drafts = updates.filter((u) => !u.isPublished);
-  drafts.forEach((u, i) => {
-    const path = `workspaces/${wsId}/updates/${u.id}`;
-    const review = docs[path].councilReview;
-    const evidenceBundle = buildEvidenceBundle(u.change);
-    const repairsApplied = [
-      {
-        ruleId: 'unverified_release_claim',
-        lang: 'en',
-        before: 'is now live for all customers',
-        after: 'is merged; production rollout is not yet verified',
-        reason: 'No deployment receipt in the evidence bundle.',
-      },
-    ];
-    docs[path].councilReview =
-      i === drafts.length - 1
-        ? {
-            ...review,
-            overallVerdict: 'passed',
-            confidence: 94,
-            factCheckerFlags: 0,
-            agents: review.agents.map((a) => ({ ...a, status: a.status === 'flag' ? 'pass' : a.status, confidence: Math.max(a.confidence, 92) })),
-            revisionsMade: [
-              'Replaced “live for all customers” with merge-only wording (no deploy receipt).',
-              'Rewrote endpoint names into the checkout outcome the client cares about.',
-            ],
-            evidenceBundle,
-            repairsApplied,
-          }
-        : { ...review, evidenceBundle, repairsApplied };
-  });
+  enrichDraftReviews(docs, wsId, updates);
 
-  // Workspace-scoped BYOK (masked metadata only) + preferences for the demo user.
-  docs[`workspaces/${wsId}/memberAiPrefs/${DEMO_PERSONAS.owner.uid}`] = {
-    uid: DEMO_PERSONAS.owner.uid,
-    workspaceId: wsId,
-    roleModels: {},
-    configuredProviders: {
-      openrouter: { masked: 'sk-or-...9f2c', updatedAt: now - 3 * DAY },
-      gemini: { masked: 'AIz...q81T', updatedAt: now - 2 * DAY },
-    },
-    shareWithWorkspace: true,
-    updatedAt: now - 2 * DAY,
-  };
+  seedSampleByok(docs, wsId, DEMO_PERSONAS.owner.uid, now);
 
   ticket(docs, wsId, {
     title: 'Show order status on the confirmation page',
@@ -509,6 +519,10 @@ export function buildDemoSeed() {
     [0, 25 * MIN, 'pending', 'published'],
     [7, 10 * MIN, 'pending', 'draft'],
   ], now);
+
+  // Shared project for both demo personas: Owner (Sarah) and Lead Dev (Alex) see the same draft, feed and requests.
+  enrichDraftReviews(docs, 'demo-acme', acme);
+  seedSampleByok(docs, 'demo-acme', leadDev.uid, now);
 
   const latest = acme[acme.length - 2];
   docs[`workspaces/demo-acme/updates/${latest.id}`].reactions = { '🚀': [owner.uid], '👍': [leadDev.uid, team.uid] };

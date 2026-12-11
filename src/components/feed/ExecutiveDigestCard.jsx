@@ -5,6 +5,7 @@ import { useLanguage } from '@/context/LanguageContext';
 import { localizeDemoText } from '@/lib/demoL10n';
 import { Badge } from '@/components/ui/Badge';
 import { deliveryStatus } from '@/lib/utils';
+import { PremiumFeaturePill } from '@/components/billing/PremiumFeaturePill';
 
 const WEEK = 7 * 24 * 3600 * 1000;
 
@@ -16,7 +17,7 @@ const HEALTH_META = {
 
 export function ExecutiveDigestCard({ updates, milestones, digests }) {
   const { t, lang } = useLanguage();
-  const { limits } = usePlan();
+  const { limits, isPremiumPreview } = usePlan();
   const since = useNow() - WEEK;
   const recent = updates.filter((u) => u.createdAt >= since);
   const shippedCount = recent.filter((u) => deliveryStatus(u).label === 'Shipped').length;
@@ -57,11 +58,14 @@ export function ExecutiveDigestCard({ updates, milestones, digests }) {
   return (
     <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-brand-600 via-brand-700 to-ink-900 p-5 text-white shadow-card">
       <div className={locked ? 'pointer-events-none select-none opacity-35 blur-[5px]' : ''}>
-        <div className="flex items-center justify-between gap-2">
-          <span className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-white/80">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-xs font-semibold uppercase tracking-wider text-white/80">
             <Sparkles className="h-3.5 w-3.5" /> {t('feed.digestTitle')}
           </span>
-          <Badge tone={health.tone}>{t(`feed.health.${healthKey}`)}</Badge>
+          <div className="flex flex-wrap items-center justify-end gap-1.5">
+            {isPremiumPreview('executiveDigestUnlocked') && <PremiumFeaturePill tone="onDark" />}
+            <Badge tone={health.tone}>{t(`feed.health.${healthKey}`)}</Badge>
+          </div>
         </div>
 
         <h2 className="mt-2.5 text-lg font-bold leading-snug">{localizeDemoText(headline, lang)}</h2>

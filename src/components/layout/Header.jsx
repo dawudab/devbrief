@@ -1,5 +1,5 @@
 import { NavLink, useNavigate } from 'react-router-dom';
-import { Newspaper, Map as MapIcon, ClipboardList, Activity, Settings, Sparkles, X } from 'lucide-react';
+import { Newspaper, Map as MapIcon, ClipboardList, Activity, Settings, Sparkles, X, Building2, Code2 } from 'lucide-react';
 import { backend } from '@/lib/data';
 import { useAuth } from '@/context/AuthContext';
 import { useWorkspace } from '@/context/WorkspaceContext';
@@ -13,11 +13,12 @@ import { ThemeToggle } from '@/components/ui/ThemeToggle';
 import { BrandLogo } from '@/components/ui/BrandLogo';
 import { LanguageSwitcher } from '@/components/ui/LanguageSwitcher';
 import { WorkspaceSwitcher } from './WorkspaceSwitcher';
+import { DEMO_OWNER_WORKSPACE_ID } from '@/lib/data/demoIds';
 import { cn } from '@/lib/utils';
 
 export function Header() {
   const { user, isSandbox, exitSandbox } = useAuth();
-  const { role, isDeveloper } = useWorkspace();
+  const { role, isDeveloper, switchWorkspace } = useWorkspace();
   const { t } = useLanguage();
   const { tickets } = useTickets();
   const { presenceByUid } = useWorkspacePresence();
@@ -42,6 +43,46 @@ export function Header() {
     navigate('/signin');
   };
 
+  // Sandbox: flip between the Owner (Sarah) and Lead Dev (Alex) accounts on the same shared project.
+  const demoPersona = user?.roleHint;
+  const handleSwitchPersona = (persona) => {
+    if (persona === demoPersona) return;
+    switchWorkspace(DEMO_OWNER_WORKSPACE_ID);
+    backend.setDemoPersona(persona);
+  };
+
+  const renderPersonaToggle = (className) => (
+    <div
+      role="group"
+      aria-label={t('sandbox.viewingAs')}
+      className={cn('flex items-center gap-0.5 rounded-full bg-white/15 p-0.5 ring-1 ring-inset ring-white/20', className)}
+    >
+      {[
+        { id: 'owner', label: t('sandbox.asOwner'), icon: Building2 },
+        { id: 'lead_dev', label: t('sandbox.asLeadDev'), icon: Code2 },
+      ].map((opt) => {
+        const active = demoPersona === opt.id;
+        const Icon = opt.icon;
+        return (
+          <button
+            key={opt.id}
+            type="button"
+            aria-pressed={active}
+            onClick={() => handleSwitchPersona(opt.id)}
+            className={cn(
+              'inline-flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1 text-[11px] font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-white sm:flex-none',
+              active ? 'bg-white text-brand-700 shadow-sm' : 'text-white/85 hover:bg-white/15',
+            )}
+          >
+            <Icon className="h-3 w-3" aria-hidden="true" />
+            {opt.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+  const personaToggle = renderPersonaToggle('order-last w-full sm:order-none sm:w-auto');
+
   const handleExitSandbox = () => {
     exitSandbox();
     navigate('/');
@@ -55,8 +96,9 @@ export function Header() {
             <div className="flex items-center gap-2 font-medium">
               <Sparkles className="h-3.5 w-3.5 shrink-0 text-amber-300" />
               <span className="font-semibold">{t('sandbox.banner')}</span>
-              <span className="hidden text-white/75 sm:inline">· {t('sandbox.sub')}</span>
+              <span className="hidden text-white/75 lg:inline">· {t('sandbox.sub')}</span>
             </div>
+            {personaToggle}
             <div className="flex items-center gap-2">
               <button
                 type="button"
@@ -79,8 +121,11 @@ export function Header() {
         </div>
       ) : (
         backend.mode === 'demo' && (
-          <div className="bg-slate-900 px-4 py-1 text-center text-[11px] font-medium text-white/85 dark:bg-slate-800">
-            {t('demo.banner')}
+          <div className="bg-slate-900 px-4 py-1.5 text-[11px] font-medium text-white/85 dark:bg-slate-800">
+            <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-center gap-x-3 gap-y-1.5 sm:justify-between">
+              <span className="text-center">{t('demo.banner')}</span>
+              {renderPersonaToggle('w-full sm:w-auto')}
+            </div>
           </div>
         )
       )}
