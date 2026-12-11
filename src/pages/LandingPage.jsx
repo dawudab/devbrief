@@ -19,7 +19,7 @@ import { useLanguage } from '@/context/LanguageContext';
 import { useToast } from '@/context/ToastContext';
 import { InteractiveDemoMockup } from '@/components/landing/InteractiveDemoMockup';
 import { StoryAdventureStage } from '@/components/landing/StoryAdventureStage';
-import { TrustStrip } from '@/components/landing/TrustStrip';
+import { ImpactSection } from '@/components/landing/ImpactSection';
 import { useInView } from '@/hooks/useInView';
 import { PilotWaitlistModal } from '@/components/landing/PilotWaitlistModal';
 import { CryptoSupportModal } from '@/components/billing/CryptoSupportModal';
@@ -283,59 +283,36 @@ export function LandingPage() {
         )}
       </header>
 
-      {/* Section 1 — Hero + playable SVG story adventure */}
-      <section id="story" aria-labelledby="hero-title" className="relative scroll-mt-20 overflow-hidden pb-14 pt-10 sm:pb-20 sm:pt-14">
-        <div className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-[560px] bg-[radial-gradient(ellipse_80%_60%_at_50%_-10%,rgba(56,101,248,0.16),transparent)]" />
-
-        <div className="mx-auto max-w-6xl px-4 sm:px-6">
-          <div className="mx-auto max-w-3xl text-center">
-            <div className="animate-story-enter inline-flex items-center gap-2 rounded-full bg-brand-50 px-3.5 py-1.5 text-xs font-semibold text-brand-700 ring-1 ring-inset ring-brand-200/80 dark:bg-brand-950/60 dark:text-brand-300 dark:ring-brand-800/60">
-              <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>{t('landing.game.badge')}</span>
-            </div>
-            <h1
-              id="hero-title"
-              className="animate-story-enter mt-5 font-display text-3xl font-bold leading-[1.12] tracking-tight text-ink-950 sm:text-5xl lg:text-[3.35rem] dark:text-white"
-              style={{ animationDelay: '80ms' }}
-            >
-              {t('landing.story.headline')}
-            </h1>
-            <p
-              className="animate-story-enter mx-auto mt-4 max-w-2xl text-base leading-relaxed text-ink-600 sm:text-lg dark:text-slate-300"
-              style={{ animationDelay: '160ms' }}
-            >
-              {t('landing.game.sub')}
-            </p>
+      {/* Section 1 — Compact hero + full-width pixel-art story */}
+      <section id="story" aria-labelledby="hero-title" className="relative scroll-mt-20 overflow-hidden pt-10 sm:pt-14">
+        <div className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-[420px] bg-[radial-gradient(ellipse_80%_60%_at_50%_-10%,rgba(56,101,248,0.16),transparent)]" />
+        <div className="mx-auto max-w-3xl px-4 pb-8 text-center sm:px-6 sm:pb-10">
+          <div className="animate-story-enter inline-flex items-center gap-2 rounded-full bg-brand-50 px-3.5 py-1.5 text-xs font-semibold text-brand-700 ring-1 ring-inset ring-brand-200/80 dark:bg-brand-950/60 dark:text-brand-300 dark:ring-brand-800/60">
+            <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>{t('landing.scene.badge')}</span>
           </div>
-
-          <div className="animate-story-enter mx-auto mt-8 max-w-5xl" style={{ animationDelay: '240ms' }}>
-            <StoryAdventureStage />
-          </div>
-
-          <div className="mx-auto mt-6 flex max-w-5xl flex-col items-stretch gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-center">
-            <Button size="lg" variant="primary" icon={Building2} onClick={handleOpenDemo} className="shadow-glow">
-              {t('landing.demo.launchOwner')}
-            </Button>
-            <Button size="lg" variant="secondary" icon={Code2} onClick={handleOpenDevDemo} className="!ring-ink-300 hover:!ring-brand-300 dark:ring-brand-500/30">
-              {t('landing.demo.launchDev')}
-            </Button>
-            <button
-              type="button"
-              onClick={() => setPilotModalPlan('solo')}
-              className="inline-flex items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-sm font-semibold text-brand-700 underline-offset-4 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 dark:text-brand-300"
-            >
-              <Rocket className="h-4 w-4" aria-hidden="true" />
-              {t('landing.story.pilotLink')}
-            </button>
-          </div>
+          <h1
+            id="hero-title"
+            className="animate-story-enter mt-5 font-display text-3xl font-bold leading-[1.12] tracking-tight text-ink-950 sm:text-5xl lg:text-[3.35rem] dark:text-white"
+            style={{ animationDelay: '80ms' }}
+          >
+            {t('landing.story.headline')}
+          </h1>
+          <p
+            className="animate-story-enter mx-auto mt-4 max-w-2xl text-base leading-relaxed text-ink-600 sm:text-lg dark:text-slate-300"
+            style={{ animationDelay: '160ms' }}
+          >
+            {t('landing.scene.sub')}
+          </p>
         </div>
+        <StoryAdventureStage />
       </section>
 
-      {/* Section 2 — Live interactive cellphone demo (shared Owner/Developer state) */}
+      {/* Section 2 — Sandbox launch + shared-state cellphone demo */}
       <LiveDemoSection onOpenOwnerDemo={handleOpenDemo} onOpenDevDemo={handleOpenDevDemo} />
 
-      {/* Section 3 — Trust & architecture strip */}
-      <TrustStrip />
+      {/* Section 3 — Animated pipeline, estimated impact graph & architecture pillars */}
+      <ImpactSection />
 
       {/* 5-Tier Pricing Section + active 30-Day Pilot banner */}
       <section id="pricing" className="scroll-mt-20 border-t border-ink-200/70 bg-white py-16 dark:border-slate-800 dark:bg-slate-900/60 sm:py-24">
@@ -509,10 +486,11 @@ export function LandingPage() {
   );
 }
 
-/** Section 2: the shared-state cellphone demo with a short explanation of how both views stay in sync. */
+/** Section 2: primary sandbox launches + the shared-state cellphone demo (both views stay in sync). */
 function LiveDemoSection({ onOpenOwnerDemo, onOpenDevDemo }) {
   const { t } = useLanguage();
-  const [ref, inView] = useInView();
+  // Tall section on mobile: reveal as soon as its header enters the viewport.
+  const [ref, inView] = useInView({ threshold: 0.05, triggerOnce: true });
   const points = [
     { icon: Code2, text: t('landing.live.point1') },
     { icon: Building2, text: t('landing.live.point2') },
@@ -522,16 +500,26 @@ function LiveDemoSection({ onOpenOwnerDemo, onOpenDevDemo }) {
     <section
       id="live-preview"
       aria-labelledby="live-title"
-      className="scroll-mt-20 border-y border-ink-200/70 bg-white py-14 sm:py-20 dark:border-slate-800 dark:bg-slate-900/60"
+      className="scroll-mt-20 border-b border-ink-200/70 bg-white py-12 sm:py-16 dark:border-slate-800 dark:bg-slate-900/60"
     >
-      <div ref={ref} className="mx-auto grid max-w-6xl grid-cols-1 items-center gap-10 px-4 sm:px-6 lg:grid-cols-12">
-        <div className="story-reveal lg:col-span-6" data-inview={inView}>
+      <div ref={ref} className="mx-auto max-w-6xl px-4 sm:px-6">
+        <div className="story-reveal mx-auto max-w-2xl text-center" data-inview={inView}>
           <Badge tone="brand">{t('landing.live.badge')}</Badge>
           <h2 id="live-title" className="mt-3 font-display text-2xl font-bold tracking-tight text-ink-950 sm:text-4xl dark:text-white">
             {t('landing.live.title')}
           </h2>
           <p className="mt-3 text-base leading-relaxed text-ink-600 dark:text-slate-300">{t('landing.live.sub')}</p>
-          <ul className="mt-6 space-y-3">
+          <div className="mt-6 flex flex-col items-stretch gap-3 sm:flex-row sm:justify-center">
+            <Button size="lg" variant="primary" icon={Building2} onClick={onOpenOwnerDemo} className="shadow-glow">
+              {t('landing.demo.launchOwner')}
+            </Button>
+            <Button size="lg" variant="secondary" icon={Code2} onClick={onOpenDevDemo} className="!ring-ink-300 hover:!ring-brand-300 dark:ring-brand-500/30">
+              {t('landing.demo.launchDev')}
+            </Button>
+          </div>
+        </div>
+        <div className="mt-10 grid grid-cols-1 items-center gap-10 lg:grid-cols-12">
+          <ul className="story-reveal space-y-3 lg:col-span-5" data-inview={inView} style={{ transitionDelay: inView ? '120ms' : '0ms' }}>
             {points.map(({ icon: Icon, text }) => (
               <li key={text} className="flex items-start gap-3">
                 <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand-600 ring-1 ring-inset ring-brand-200 dark:bg-brand-500/15 dark:text-brand-300 dark:ring-brand-500/30">
@@ -541,9 +529,9 @@ function LiveDemoSection({ onOpenOwnerDemo, onOpenDevDemo }) {
               </li>
             ))}
           </ul>
-        </div>
-        <div className="story-reveal lg:col-span-6" data-inview={inView} style={{ transitionDelay: inView ? '150ms' : '0ms' }}>
-          <InteractiveDemoMockup onOpenOwnerDemo={onOpenOwnerDemo} onOpenDevDemo={onOpenDevDemo} />
+          <div className="story-reveal lg:col-span-7" data-inview={inView} style={{ transitionDelay: inView ? '220ms' : '0ms' }}>
+            <InteractiveDemoMockup />
+          </div>
         </div>
       </div>
     </section>

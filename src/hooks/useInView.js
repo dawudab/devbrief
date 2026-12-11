@@ -6,10 +6,10 @@ function prefersReducedMotion() {
 
 /**
  * Minimal IntersectionObserver hook for scroll reveals.
- * Returns `[ref, inView]`. With `once` (default) it stops observing after the first reveal.
+ * Returns `[ref, inView]`. With `once` / `triggerOnce` (default true) it stops observing after the first reveal.
  * Without IntersectionObserver, or with reduced motion, content is shown immediately.
  */
-export function useInView({ threshold = 0.15, rootMargin = '0px 0px -8% 0px', once = true } = {}) {
+export function useInView({ threshold = 0.15, rootMargin = '0px 0px -8% 0px', triggerOnce, once = triggerOnce ?? true } = {}) {
   const ref = useRef(null);
   const [inView, setInView] = useState(
     () => typeof window === 'undefined' || typeof IntersectionObserver === 'undefined' || prefersReducedMotion(),

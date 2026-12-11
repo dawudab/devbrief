@@ -649,15 +649,17 @@ export function InteractiveDemoMockup({ onOpenOwnerDemo, onOpenDevDemo }) {
         </div>
       </div>
 
-      {/* Direct sandbox launches */}
-      <div className="mt-6 flex w-full max-w-[390px] flex-col gap-2 sm:flex-row">
-        <Button size="md" variant="secondary" icon={Building2} onClick={onOpenOwnerDemo} className="w-full sm:flex-1">
-          {t('landing.demo.launchOwner')}
-        </Button>
-        <Button size="md" variant="secondary" icon={Code2} onClick={onOpenDevDemo} className="w-full sm:flex-1">
-          {t('landing.demo.launchDev')}
-        </Button>
-      </div>
+      {/* Optional direct sandbox launches (the landing page renders its own above the phone) */}
+      {(onOpenOwnerDemo || onOpenDevDemo) && (
+        <div className="mt-6 flex w-full max-w-[390px] flex-col gap-2 sm:flex-row">
+          <Button size="md" variant="secondary" icon={Building2} onClick={onOpenOwnerDemo} className="w-full sm:flex-1">
+            {t('landing.demo.launchOwner')}
+          </Button>
+          <Button size="md" variant="secondary" icon={Code2} onClick={onOpenDevDemo} className="w-full sm:flex-1">
+            {t('landing.demo.launchDev')}
+          </Button>
+        </div>
+      )}
     </div>
   );
 }

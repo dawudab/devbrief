@@ -1,383 +1,478 @@
+import { PixelSprite } from '@/components/landing/story/PixelSprite';
+
 /**
- * Layered inline-SVG worlds for the landing story (viewBox 0 0 800 340). Purely decorative except the hotspots,
- * which are keyboard-focusable buttons. `solved[i]` switches each station's "after DevBrief" effect on;
- * `effectKey` remounts one-shot effects (confetti, packet, ticket snap) so they replay.
+ * Pixel-art scenes for the landing story, all on a 320 × 200 grid (rendered with shape-rendering="crispEdges").
+ * Focal content sits inside x 90–230 (what a 375px phone shows) and y 60–200 (what wide desktops show).
+ * Each scene receives `done` (its DevBrief action fired) and `working` (the action is animating).
  */
 
-const CONFETTI = [
-  [-46, -52, 220, '#f59e0b'],
-  [-30, -70, -160, '#10b981'],
-  [-10, -80, 200, '#3b82f6'],
-  [12, -76, -220, '#ec4899'],
-  [32, -64, 180, '#8b5cf6'],
-  [48, -46, -200, '#f59e0b'],
-  [-56, -24, 140, '#10b981'],
-  [58, -22, -120, '#3b82f6'],
-  [-20, -40, 260, '#ec4899'],
-  [24, -36, -260, '#10b981'],
-];
+/** [x, y, w, h, fill, extraProps?] tuples → rects. */
+function Rects({ r }) {
+  return r.map(([x, y, w, h, fill, extra], i) => <rect key={i} x={x} y={y} width={w} height={h} fill={fill} {...extra} />);
+}
 
-function Hotspot({ x, y, index, solved, current, label, onActivate }) {
-  const onKey = (e) => {
-    if (e.key === 'Enter' || e.key === ' ') {
-      e.preventDefault();
-      onActivate(index);
-    }
-  };
+function PixelCheck({ x, y, delay = 0, color = '#22c55e' }) {
   return (
-    <g
-      className="story-hotspot cursor-pointer"
-      role="button"
-      tabIndex={0}
-      aria-label={label}
-      aria-pressed={current}
-      onClick={() => onActivate(index)}
-      onKeyDown={onKey}
-    >
-      {/* Generous transparent hit area for touch */}
-      <circle cx={x} cy={y} r={34} fill="transparent" />
-      {!solved && <circle className="hotspot-ring" cx={x} cy={y} r={14} fill="none" stroke="#fbbf24" strokeWidth={3} />}
-      <circle
-        className="hotspot-core"
-        cx={x}
-        cy={y}
-        r={current ? 13 : 11}
-        fill={solved ? '#10b981' : '#f59e0b'}
-        stroke="#fff"
-        strokeWidth={2.5}
-      />
-      {solved ? (
-        <path d={`M${x - 5},${y} l3.5,3.5 l6.5,-7`} stroke="#fff" strokeWidth={2.6} fill="none" strokeLinecap="round" strokeLinejoin="round" />
-      ) : (
-        <text x={x} y={y + 4} textAnchor="middle" fontSize={12} fontWeight={800} fill="#fff" style={{ fontFamily: 'ui-sans-serif, system-ui' }}>
-          {index + 1}
-        </text>
-      )}
+    <g className="pixel-rise" style={{ animationDelay: `${delay}ms` }}>
+      <g transform={`translate(${x} ${y}) scale(2)`}>
+        <Rects r={[[0, 2, 1, 1, color], [1, 3, 1, 1, color], [2, 2, 1, 1, color], [3, 1, 1, 1, color], [4, 0, 1, 1, color]]} />
+      </g>
     </g>
   );
 }
 
-export function Hotspots({ spots, solved, station, labels, onActivate }) {
-  return spots.map((s, i) => (
-    <Hotspot key={i} {...s} index={i} solved={solved[i]} current={station === i} label={labels[i]} onActivate={onActivate} />
+function Sparkle({ x, y, delay = 0, color = '#fde047' }) {
+  return (
+    <g className="pixel-rise" style={{ animationDelay: `${delay}ms` }}>
+      <Rects r={[[x - 1, y - 3, 2, 6, color], [x - 3, y - 1, 6, 2, color]]} />
+    </g>
+  );
+}
+
+function Steam({ x, y }) {
+  return [0, 1, 2].map((i) => (
+    <rect key={i} className="pixel-steam" x={x + i * 3} y={y} width={2} height={3} fill="#ffffff" style={{ animationDelay: `${i * 0.7}s` }} />
   ));
 }
 
-/* ================================ Maya's Corner Café ================================ */
-export function CafeScene({ solved, effectKey }) {
+const STARS = [
+  [14, 12], [40, 30], [66, 8], [92, 24], [120, 10], [150, 30], [178, 14], [206, 6], [236, 26], [262, 12], [290, 30], [308, 8],
+];
+
+/** Shared patterns (rendered once per SVG). */
+export function SceneDefs() {
+  return (
+    <defs>
+      <pattern id="px-checker" width="16" height="16" patternUnits="userSpaceOnUse">
+        <rect width="16" height="16" fill="#f8fafc" />
+        <rect width="8" height="8" fill="#cbd5e1" />
+        <rect x="8" y="8" width="8" height="8" fill="#cbd5e1" />
+      </pattern>
+      <pattern id="px-brick" width="16" height="8" patternUnits="userSpaceOnUse">
+        <rect width="16" height="8" fill="#b45309" />
+        <rect y="3" width="16" height="1" fill="#92400e" />
+        <rect y="7" width="16" height="1" fill="#92400e" />
+        <rect x="7" width="1" height="3" fill="#92400e" />
+        <rect x="15" y="4" width="1" height="3" fill="#92400e" />
+      </pattern>
+      <pattern id="px-planks" width="40" height="10" patternUnits="userSpaceOnUse">
+        <rect width="40" height="10" fill="#1e293b" />
+        <rect y="9" width="40" height="1" fill="#0f172a" />
+        <rect x="26" width="1" height="9" fill="#0f172a" />
+      </pattern>
+    </defs>
+  );
+}
+
+/* ================================ Maya ================================ */
+
+/** Scene 1 — wide shot: Corner Café counter. */
+export function MayaCafe({ done, working }) {
   return (
     <g>
-      <defs>
-        <linearGradient id="cafe-wall" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#fde8c8" />
-          <stop offset="1" stopColor="#f5cf9f" />
-        </linearGradient>
-        <linearGradient id="cafe-sky" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#7dd3fc" />
-          <stop offset="1" stopColor="#e0f2fe" />
-        </linearGradient>
-        <pattern id="cafe-checker" width="40" height="40" patternUnits="userSpaceOnUse">
-          <rect width="40" height="40" fill="#f8fafc" />
-          <rect width="20" height="20" fill="#cbd5e1" />
-          <rect x="20" y="20" width="20" height="20" fill="#cbd5e1" />
-        </pattern>
-        <pattern id="cafe-brick" width="28" height="14" patternUnits="userSpaceOnUse">
-          <rect width="28" height="14" fill="#b45309" />
-          <path d="M0,0.5 H28 M0,7.5 H28 M14,0 V7 M0,7 V14 M28,7 V14" stroke="#92400e" strokeWidth="1.2" />
-        </pattern>
-      </defs>
+      <Rects
+        r={[
+          [0, 0, 320, 166, '#f2cf9b'],
+          [0, 0, 320, 6, '#e3b06f'],
+          // window
+          [18, 56, 56, 52, '#8a4b1c'],
+          [22, 60, 48, 44, '#7dd3fc'],
+          [22, 84, 48, 20, '#bae6fd'],
+          [56, 66, 8, 8, '#fde047'],
+          [45, 60, 2, 44, '#8a4b1c'],
+          [22, 81, 48, 2, '#8a4b1c'],
+          // menu board
+          [96, 60, 52, 40, '#7c3f12'],
+          [99, 63, 46, 34, '#1f2937'],
+          [104, 68, 26, 2, '#f8fafc'],
+          [104, 74, 20, 2, '#f8fafc'],
+          [104, 80, 30, 2, '#f8fafc'],
+          [104, 86, 16, 2, '#f8fafc'],
+          [136, 68, 4, 2, '#fbbf24'],
+          [136, 80, 4, 2, '#fbbf24'],
+          // pendant lamps
+          [170, 0, 1, 34, '#57534e'],
+          [164, 34, 13, 5, '#0f766e'],
+          [167, 39, 7, 2, '#fde68a'],
+          [262, 0, 1, 30, '#57534e'],
+          [256, 30, 13, 5, '#0f766e'],
+          [259, 35, 7, 2, '#fde68a'],
+          // espresso machine
+          [184, 126, 30, 38, '#64748b'],
+          [184, 123, 30, 4, '#94a3b8'],
+          [194, 138, 10, 4, '#334155'],
+          [196, 146, 6, 6, '#ffffff'],
+          [208, 130, 3, 3, '#ef4444'],
+          [184, 158, 30, 6, '#475569'],
+        ]}
+      />
+      <Steam x={195} y={115} />
+      <PixelSprite who="maya" x={144} y={178} mood={done ? 'happy' : 'worried'} working={working} />
+      {/* counter + laptop */}
+      <Rects
+        r={[
+          [40, 164, 240, 4, '#7c4a1e'],
+          [40, 168, 240, 2, '#5b3412'],
+          [150, 163, 24, 2, '#475569'],
+          [152, 149, 20, 14, '#1f2937'],
+          ...(done
+            ? [[154, 151, 16, 10, '#2563eb'], [156, 153, 12, 1, '#ffffff'], [156, 156, 8, 1, '#ffffff'], [156, 159, 10, 1, '#bfdbfe']]
+            : [[154, 151, 16, 10, '#0f172a'], [156, 153, 9, 1, '#4ade80'], [156, 156, 12, 1, '#f87171'], [156, 159, 7, 1, '#4ade80']]),
+        ]}
+      />
+      <rect x={40} y={170} width={240} height={18} fill="url(#px-brick)" />
+      <rect x={0} y={188} width={320} height={12} fill="url(#px-checker)" />
+      <Rects r={[[286, 172, 14, 16, '#c2410c'], [284, 170, 18, 3, '#9a3412'], [292, 152, 2, 18, '#16a34a'], [286, 156, 6, 3, '#22c55e'], [294, 150, 6, 3, '#22c55e'], [288, 162, 4, 3, '#16a34a']]} />
+      {done && (
+        <>
+          <Sparkle x={162} y={142} />
+          <Sparkle x={176} y={136} delay={300} color="#60a5fa" />
+          <Sparkle x={150} y={134} delay={600} />
+        </>
+      )}
+    </g>
+  );
+}
 
-      {/* Wall + sunlight */}
-      <rect width="800" height="250" fill="url(#cafe-wall)" />
-      <polygon points="40,40 110,40 260,250 120,250" fill="#fff7ed" opacity="0.45" />
-      {/* Window */}
-      <rect x="20" y="28" width="96" height="104" rx="6" fill="#92400e" />
-      <rect x="27" y="35" width="82" height="90" rx="3" fill="url(#cafe-sky)" />
-      <circle cx="88" cy="58" r="12" fill="#fde047" />
-      <path d="M68,35 V125 M27,80 H109" stroke="#92400e" strokeWidth="4" />
-      {/* Chalk menu board */}
-      <rect x="206" y="34" width="74" height="76" rx="5" fill="#78350f" />
-      <rect x="211" y="39" width="64" height="66" rx="3" fill="#1f2937" />
-      <g stroke="#f8fafc" strokeWidth="2" strokeLinecap="round" opacity="0.75">
-        <path d="M220,52 H262 M220,64 H250 M220,76 H258 M220,88 H244" />
-      </g>
-      <circle cx="262" cy="88" r="4" fill="#fbbf24" />
-      {/* Hanging lamps */}
-      {[400, 580].map((x) => (
-        <g key={x}>
-          <path d={`M${x},0 V34`} stroke="#57534e" strokeWidth="2" />
-          <path d={`M${x - 16},48 Q${x},26 ${x + 16},48Z`} fill="#0f766e" />
-          <circle cx={x} cy="52" r="20" fill="#fde68a" opacity="0.35" />
+/** Scene 2 — close-up: Maya's phone beside the glowing POS terminal. */
+export function MayaPhoneClose({ done }) {
+  return (
+    <g>
+      <Rects
+        r={[
+          [0, 0, 320, 200, '#e9c08a'],
+          [20, 30, 24, 24, '#f2d3a4'],
+          [250, 40, 30, 30, '#f2d3a4'],
+          [60, 20, 14, 14, '#f7dfb8'],
+          [280, 110, 18, 18, '#f7dfb8'],
+          [14, 120, 20, 20, '#f2d3a4'],
+          // counter surface
+          [0, 166, 320, 34, '#8b5a2b'],
+          [0, 164, 320, 3, '#6b3f1c'],
+          // POS terminal
+          [190, 156, 12, 10, '#475569'],
+          [180, 164, 32, 3, '#334155'],
+          [164, 98, 64, 60, '#1e293b'],
+          [170, 104, 52, 46, done ? '#0f172a' : '#22d3ee'],
+          ...(done
+            ? [[170, 104, 52, 4, '#1e293b']]
+            : [[170, 104, 52, 8, '#67e8f9'], [176, 118, 30, 4, '#0e7490'], [176, 126, 22, 4, '#0e7490'], [176, 134, 34, 4, '#0e7490']]),
+          [216, 152, 6, 3, '#f59e0b'],
+          // phone
+          [100, 98, 40, 76, '#111827'],
+          [104, 104, 32, 62, done ? '#ecfdf5' : '#e0f2fe'],
+          [114, 100, 12, 2, '#374151'],
+          ...(done
+            ? [[108, 110, 24, 4, '#10b981'], [108, 118, 18, 3, '#94a3b8'], [108, 124, 22, 3, '#94a3b8'], [114, 136, 2, 2, '#10b981'], [116, 138, 2, 2, '#10b981'], [118, 140, 2, 2, '#10b981'], [120, 138, 2, 2, '#10b981'], [122, 136, 2, 2, '#10b981'], [124, 134, 2, 2, '#10b981'], [126, 132, 2, 2, '#10b981']]
+            : [[108, 110, 24, 3, '#475569'], [108, 116, 20, 3, '#94a3b8'], [108, 122, 24, 3, '#94a3b8'], [108, 128, 14, 3, '#94a3b8'], [108, 138, 24, 10, '#cbd5e1']]),
+          // hands + sleeves
+          [92, 132, 12, 30, '#b9774a'],
+          [102, 126, 6, 10, '#b9774a'],
+          [134, 136, 12, 26, '#b9774a'],
+          [132, 132, 6, 6, '#b9774a'],
+          [88, 160, 22, 40, '#fef3c7'],
+          [130, 160, 22, 40, '#fef3c7'],
+          [88, 160, 22, 3, '#e7d7a8'],
+          [130, 160, 22, 3, '#e7d7a8'],
+        ]}
+      />
+    </g>
+  );
+}
+
+/** Scene 3 — mid-shot: mobile pickup shelf + one-tap sign-off. */
+export function MayaPickup({ done, working }) {
+  const bag = (x, y) => [
+    [x, y, 12, 18, '#d6b27c'],
+    [x, y, 12, 3, '#b8925c'],
+    [x + 4, y + 7, 4, 4, '#15803d'],
+  ];
+  return (
+    <g>
+      <Rects
+        r={[
+          [0, 0, 320, 200, '#f5d9ae'],
+          [0, 0, 320, 6, '#e3b06f'],
+          [0, 150, 320, 3, '#e3b06f'],
+          // pickup sign
+          [176, 58, 48, 12, '#15803d'],
+          [196, 61, 8, 6, '#ffffff'],
+          [198, 59, 4, 2, '#ffffff'],
+          // shelf unit
+          [168, 72, 64, 96, '#7c4a1e'],
+          [172, 76, 56, 88, '#a0652e'],
+          [172, 104, 56, 3, '#5b3412'],
+          [172, 134, 56, 3, '#5b3412'],
+          ...bag(176, 86),
+          ...bag(194, 86),
+          ...bag(212, 86),
+          ...bag(180, 116),
+          [200, 122, 8, 12, '#ffffff'],
+          [199, 120, 10, 3, '#e5e7eb'],
+          ...bag(212, 116),
+          // pickup counter
+          [150, 166, 110, 34, '#7c4a1e'],
+          [150, 164, 110, 3, '#5b3412'],
+          [158, 174, 94, 2, '#5b3412'],
+          // plant
+          [40, 150, 16, 24, '#c2410c'],
+          [46, 128, 4, 22, '#16a34a'],
+          [38, 132, 8, 4, '#22c55e'],
+          [50, 126, 8, 4, '#22c55e'],
+        ]}
+      />
+      <PixelSprite who="maya" x={120} y={200} scale={3} mood={done ? 'happy' : 'worried'} working={working} phone phoneGlow={done} />
+      {done && (
+        <>
+          <PixelCheck x={150} y={128} />
+          <PixelCheck x={98} y={120} delay={350} />
+          <PixelCheck x={190} y={100} delay={700} />
+          <PixelCheck x={136} y={108} delay={1000} color="#3b82f6" />
+        </>
+      )}
+    </g>
+  );
+}
+
+/** Scene 4 — wide shot + wall board: café roadmap & weekly digest. */
+export function MayaRoadmap({ done, working }) {
+  return (
+    <g>
+      <Rects
+        r={[
+          [0, 0, 320, 176, '#f2cf9b'],
+          [0, 0, 320, 6, '#e3b06f'],
+          // roadmap board
+          [150, 64, 104, 76, '#7c3f12'],
+          [154, 68, 96, 68, '#e7c79b'],
+          [154, 68, 96, 3, '#d6b27c'],
+          [158, 70, 3, 3, '#dc2626'],
+          [243, 70, 3, 3, '#dc2626'],
+          [162, 80, 80, 8, '#fef3c7'],
+          [162, 80, 80, 8, '#10b981'],
+          [162, 98, 80, 8, '#fef3c7'],
+          [162, 116, 80, 8, '#fef3c7'],
+          [162, 116, 10, 8, '#94a3b8'],
+          ...(done ? [] : [[162, 98, 32, 8, '#94a3b8']]),
+          // weekly digest card
+          [264, 78, 40, 54, '#ffffff'],
+          [264, 78, 40, 8, done ? '#10b981' : '#cbd5e1'],
+          [268, 92, 30, 2, '#cbd5e1'],
+          [268, 98, 24, 2, '#cbd5e1'],
+          [268, 104, 28, 2, '#cbd5e1'],
+          [268, 116, 16, 8, done ? '#dbeafe' : '#f1f5f9'],
+          // window left
+          [22, 64, 46, 46, '#8a4b1c'],
+          [26, 68, 38, 38, '#7dd3fc'],
+          [44, 68, 2, 38, '#8a4b1c'],
+          // floor
+          [0, 176, 320, 2, '#94a3b8'],
+        ]}
+      />
+      {done && (
+        <g key="fill">
+          <rect x={162} y={98} width={68} height={8} fill="#3b82f6" className="bar-grow" style={{ transformBox: 'fill-box', transformOrigin: 'left' }} />
+        </g>
+      )}
+      <rect x={0} y={178} width={320} height={22} fill="url(#px-checker)" />
+      <PixelSprite who="maya" x={116} y={186} mood={done ? 'happy' : 'worried'} working={working} phone phoneGlow={done} />
+      {done && (
+        <>
+          <Sparkle x={236} y={94} />
+          <Sparkle x={250} y={110} delay={400} color="#60a5fa" />
+        </>
+      )}
+    </g>
+  );
+}
+
+/* ================================ Alex ================================ */
+
+/** Scene 1 — wide shot: midnight dev studio. */
+export function AlexStudio({ done, working }) {
+  return (
+    <g>
+      <Rects
+        r={[
+          [0, 0, 320, 182, '#1e1b4b'],
+          [0, 0, 320, 36, '#17153b'],
+          // big window
+          [98, 38, 128, 60, '#334155'],
+          [102, 42, 120, 52, '#1e3a8a'],
+          [102, 74, 120, 20, '#312e81'],
+          [196, 48, 9, 9, '#fef9c3'],
+          [199, 47, 7, 7, '#1e3a8a'],
+          [161, 42, 2, 52, '#334155'],
+          // shelf left
+          [24, 96, 54, 3, '#475569'],
+          [28, 82, 6, 14, '#f472b6'],
+          [36, 84, 5, 12, '#22d3ee'],
+          [43, 80, 6, 16, '#a78bfa'],
+          [60, 88, 10, 8, '#fbbf24'],
+          // mini rack right
+          [262, 104, 32, 78, '#0b1220'],
+          [266, 112, 24, 8, '#1e293b'],
+          [266, 126, 24, 8, '#1e293b'],
+          [266, 140, 24, 8, '#1e293b'],
+          // desk glow + desk
+          [128, 104, 96, 36, '#22d3ee', { opacity: 0.08 }],
+          [126, 140, 112, 5, '#475569'],
+          [130, 145, 4, 37, '#334155'],
+          [230, 145, 4, 37, '#334155'],
+          // monitors
+          [136, 106, 38, 30, '#334155'],
+          [138, 108, 34, 26, '#0b1220'],
+          [178, 106, 38, 30, '#334155'],
+          [180, 108, 34, 26, done ? '#2563eb' : '#0b1220'],
+          [153, 136, 4, 4, '#334155'],
+          [195, 136, 4, 4, '#334155'],
+          [141, 112, 18, 2, '#4ade80'],
+          [141, 117, 12, 2, '#f87171'],
+          [141, 122, 24, 2, '#4ade80'],
+          [141, 127, 10, 2, '#94a3b8'],
+          ...(done
+            ? [[184, 113, 24, 2, '#ffffff'], [184, 118, 18, 2, '#ffffff'], [184, 123, 22, 2, '#bfdbfe'], [184, 128, 12, 2, '#bfdbfe']]
+            : [[183, 112, 20, 2, '#4ade80'], [183, 117, 26, 2, '#4ade80'], [183, 122, 14, 2, '#f87171'], [183, 127, 22, 2, '#4ade80']]),
+          // mug
+          [220, 132, 8, 8, '#f1f5f9'],
+          [228, 134, 2, 4, '#f1f5f9'],
+          [221, 132, 6, 1, '#78350f'],
+        ]}
+      />
+      {STARS.filter(([x, y]) => x > 102 && x < 220 && y > 0).map(([x, y], i) => (
+        <rect key={x} className="led-blink" x={x} y={44 + (y % 40)} width={1} height={1} fill="#ffffff" style={{ animationDelay: `${i * 0.35}s` }} />
+      ))}
+      {[0, 1, 2].map((i) => (
+        <rect key={i} className="led-blink" x={270} y={115 + i * 14} width={2} height={2} fill={i === 1 ? '#fbbf24' : '#4ade80'} style={{ animationDelay: `${i * 0.4}s` }} />
+      ))}
+      <Steam x={220} y={124} />
+      <rect x={0} y={182} width={320} height={18} fill="url(#px-planks)" />
+      <PixelSprite who="alex" x={108} y={186} mood={done ? 'happy' : 'worried'} working={working} />
+      {done && (
+        <>
+          <Sparkle x={198} y={104} color="#93c5fd" />
+          <Sparkle x={212} y={100} delay={400} />
+        </>
+      )}
+    </g>
+  );
+}
+
+/** Scene 2 — close-up: ultrawide monitor running the 3-agent AI Council. */
+export function AlexCouncilClose({ done }) {
+  const diff = [
+    [66, 82, 34, '#4ade80'],
+    [66, 88, 22, '#f87171'],
+    [66, 94, 40, '#4ade80'],
+    [66, 100, 28, '#94a3b8'],
+    [66, 106, 36, '#4ade80'],
+    [66, 112, 18, '#f87171'],
+    [66, 118, 30, '#4ade80'],
+    [66, 124, 40, '#4ade80'],
+    [66, 130, 24, '#94a3b8'],
+    [66, 136, 34, '#4ade80'],
+    [66, 142, 16, '#f87171'],
+    [66, 148, 32, '#4ade80'],
+    [66, 154, 26, '#4ade80'],
+  ];
+  return (
+    <g>
+      <Rects
+        r={[
+          [0, 0, 320, 200, '#111827'],
+          [40, 60, 240, 130, '#22d3ee', { opacity: 0.05 }],
+          [54, 66, 212, 120, '#334155'],
+          [58, 70, 204, 112, '#0b1220'],
+          [150, 186, 20, 8, '#334155'],
+          [126, 192, 68, 8, '#1f2937'],
+          [112, 70, 1, 112, '#1e293b'],
+          ...diff.map(([x, y, w, c]) => [x, y, w, 2, c]),
+          [232, 74, 4, 4, done ? '#10b981' : '#f59e0b'],
+          [240, 74, 4, 4, '#334155'],
+          [248, 74, 4, 4, '#334155'],
+        ]}
+      />
+    </g>
+  );
+}
+
+/** Scene 3 — mid-shot: blinking server rack + webhook packet to Maya's phone. */
+export function AlexServer({ done, working }) {
+  return (
+    <g>
+      <Rects
+        r={[
+          [0, 0, 320, 182, '#0f172a'],
+          [0, 0, 320, 30, '#0b1220'],
+          // rack
+          [158, 60, 48, 124, '#334155'],
+          [160, 62, 44, 120, '#0b1220'],
+          ...[0, 1, 2, 3, 4, 5].flatMap((i) => [
+            [164, 68 + i * 18, 36, 14, '#1e293b'],
+            [182, 72 + i * 18, 14, 2, '#334155'],
+            [182, 76 + i * 18, 10, 2, '#334155'],
+          ]),
+          // cable to the phone
+          [181, 48, 2, 12, '#475569'],
+          [181, 48, 35, 2, '#475569'],
+          [214, 48, 2, 22, '#475569'],
+          // Maya's phone
+          [206, 70, 18, 30, '#475569'],
+          [208, 72, 14, 26, done ? '#10b981' : '#1e293b'],
+          ...(done ? [[210, 84, 2, 2, '#ffffff'], [212, 86, 2, 2, '#ffffff'], [214, 84, 2, 2, '#ffffff'], [216, 82, 2, 2, '#ffffff'], [218, 80, 2, 2, '#ffffff']] : []),
+          [212, 100, 6, 2, '#475569'],
+          // side wall decor
+          [40, 70, 40, 30, '#1e293b'],
+          [44, 74, 32, 22, '#0b1220'],
+          [48, 80, 18, 2, '#22d3ee'],
+          [48, 86, 12, 2, '#22d3ee'],
+          [260, 120, 30, 62, '#1e293b'],
+        ]}
+      />
+      {[0, 1, 2, 3, 4, 5].map((i) => (
+        <g key={i}>
+          <rect className="led-blink" x={168} y={73 + i * 18} width={3} height={3} fill="#4ade80" style={{ animationDelay: `${i * 0.23}s` }} />
+          <rect className="led-blink" x={174} y={73 + i * 18} width={3} height={3} fill="#fbbf24" style={{ animationDelay: `${0.5 + i * 0.17}s` }} />
         </g>
       ))}
-
-      {/* Roadmap board (station 4) */}
-      <rect x="612" y="38" width="118" height="104" rx="6" fill="#92400e" />
-      <rect x="618" y="44" width="106" height="92" rx="4" fill="#e7c79b" />
-      <g>
-        <rect x="628" y="58" width="86" height="9" rx="4.5" fill="#fef3c7" />
-        <rect x="628" y="58" width="86" height="9" rx="4.5" fill="#10b981" />
-        <rect x="628" y="80" width="86" height="9" rx="4.5" fill="#fef3c7" />
-        {solved[3] ? (
-          <rect
-            key={`rm-${effectKey}`}
-            x="628"
-            y="80"
-            width={86 * 0.85}
-            height="9"
-            rx="4.5"
-            fill="#3b82f6"
-            className="animate-progress-fill origin-left [transform-box:fill-box]"
-          />
-        ) : (
-          <rect x="628" y="80" width={86 * 0.4} height="9" rx="4.5" fill="#94a3b8" />
-        )}
-        <rect x="628" y="102" width="86" height="9" rx="4.5" fill="#fef3c7" />
-        <rect x="628" y="102" width="14" height="9" rx="4.5" fill="#94a3b8" />
-        {solved[3] && <circle cx="719" cy="84.5" r="10" fill="#3b82f6" opacity="0.25" />}
-      </g>
-      <circle cx="624" cy="48" r="2.5" fill="#dc2626" />
-      <circle cx="718" cy="48" r="2.5" fill="#dc2626" />
-
-      {/* Pickup shelf (station 3) */}
-      <rect x="448" y="112" width="104" height="6" rx="2" fill="#78350f" />
-      <rect x="448" y="160" width="104" height="6" rx="2" fill="#78350f" />
-      {[458, 488, 518].map((x, i) => (
-        <g key={x}>
-          <rect x={x} y={84} width="22" height="28" rx="2" fill={i === 1 ? '#fcd34d' : '#d6b27c'} />
-          <path d={`M${x},90 H${x + 22}`} stroke="#a16207" strokeWidth="1.5" />
-        </g>
-      ))}
-      {[468, 504].map((x) => (
-        <g key={x}>
-          <rect x={x} y={134} width="24" height="26" rx="2" fill="#d6b27c" />
-          <circle cx={x + 12} cy={146} r="5" fill="#15803d" />
-        </g>
-      ))}
-
-      {/* Back counter */}
-      <rect x="0" y="186" width="800" height="10" fill="#7c4a1e" />
-      <rect x="0" y="196" width="800" height="52" fill="url(#cafe-brick)" />
-
-      {/* Espresso machine + laptop (station 1) */}
-      <g>
-        <rect x="80" y="128" width="62" height="58" rx="6" fill="#64748b" />
-        <rect x="80" y="128" width="62" height="10" rx="4" fill="#94a3b8" />
-        <rect x="100" y="146" width="22" height="10" rx="2" fill="#334155" />
-        <rect x="104" y="162" width="14" height="16" rx="2" fill="#fff" />
-        <circle cx="132" cy="150" r="4" fill="#ef4444" />
-        <g fill="none" stroke="#fff" strokeWidth="3" strokeLinecap="round" opacity="0.85">
-          <path className="steam" d="M107,124 q-5,-8 0,-16" />
-          <path className="steam" d="M114,124 q5,-8 0,-16" style={{ animationDelay: '0.8s' }} />
-          <path className="steam" d="M121,124 q-5,-8 0,-16" style={{ animationDelay: '1.6s' }} />
-        </g>
-        <rect x="150" y="183" width="46" height="4" rx="2" fill="#475569" />
-        <rect x="153" y="152" width="40" height="31" rx="3" fill="#1f2937" />
-        {solved[0] ? (
-          <g>
-            <rect x="156" y="155" width="34" height="25" rx="2" fill="#2563eb" />
-            <path d="M160,163 H184 M160,169 H178 M160,175 H181" stroke="#fff" strokeWidth="2" strokeLinecap="round" />
-          </g>
-        ) : (
-          <g>
-            <rect x="156" y="155" width="34" height="25" rx="2" fill="#0f172a" />
-            <path d="M160,161 H178 M160,167 H186 M160,173 H172" stroke="#4ade80" strokeWidth="2" strokeLinecap="round" />
-          </g>
-        )}
-      </g>
-
-      {/* POS terminal (station 2) */}
-      <g>
-        <rect x="302" y="170" width="16" height="16" fill="#475569" />
-        <rect x="282" y="134" width="56" height="38" rx="5" fill="#1e293b" />
-        <rect x="287" y="139" width="46" height="28" rx="3" fill={solved[1] ? '#0f172a' : '#22d3ee'} opacity={solved[1] ? 1 : 0.85} />
-        {solved[1] && (
-          <g>
-            <circle cx="297" cy="153" r="5" fill="#10b981" />
-            <circle cx="310" cy="153" r="5" fill="#f59e0b" />
-            <circle cx="323" cy="153" r="5" fill="#38bdf8" />
-          </g>
-        )}
-        <rect x="344" y="166" width="20" height="20" rx="3" fill="#334155" />
-        <rect x="348" y="170" width="12" height="4" rx="1" fill="#94a3b8" />
-      </g>
-
-      {/* Floor */}
-      <rect x="0" y="248" width="800" height="92" fill="url(#cafe-checker)" />
-      <rect x="0" y="248" width="800" height="4" fill="#94a3b8" opacity="0.5" />
-      {/* Plant */}
-      <rect x="752" y="276" width="30" height="34" rx="4" fill="#c2410c" />
-      <path d="M767,276 q-22,-24 -8,-50 q6,22 8,50 q4,-30 18,-44 q-2,28 -18,44" fill="#16a34a" />
-
-      {/* Station 3 success: confetti */}
-      {solved[2] && (
-        <g key={`cf-${effectKey}`} transform="translate(500 120)">
-          {CONFETTI.map(([dx, dy, rot, color], i) => (
-            <rect
-              key={i}
-              className="confetti"
-              x={-3}
-              y={-3}
-              width={6}
-              height={6}
-              rx={1}
-              fill={color}
-              style={{ '--dx': `${dx}px`, '--dy': `${dy}px`, '--rot': `${rot}deg`, animationDelay: `${(i % 3) * 40}ms` }}
-            />
-          ))}
+      <rect x={0} y={182} width={320} height={18} fill="url(#px-planks)" />
+      <PixelSprite who="alex" x={118} y={206} scale={3} mood={done ? 'happy' : 'worried'} working={working} />
+      {done && (
+        <g className="packet-zip" style={{ '--up': '-10px', '--dx': '33px', '--dy': '18px' }}>
+          <rect x={178} y={54} width={8} height={8} fill="#22d3ee" opacity={0.35} />
+          <rect x={180} y={56} width={4} height={4} fill="#a5f3fc" />
         </g>
       )}
     </g>
   );
 }
 
-/* ================================ Alex's Weekend Studio ================================ */
-const STARS = [
-  [34, 44, 0],
-  [58, 64, 0.6],
-  [82, 40, 1.1],
-  [96, 82, 0.3],
-  [44, 96, 0.9],
-  [72, 104, 1.4],
-];
-
-export function StudioScene({ solved, effectKey }) {
+/** Scene 4 — close-up: DevBrief ticket board (the request ticket itself is an HTML overlay). */
+export function AlexTicketBoard({ done }) {
   return (
     <g>
-      <defs>
-        <linearGradient id="studio-wall" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#0f172a" />
-          <stop offset="1" stopColor="#1e1b4b" />
-        </linearGradient>
-        <linearGradient id="studio-night" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#1e3a8a" />
-          <stop offset="1" stopColor="#312e81" />
-        </linearGradient>
-        <radialGradient id="studio-glow">
-          <stop offset="0" stopColor="#22d3ee" stopOpacity="0.35" />
-          <stop offset="1" stopColor="#22d3ee" stopOpacity="0" />
-        </radialGradient>
-      </defs>
-
-      <rect width="800" height="250" fill="url(#studio-wall)" />
-      {/* Window with stars + moon */}
-      <rect x="20" y="28" width="96" height="96" rx="6" fill="#334155" />
-      <rect x="26" y="34" width="84" height="84" rx="3" fill="url(#studio-night)" />
-      <circle cx="90" cy="54" r="10" fill="#fef9c3" />
-      <circle cx="95" cy="50" r="9" fill="#1e3a8a" />
-      {STARS.map(([x, y, d]) => (
-        <circle key={`${x}-${y}`} className="led-blink" cx={x} cy={y} r="1.6" fill="#fff" style={{ animationDelay: `${d}s` }} />
-      ))}
-      <path d="M68,34 V118 M26,76 H110" stroke="#334155" strokeWidth="3" />
-
-      {/* Ticket board (station 4) */}
-      <rect x="612" y="42" width="120" height="110" rx="6" fill="#1e293b" stroke="#334155" strokeWidth="2" />
-      <path d="M672,52 V142" stroke="#334155" strokeWidth="2" strokeDasharray="4 4" />
-      <rect x="622" y="56" width="40" height="22" rx="3" fill="#fbbf24" opacity="0.9" />
-      <rect x="622" y="112" width="40" height="22" rx="3" fill="#a78bfa" opacity="0.9" />
-      {/* Commit node */}
-      <path d="M702,58 V138" stroke="#64748b" strokeWidth="2" />
-      <circle cx="702" cy="70" r="5" fill="#64748b" />
-      <circle cx="702" cy="122" r="5" fill="#64748b" />
-      <circle cx="702" cy="96" r="7" fill={solved[3] ? '#10b981' : '#22d3ee'} />
-      {/* The client ticket — snaps next to the commit when solved */}
-      <g
-        key={`tk-${effectKey}-${solved[3]}`}
-        className={solved[3] ? 'ticket-snap' : ''}
-        style={solved[3] ? { '--dx': '28px', '--dy': '0px' } : undefined}
-      >
-        <rect x="622" y="84" width="40" height="22" rx="3" fill="#f472b6" />
-        <path d="M627,92 H655 M627,98 H648" stroke="#fff" strokeWidth="2" strokeLinecap="round" />
-      </g>
-      {solved[3] && <path d="M690,96 H695" stroke="#10b981" strokeWidth="3" strokeLinecap="round" />}
-
-      {/* Desk */}
-      <rect x="40" y="196" width="340" height="10" rx="3" fill="#475569" />
-      <rect x="56" y="206" width="8" height="42" fill="#334155" />
-      <rect x="356" y="206" width="8" height="42" fill="#334155" />
-      {/* Desk lamp */}
-      <path d="M226,196 L238,162 L254,150" stroke="#94a3b8" strokeWidth="3" fill="none" />
-      <path d="M246,144 L266,152 L256,162Z" fill="#f59e0b" />
-      <circle cx="262" cy="166" r="26" fill="#fbbf24" opacity="0.12" />
-
-      {/* Dual monitors (station 1) */}
-      <circle cx="130" cy="156" r="80" fill="url(#studio-glow)" />
-      {[70, 132].map((x, i) => (
-        <g key={x}>
-          <rect x={x + 25} y="182" width="8" height="14" fill="#334155" />
-          <rect x={x} y="128" width="58" height="56" rx="4" fill="#0b1220" stroke="#334155" strokeWidth="2" />
-          {i === 1 && solved[0] ? (
-            <g>
-              <rect x={x + 5} y="133" width="48" height="46" rx="2" fill="#2563eb" />
-              <path d={`M${x + 10},145 H${x + 46} M${x + 10},154 H${x + 38} M${x + 10},163 H${x + 42}`} stroke="#fff" strokeWidth="2.4" strokeLinecap="round" />
-            </g>
-          ) : (
-            <g strokeWidth="2.4" strokeLinecap="round">
-              <path d={`M${x + 7},138 H${x + 40}`} stroke="#4ade80" />
-              <path d={`M${x + 7},146 H${x + 30}`} stroke="#f87171" />
-              <path d={`M${x + 7},154 H${x + 46}`} stroke="#4ade80" />
-              <path d={`M${x + 7},162 H${x + 26}`} stroke="#94a3b8" />
-              <path d={`M${x + 7},170 H${x + 38}`} stroke="#4ade80" />
-            </g>
-          )}
-        </g>
-      ))}
-
-      {/* AI Council console (station 2) */}
-      <g>
-        <rect x="282" y="122" width="58" height="74" rx="6" fill="#111827" stroke="#334155" strokeWidth="2" />
-        {[0, 1, 2].map((i) => (
-          <g key={i}>
-            <circle
-              cx="296"
-              cy={140 + i * 18}
-              r="5.5"
-              fill={solved[1] ? '#10b981' : '#475569'}
-              className={solved[1] ? 'animate-story-enter' : ''}
-              style={solved[1] ? { animationDelay: `${i * 220}ms` } : undefined}
-            />
-            <rect x="307" y={137 + i * 18} width="24" height="6" rx="3" fill="#334155" />
-          </g>
-        ))}
-        {solved[1] && <rect x="288" y="186" width="46" height="5" rx="2.5" fill="#10b981" />}
-      </g>
-
-      {/* Server rack + webhook node (station 3) */}
-      <g>
-        <rect x="468" y="98" width="64" height="150" rx="5" fill="#0b1220" stroke="#334155" strokeWidth="2" />
-        {[0, 1, 2, 3, 4].map((i) => (
-          <g key={i}>
-            <rect x="476" y={110 + i * 26} width="48" height="18" rx="2" fill="#1e293b" />
-            <circle className="led-blink" cx="484" cy={119 + i * 26} r="2.4" fill="#4ade80" style={{ animationDelay: `${i * 0.3}s` }} />
-            <circle className="led-blink" cx="492" cy={119 + i * 26} r="2.4" fill="#fbbf24" style={{ animationDelay: `${0.5 + i * 0.2}s` }} />
-            <rect x="500" y={117 + i * 26} width="18" height="4" rx="2" fill="#334155" />
-          </g>
-        ))}
-        <path d="M500,98 V80" stroke="#64748b" strokeWidth="2.5" />
-        <circle cx="500" cy="76" r="6" fill="#22d3ee" />
-      </g>
-
-      {/* Maya's phone (packet destination) */}
-      <g>
-        <rect x="758" y="40" width="22" height="38" rx="4" fill="#111827" stroke="#475569" strokeWidth="2" />
-        <rect x="761" y="45" width="16" height="27" rx="2" fill={solved[2] ? '#10b981' : '#334155'} />
-        {solved[2] && <path d="M764,58 l4,4 l7,-8" stroke="#fff" strokeWidth="2.4" fill="none" strokeLinecap="round" />}
-      </g>
-      {solved[2] && (
-        <g key={`pk-${effectKey}`}>
-          <circle className="packet-fly" cx="500" cy="76" r="7" fill="#22d3ee" style={{ '--dx': '269px', '--dy': '-17px' }} />
-          <circle className="packet-fly" cx="500" cy="76" r="4" fill="#a5f3fc" style={{ '--dx': '269px', '--dy': '-17px', animationDelay: '120ms' }} />
-        </g>
-      )}
-
-      {/* Floor */}
-      <rect x="0" y="248" width="800" height="92" fill="#1e293b" />
-      <g stroke="#0f172a" strokeWidth="2">
-        <path d="M0,270 H800 M0,294 H800 M0,318 H800" />
-        <path d="M120,248 V270 M330,270 V294 M560,248 V270 M690,294 V318 M220,318 V340" />
-      </g>
-      {/* Rug */}
-      <ellipse cx="400" cy="300" rx="230" ry="26" fill="#312e81" opacity="0.6" />
+      <Rects
+        r={[
+          [0, 0, 320, 200, '#111827'],
+          [74, 60, 184, 130, '#334155'],
+          [76, 62, 180, 126, '#1e293b'],
+          [76, 62, 180, 10, '#0f172a'],
+          [82, 66, 3, 3, '#f87171'],
+          [88, 66, 3, 3, '#fbbf24'],
+          [94, 66, 3, 3, '#4ade80'],
+          [86, 78, 74, 104, '#0f172a'],
+          [92, 84, 62, 14, '#fbbf24'],
+          [96, 89, 34, 2, '#78350f'],
+          [92, 160, 62, 14, '#a78bfa'],
+          [96, 165, 30, 2, '#4c1d95'],
+          // commit rail
+          [217, 78, 2, 104, '#475569'],
+          [214, 88, 8, 8, '#64748b'],
+          [214, 120, 8, 8, done ? '#10b981' : '#22d3ee'],
+          [214, 152, 8, 8, '#64748b'],
+          ...(done ? [[210, 116, 16, 16, '#10b981', { opacity: 0.25 }]] : []),
+        ]}
+      />
     </g>
   );
 }

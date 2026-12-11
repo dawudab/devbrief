@@ -104,223 +104,291 @@ html.dark select option {
   transform: none;
 }
 
-/* ---------------- Landing story adventure (SVG characters & scenes) ---------------- */
-@keyframes characterWalk {
-  0%,
-  100% {
-    transform: rotate(18deg);
-  }
-  50% {
-    transform: rotate(-18deg);
-  }
+/* ---------------- Landing pixel-art story (inline SVG sprites + HTML overlays) ---------------- */
+.pixel-art {
+  image-rendering: pixelated;
+  shape-rendering: crispEdges;
 }
-@keyframes characterBob {
+
+/* Stepped "pixel" border: notched corners drawn with 4 hard box-shadows (no images). */
+.pixel-box {
+  --px: 3px;
+  --pb: #1e293b;
+  --pf: #ffffff;
+  --ps: rgba(15, 23, 42, 0.22);
+  position: relative;
+  margin: var(--px);
+  background: var(--pf);
+  box-shadow:
+    0 calc(-1 * var(--px)) 0 0 var(--pb),
+    0 var(--px) 0 0 var(--pb),
+    calc(-1 * var(--px)) 0 0 0 var(--pb),
+    var(--px) 0 0 0 var(--pb),
+    var(--px) calc(var(--px) * 2.5) 0 0 var(--ps);
+}
+.pixel-box--speech {
+  --pf: #2563eb;
+  --pb: #172554;
+}
+.pixel-box--ink {
+  --pf: #0f172a;
+  --pb: #020617;
+}
+.pixel-box--amber {
+  --pf: #fbbf24;
+  --pb: #78350f;
+}
+.dark .pixel-box {
+  --pb: #cbd5e1;
+  --pf: #0f172a;
+  --ps: rgba(0, 0, 0, 0.45);
+}
+.dark .pixel-box--speech {
+  --pf: #1d4ed8;
+  --pb: #bfdbfe;
+}
+.dark .pixel-box--ink {
+  --pf: #020617;
+  --pb: #64748b;
+}
+.dark .pixel-box--amber {
+  --pf: #f59e0b;
+  --pb: #fde68a;
+}
+/* Pixel tails: stacked squares rendered with the same border colour as the box. */
+.pixel-tail {
+  width: 6px;
+  height: 6px;
+  background: var(--pf, #fff);
+  box-shadow: 0 0 0 3px var(--pb, #1e293b);
+}
+
+@keyframes spriteIdle {
   0%,
-  100% {
+  49.9% {
     transform: translateY(0);
   }
-  50% {
-    transform: translateY(-3px);
-  }
-}
-@keyframes characterIdle {
-  0%,
+  50%,
   100% {
-    transform: scaleY(1);
-  }
-  50% {
-    transform: scaleY(1.03);
+    transform: translateY(1px);
   }
 }
-@keyframes characterBlink {
+@keyframes spriteWork {
   0%,
-  92%,
-  100% {
-    transform: scaleY(1);
+  24.9% {
+    transform: translateY(0);
   }
-  95% {
-    transform: scaleY(0.1);
+  25%,
+  49.9% {
+    transform: translateY(-2px);
+  }
+  50%,
+  74.9% {
+    transform: translateY(0);
+  }
+  75%,
+  100% {
+    transform: translateY(-1px);
   }
 }
-@keyframes bubblePop {
+@keyframes spriteBlink {
+  0%,
+  93.9% {
+    opacity: 0;
+  }
+  94%,
+  100% {
+    opacity: 1;
+  }
+}
+@keyframes pixelBubblePop {
   0% {
     opacity: 0;
-    transform: translateY(8px) scale(0.6);
+    transform: translateY(6px) scale(0.7);
   }
-  60% {
+  55% {
     opacity: 1;
-    transform: scale(1.04);
+    transform: translateY(-2px) scale(1.04);
   }
   100% {
     opacity: 1;
     transform: none;
   }
 }
-@keyframes hotspotPulse {
+@keyframes sceneFadeZoom {
   0% {
-    transform: scale(0.85);
-    opacity: 0.85;
+    opacity: 0;
+    transform: scale(1.08);
   }
   100% {
-    transform: scale(1.7);
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes packetZip {
+  0% {
+    transform: translate(0, 0);
+    opacity: 0;
+  }
+  8% {
+    opacity: 1;
+  }
+  25% {
+    transform: translate(0, var(--up));
+  }
+  75% {
+    transform: translate(var(--dx), var(--up));
+  }
+  92% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate(var(--dx), var(--dy));
+    opacity: 0;
+  }
+}
+@keyframes pixelRise {
+  0% {
+    transform: translateY(0);
+    opacity: 0;
+  }
+  15% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(-28px);
     opacity: 0;
   }
 }
 @keyframes steamFloat {
   0% {
-    transform: translateY(0) scaleX(1);
+    transform: translateY(0);
     opacity: 0;
   }
-  25% {
-    opacity: 0.75;
+  30% {
+    opacity: 0.8;
   }
   100% {
-    transform: translateY(-26px) scaleX(1.5);
+    transform: translateY(-12px);
     opacity: 0;
   }
 }
 @keyframes ledBlink {
   0%,
-  100% {
+  49.9% {
     opacity: 1;
   }
-  50% {
-    opacity: 0.2;
-  }
-}
-@keyframes confettiBurst {
-  0% {
-    transform: translate(0, 0) rotate(0deg);
-    opacity: 1;
-  }
+  50%,
   100% {
-    transform: translate(var(--dx), var(--dy)) rotate(var(--rot));
-    opacity: 0;
+    opacity: 0.25;
   }
 }
-@keyframes packetFly {
-  0% {
-    transform: translate(0, 0) scale(0.6);
-    opacity: 0;
+@keyframes barGrow {
+  from {
+    transform: scaleX(0);
   }
-  12%,
-  88% {
-    opacity: 1;
-  }
-  100% {
-    transform: translate(var(--dx), var(--dy)) scale(1);
-    opacity: 0;
+  to {
+    transform: scaleX(1);
   }
 }
-@keyframes ticketSnap {
+@keyframes pipelinePulse {
   0% {
-    transform: translate(0, 0);
+    left: 0%;
+    opacity: 0;
   }
-  70% {
-    transform: translate(var(--dx), var(--dy));
-  }
+  15%,
   85% {
-    transform: translate(var(--dx), calc(var(--dy) - 4px));
+    opacity: 1;
   }
   100% {
-    transform: translate(var(--dx), var(--dy));
+    left: 100%;
+    opacity: 0;
+  }
+}
+@keyframes pipelinePulseY {
+  0% {
+    top: 0%;
+    opacity: 0;
+  }
+  15%,
+  85% {
+    opacity: 1;
+  }
+  100% {
+    top: 100%;
+    opacity: 0;
   }
 }
 
-.char-mover {
-  transition: transform var(--walk-ms, 1000ms) cubic-bezier(0.45, 0.05, 0.35, 1);
+.sprite-idle {
+  animation: spriteIdle 1.2s infinite;
 }
-.char-leg,
-.char-arm {
-  transform-box: fill-box;
-  transform-origin: 50% 0;
+.sprite-work .sprite-arm {
+  animation: spriteWork 0.32s infinite;
 }
-.char-walking .char-leg-a,
-.char-walking .char-arm-b {
-  animation: characterWalk 0.48s ease-in-out infinite;
+.sprite-work .sprite-arm-b {
+  animation-delay: 0.16s;
 }
-.char-walking .char-leg-b,
-.char-walking .char-arm-a {
-  animation: characterWalk 0.48s ease-in-out infinite reverse;
+.sprite-blink {
+  animation: spriteBlink 4.2s infinite;
 }
-.char-walking .char-body {
-  animation: characterBob 0.24s ease-in-out infinite;
+.pixel-bubble-pop {
+  animation: pixelBubblePop 0.42s cubic-bezier(0.34, 1.56, 0.64, 1) both;
 }
-.char-torso {
-  transform-box: fill-box;
-  transform-origin: 50% 100%;
-  animation: characterIdle 3.2s ease-in-out infinite;
+.scene-fade-zoom {
+  transform-box: view-box;
+  transform-origin: 50% 70%;
+  animation: sceneFadeZoom 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
-.char-eyes {
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: characterBlink 4.6s infinite;
+.packet-zip {
+  animation: packetZip 1.6s cubic-bezier(0.45, 0, 0.55, 1) infinite;
 }
-.bubble-pop {
-  animation: bubblePop 0.45s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+.pixel-rise {
+  animation: pixelRise 1.4s ease-out infinite;
 }
-.hotspot-ring {
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: hotspotPulse 1.8s ease-out infinite;
-}
-.story-hotspot:focus {
-  outline: none;
-}
-.story-hotspot:focus-visible .hotspot-core {
-  stroke: #2563eb;
-  stroke-width: 4;
-}
-.steam {
-  transform-box: fill-box;
-  transform-origin: center bottom;
-  animation: steamFloat 2.6s ease-in infinite;
+.pixel-steam {
+  animation: steamFloat 2.4s steps(6) infinite;
 }
 .led-blink {
-  animation: ledBlink 1.6s ease-in-out infinite;
+  animation: ledBlink 1.4s infinite;
 }
-.confetti {
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: confettiBurst 1s ease-out both;
+.bar-grow {
+  transform-origin: left;
+  animation: barGrow 1.1s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
-.packet-fly {
-  animation: packetFly 1.5s cubic-bezier(0.4, 0, 0.2, 1) both;
+[dir='rtl'] .bar-grow {
+  transform-origin: right;
 }
-.ticket-snap {
-  animation: ticketSnap 0.9s cubic-bezier(0.34, 1.3, 0.64, 1) both;
+.pipeline-pulse {
+  animation: pipelinePulse 2.2s linear infinite;
+}
+[dir='rtl'] .pipeline-pulse {
+  animation-direction: reverse;
+}
+.pipeline-pulse-y {
+  animation: pipelinePulseY 2.2s linear infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .char-mover {
-    transition: none;
-  }
-  .char-walking .char-leg-a,
-  .char-walking .char-leg-b,
-  .char-walking .char-arm-a,
-  .char-walking .char-arm-b,
-  .char-walking .char-body,
-  .char-torso,
-  .char-eyes,
-  .bubble-pop,
-  .hotspot-ring,
-  .steam,
-  .led-blink {
+  .sprite-idle,
+  .sprite-work .sprite-arm,
+  .sprite-blink,
+  .pixel-bubble-pop,
+  .scene-fade-zoom,
+  .pixel-steam,
+  .led-blink,
+  .bar-grow {
     animation: none !important;
   }
-  .hotspot-ring {
-    opacity: 0.35;
+  .sprite-blink {
+    opacity: 0;
   }
-  .steam {
-    opacity: 0.5;
-  }
-  /* Effects jump straight to their end state. */
-  .confetti,
-  .packet-fly {
-    display: none;
-  }
-  .ticket-snap {
+  /* Looping motion effects become static end states. */
+  .packet-zip,
+  .pixel-rise,
+  .pipeline-pulse,
+  .pipeline-pulse-y {
     animation: none !important;
-    transform: translate(var(--dx), var(--dy));
+    opacity: 0;
   }
 }
