@@ -4,6 +4,7 @@ import { FieldValue } from 'firebase-admin/firestore';
 import { adminAuth, db } from './admin.js';
 import { SUPER_ADMIN_UID } from './adminAuth.js';
 import { writeAuditLog } from './audit.js';
+import { listCryptoContributions, setCryptoContributionStatus } from './contributions.js';
 import { releaseRepoLock, wipeWorkspaceFeed } from './repoLock.js';
 import { getMasterRepo, masterRepoFields } from './shared/master-repo.js';
 import { ALL_ROLES, MAX_LEAD_DEVS, countLeadDevs } from './shared/roles.js';
@@ -1087,4 +1088,21 @@ export const adminUpdatePaidModelRequestStatus = onCall(opts, async (request) =>
     reviewedBy: request.auth.uid,
   });
   return { ok: true, requestId, status };
+});
+
+/** Super Admin: all Crypto Contribution & Support records, newest first. */
+export const adminGetCryptoContributions = onCall(opts, async (request) => {
+  requireSuperAdmin(request);
+  const contributions = await listCryptoContributions({ firestore: db });
+  return { ok: true, contributions };
+});
+
+/**
+ * Super Admin: sets a contribution's review status ('pending' | 'verified' | 'credited').
+ * Crediting is bookkeeping only — apply the upgrade with adminSetWorkspacePlan / adminUpdateWorkspaceAiLimits.
+ */
+export const adminUpdateCryptoContributionStatus = onCall(opts, async (request) => {
+  requireSuperAdmin(request);
+  const { contributionId, status } = request.data || {};
+  return setCryptoContributionStatus({ firestore: db, contributionId, status, reviewerUid: request.auth.uid });
 });

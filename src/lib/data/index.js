@@ -98,9 +98,9 @@ function resolveActiveBackend() {
  *             syncGithubInstallation(wsId, installationId?, code?), disconnectGithub(wsId); subscribeWebhookLogs(wsId, cb).
  * Audit:      subscribeAuditLogs(wsId, cb) — lead_dev only, adminGetAuditLogs({ workspaceId?, action? }) — Super Admin only.
  * Pilot:      submitPilotRequest(data), adminGetPilotRequests() — Super Admin only.
- * Billing:    createStripeCheckoutSession({ workspaceId, plan: 'solo'|'studio'|'team', successUrl, cancelUrl }) -> { url },
- *             createStripePortalSession({ workspaceId, returnUrl }) -> { url } — owner / lead_dev only. Demo Mode simulates
- *             a successful checkout locally (plan + subscriptionStatus updated, no network).
+ * Support:    submitCryptoContribution({ network, asset?, walletAddress?, txHash?, amountNote?, emailOrContact?, workspaceId? }),
+ *             joinPilotWaitlist({ name, contact, role?, interestedTier? }) — public; validation in /shared/contributions.js.
+ *             adminGetCryptoContributions(), adminUpdateCryptoContributionStatus({ contributionId, status }) — Super Admin.
  * Admin:      adminGetDashboard(), adminGetAuditLogs(filters?), adminGetPilotRequests(), adminSetUserPlan(uid, plan), adminSetUserStatus(uid, status),
  *             adminDeleteUser(uid), adminDeleteWorkspace(wsId), adminAddWorkspaceMember(data), adminUpdateMemberRole(data),
  *             adminRemoveWorkspaceMember(data), adminManageInvites(data), adminSetWorkspacePlan(data),

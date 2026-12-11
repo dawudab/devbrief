@@ -24,14 +24,19 @@ import {
   normalizePlan,
   planLimitMessage,
   resolveEffectivePlan,
-  SELF_SERVE_PLAN_IDS,
 } from '@shared/plans.js';
 import { normalizeEmail, normalizeWhatsapp } from '@/lib/contact';
 import { store } from './localStore';
 import { buildDemoSeed, DEMO_PERSONAS } from './demoSeed';
+import { DEMO_DEV_WORKSPACE_ID } from './demoIds';
+import {
+  CONTRIBUTION_STATUSES,
+  PILOT_PRICE_USD,
+  sanitizeCryptoContribution,
+  sanitizePilotWaitlist,
+} from '@shared/contributions.js';
 import { generateId, generateInviteCode, generateShortInviteCode } from './ids';
 
-const DAY_MS = 24 * 60 * 60 * 1000;
 const PILOT_PLAN_INTERESTS = ['pilot_30_day', 'solo', 'studio', 'team', 'enterprise', 'pro', 'agency'];
 
 const PERSONA_KEY = 'devsync:demo-persona';
@@ -211,7 +216,8 @@ export function createLocalBackend() {
     mode: 'demo',
 
     enterSandboxSession(role = 'owner') {
-      if (store.isEmpty()) store.reset(buildDemoSeed());
+      // Reseed when empty or when an older seed (without the Developer workspace) is cached in localStorage.
+      if (store.isEmpty() || !store.get(wsPath(DEMO_DEV_WORKSPACE_ID))) store.reset(buildDemoSeed());
       localStorage.setItem(PERSONA_KEY, DEMO_PERSONAS[role] ? role : 'owner');
       localStorage.setItem(DEMO_AUTH_KEY, 'user');
       emitAuth();
@@ -1934,46 +1940,51 @@ export function createLocalBackend() {
       throw new Error('Unsupported invite action');
     },
 
-    // ---- Stripe self-serve billing (Demo Mode: simulated checkout, no network / no charge) ----
-    async createStripeCheckoutSession({ workspaceId, plan, successUrl }) {
-      await delay(400);
-      const { ws, user } = assertMember(workspaceId, ['owner', 'lead_dev']);
-      if (plan === 'enterprise') throw new Error('Enterprise is custom-priced — contact sales.');
-      if (!SELF_SERVE_PLAN_IDS.includes(plan)) throw new Error(`Choose one of: ${SELF_SERVE_PLAN_IDS.join(', ')}`);
-      if (['active', 'trialing', 'past_due'].includes(ws.subscriptionStatus) && ws.stripeSubscriptionId) {
-        throw new Error('This workspace already has an active subscription. Use Manage Billing to change plans.');
-      }
-      const prevPlan = normalizePlan(ws.plan);
-      const suffix = generateId().slice(0, 12);
-      store.update(wsPath(workspaceId), {
-        plan,
-        stripeCustomerId: ws.stripeCustomerId || `cus_demo_${suffix}`,
-        stripeSubscriptionId: `sub_demo_${suffix}`,
-        subscriptionStatus: 'active',
-        paidModelsEnabled: true,
-        cancelAtPeriodEnd: false,
-        currentPeriodEnd: Date.now() + 30 * DAY_MS,
-        updatedAt: Date.now(),
+    // ---- Crypto Contribution & Support + Free 30-Day Pilot survey (Demo Mode: stored locally, no network) ----
+    async submitCryptoContribution(data = {}) {
+      await delay(300);
+      const clean = sanitizeCryptoContribution(data);
+      const id = generateId();
+      const authed = resolveAuthUser();
+      store.set(`cryptoContributions/${id}`, {
+        ...clean,
+        uid: authed?.uid || null,
+        status: 'pending',
+        createdAt: Date.now(),
       });
-      auditLog(workspaceId, {
-        action: 'workspace.plan_changed',
-        actorUid: 'system:stripe',
-        actorName: 'Stripe (Demo)',
-        actorRole: 'system',
-        targetType: 'workspace',
-        targetId: workspaceId,
-        summary: `Plan changed from ${prevPlan} to ${plan} via Stripe checkout (demo) by ${user.displayName || user.uid}`,
-      });
-      const base = successUrl || `${window.location.origin}/settings?billing=success`;
-      const url = base.replace('{CHECKOUT_SESSION_ID}', `cs_demo_${suffix}`);
-      return { url, demo: true };
+      return { ok: true, contributionId: id, status: 'pending' };
     },
 
-    async createStripePortalSession({ workspaceId, returnUrl }) {
+    async adminGetCryptoContributions() {
+      assertSuperAdmin();
+      const contributions = store
+        .list('cryptoContributions')
+        .sort((x, y) => (y.createdAt || 0) - (x.createdAt || 0));
+      return { ok: true, contributions };
+    },
+
+    async adminUpdateCryptoContributionStatus({ contributionId, status }) {
+      assertSuperAdmin();
+      if (!CONTRIBUTION_STATUSES.includes(status)) throw new Error('Status must be one of: pending, verified, credited');
+      const existing = store.get(`cryptoContributions/${contributionId}`);
+      if (!existing) throw new Error('Contribution not found');
+      store.update(`cryptoContributions/${contributionId}`, { status, reviewedBy: 'devsync-super-admin', updatedAt: Date.now() });
+      return { ok: true, contributionId, status, previousStatus: existing.status || 'pending' };
+    },
+
+    async joinPilotWaitlist(data = {}) {
       await delay(250);
-      const { ws } = assertMember(workspaceId, ['owner', 'lead_dev']);
-      if (!ws.stripeCustomerId) throw new Error('No billing account yet for this workspace. Upgrade first.');
-      return { url: returnUrl || `${window.location.origin}/settings?billing=portal`, demo: true };
+      const clean = sanitizePilotWaitlist(data);
+      const id = generateId();
+      store.set(`pilotRequests/${id}`, {
+        ...clean,
+        planInterest: clean.interestedTier,
+        pilotPriceUsd: PILOT_PRICE_USD,
+        source: 'pilot_survey',
+        status: 'new',
+        createdAt: Date.now(),
+      });
+      return { ok: true, requestId: id, interestedTier: clean.interestedTier, pilotPriceUsd: PILOT_PRICE_USD };
     },
 
     async adminSetWorkspacePlan({ workspaceId, plan }) {

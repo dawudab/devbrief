@@ -140,6 +140,7 @@ export function SyntheticBeforeAfterCard({ onTryChange, onJoinPilot }) {
         <p className="mt-2 text-xs leading-relaxed text-ink-500 dark:text-slate-400">{t('landing.sample.verificationNote')}</p>
       </div>
 
+      {(onTryChange || onJoinPilot) && (
       <div className="mt-5 flex flex-col gap-2.5 sm:flex-row">
         <Button size="md" variant="primary" onClick={onTryChange} className="w-full sm:w-auto">
           <Play className="h-4 w-4 fill-white" aria-hidden="true" />
@@ -151,6 +152,7 @@ export function SyntheticBeforeAfterCard({ onTryChange, onJoinPilot }) {
           <ArrowRight className="h-4 w-4 rtl:rotate-180" aria-hidden="true" />
         </Button>
       </div>
+      )}
     </section>
   );
 }

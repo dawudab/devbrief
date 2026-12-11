@@ -761,10 +761,15 @@ export function createFirestoreBackend() {
     adminRemoveWorkspaceMember: ({ workspaceId, targetUid }) => call('adminRemoveWorkspaceMember', { workspaceId, targetUid }),
     adminManageInvites: ({ workspaceId, action, role, inviteCode }) => call('adminManageInvites', { workspaceId, action, role, inviteCode }),
     adminSetWorkspacePlan: ({ workspaceId, plan }) => call('adminSetWorkspacePlan', { workspaceId, plan }),
-    // Stripe self-serve billing (owner / lead_dev). Both return { url } to redirect the browser to Stripe.
-    createStripeCheckoutSession: ({ workspaceId, plan, successUrl, cancelUrl }) =>
-      call('createStripeCheckoutSession', { workspaceId, plan, successUrl, cancelUrl }),
-    createStripePortalSession: ({ workspaceId, returnUrl }) => call('createStripePortalSession', { workspaceId, returnUrl }),
+    // Crypto Contribution & Support (public) + Super Admin review. Plans are upgraded manually after review.
+    submitCryptoContribution: ({ network, asset = '', walletAddress = '', txHash = '', amountNote = '', emailOrContact = '', workspaceId = null }) =>
+      call('submitCryptoContribution', { network, asset, walletAddress, txHash, amountNote, emailOrContact, workspaceId }),
+    adminGetCryptoContributions: () => call('adminGetCryptoContributions', {}),
+    adminUpdateCryptoContributionStatus: ({ contributionId, status }) =>
+      call('adminUpdateCryptoContributionStatus', { contributionId, status }),
+    // Free 30-Day Pilot survey ($0 while testing).
+    joinPilotWaitlist: ({ name, contact, role = '', interestedTier = 'solo' }) =>
+      call('joinPilotWaitlist', { name, contact, role, interestedTier }),
     adminResetWorkspaceGithub: ({ workspaceId, clearFeed = true }) => call('adminResetWorkspaceGithub', { workspaceId, clearFeed }),
     adminLookupUser: ({ query: q }) => call('adminLookupUser', { query: q }),
     adminClearUserGithubInstall: ({ targetUid }) => call('adminClearUserGithubInstall', { targetUid }),

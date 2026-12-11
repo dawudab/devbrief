@@ -15,6 +15,7 @@ import {
   Sparkles,
   Trash2,
   XCircle,
+  HeartHandshake,
 } from 'lucide-react';
 import { backend } from '@/lib/data';
 import { useLanguage } from '@/context/LanguageContext';
@@ -24,6 +25,7 @@ import { Button } from '@/components/ui/Button';
 import { ConfirmActionModal } from '@/components/ui/ConfirmActionModal';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { mailtoLink, whatsappLink } from '@/lib/contact';
+import { CRYPTO_SUPPORT_OPTIONS } from '@/lib/cryptoSupport';
 import { cn, formatDateTime } from '@/lib/utils';
 
 const PLATFORM_PROVIDERS = [
@@ -86,14 +88,20 @@ export function AdminAiControlPanel() {
   // Paid model requests
   const [paidRequests, setPaidRequests] = useState([]);
 
+  // Crypto Contribution & Support records (null = failed to load)
+  const [contributions, setContributions] = useState([]);
+
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
-      const [cfgRes, usageRes, reqRes] = await Promise.all([
+      const [cfgRes, usageRes, reqRes, contribRes] = await Promise.all([
         backend.adminGetPlatformAiConfig(),
         backend.adminGetAiUsageOverview(),
         backend.adminGetPaidModelRequests(),
+        // Loaded independently so the rest of the panel still works if this call is unavailable.
+        backend.adminGetCryptoContributions().catch(() => null),
       ]);
+      setContributions(contribRes ? contribRes.contributions || [] : null);
       if (cfgRes) {
         setKeysMeta(cfgRes.keys || {});
         setStageModels(cfgRes.stageModels || cfgRes.recommendedStageModels || null);
@@ -285,6 +293,19 @@ export function AdminAiControlPanel() {
     }
   };
 
+  const handleUpdateContributionStatus = async (contributionId, status) => {
+    setBusyKey(`contrib-${contributionId}`);
+    try {
+      await backend.adminUpdateCryptoContributionStatus({ contributionId, status });
+      setContributions((prev) => (prev || []).map((c) => (c.id === contributionId ? { ...c, status } : c)));
+      toast.success(t('adminAi.contribStatusUpdated'));
+    } catch (err) {
+      toast.error(err);
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
   return (
     <section className="space-y-5 rounded-3xl bg-white p-5 shadow-card ring-1 ring-ink-200/70 sm:p-6 dark:bg-slate-900 dark:ring-slate-800">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -309,6 +330,11 @@ export function AdminAiControlPanel() {
           { value: 'models', label: t('adminAi.secModels'), icon: Cpu },
           { value: 'usage', label: t('adminAi.secUsage'), icon: Gauge },
           { value: 'requests', label: t('adminAi.secRequests', { count: paidRequests.length }), icon: Sparkles },
+          {
+            value: 'contributions',
+            label: t('adminAi.secContributions', { count: (contributions || []).filter((c) => c.status === 'pending').length }),
+            icon: HeartHandshake,
+          },
         ]}
       />
 
@@ -706,6 +732,80 @@ export function AdminAiControlPanel() {
                       </a>
                     )}
                   </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+      )}
+
+      {/* 5. Crypto Contributions */}
+      {section === 'contributions' && (
+        <div className="space-y-3">
+          <p className="text-xs text-ink-500 dark:text-slate-400">{t('adminAi.contribHelp')}</p>
+          {contributions === null ? (
+            <p className="rounded-2xl bg-amber-50 p-4 text-center text-xs text-amber-800 ring-1 ring-inset ring-amber-200 dark:bg-amber-500/10 dark:text-amber-300 dark:ring-amber-500/30">
+              {t('adminAi.contribLoadFailed')}
+            </p>
+          ) : contributions.length === 0 ? (
+            <p className="rounded-2xl bg-slate-50 p-6 text-center text-xs text-ink-500 dark:bg-slate-800/50 dark:text-slate-400">
+              {t('adminAi.noContributions')}
+            </p>
+          ) : (
+            contributions.map((c) => {
+              const net = CRYPTO_SUPPORT_OPTIONS.find((o) => o.id === c.network);
+              const usageRow = usageRows.find((r) => r.workspaceId === c.workspaceId);
+              return (
+                <div key={c.id} className="rounded-2xl bg-slate-50 p-4 ring-1 ring-inset ring-slate-200 dark:bg-slate-800/50 dark:ring-slate-800">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="flex flex-wrap items-center gap-1.5 text-sm font-semibold text-ink-900 dark:text-slate-100">
+                        <Badge tone="brand">{net?.label || c.network}</Badge>
+                        {c.asset && <span className="text-xs font-medium text-ink-500 dark:text-slate-400">{c.asset}</span>}
+                      </p>
+                      <p className="mt-1 text-xs text-ink-500 dark:text-slate-400">
+                        {c.createdAt ? formatDateTime(c.createdAt, lang) : '—'}
+                        {c.workspaceId && ` · ${usageRow?.workspaceName || c.workspaceId}`}
+                        {c.uid ? ` · uid ${c.uid}` : ` · ${t('adminAi.contribAnonymous')}`}
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label={t('adminAi.contribStatusLabel')}>
+                      {['pending', 'verified', 'credited'].map((st) => (
+                        <button
+                          key={st}
+                          type="button"
+                          aria-pressed={c.status === st}
+                          disabled={busyKey === `contrib-${c.id}`}
+                          onClick={() => handleUpdateContributionStatus(c.id, st)}
+                          className={cn(
+                            'rounded-full px-2.5 py-1 text-[11px] font-semibold ring-1 ring-inset transition focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500',
+                            c.status === st
+                              ? st === 'credited'
+                                ? 'bg-emerald-600 text-white ring-emerald-600'
+                                : st === 'verified'
+                                  ? 'bg-brand-600 text-white ring-brand-600'
+                                  : 'bg-amber-500 text-white ring-amber-500'
+                              : 'bg-white text-ink-600 ring-slate-200 hover:bg-slate-100 dark:bg-slate-900 dark:text-slate-300 dark:ring-slate-700',
+                          )}
+                        >
+                          {t(`adminAi.contribStatus.${st}`)}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  {c.txHash && (
+                    <p className="mt-2 break-all rounded-xl bg-white px-2.5 py-1.5 font-mono text-[11px] text-ink-700 ring-1 ring-slate-200/80 dark:bg-slate-900 dark:text-slate-300 dark:ring-slate-800" dir="ltr">
+                      {c.txHash}
+                    </p>
+                  )}
+                  {c.amountNote && (
+                    <p className="mt-2 whitespace-pre-line rounded-xl bg-white p-2.5 text-xs leading-relaxed text-ink-700 ring-1 ring-slate-200/80 dark:bg-slate-900 dark:text-slate-300 dark:ring-slate-800">
+                      {c.amountNote}
+                    </p>
+                  )}
+                  {c.emailOrContact && (
+                    <p className="mt-2 font-mono text-xs text-ink-600 dark:text-slate-300" dir="ltr">{c.emailOrContact}</p>
+                  )}
                 </div>
               );
             })

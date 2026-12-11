@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { Ban, LogOut } from 'lucide-react';
 import { AuthProvider, useAuth } from '@/context/AuthContext';
 import { WorkspaceProvider, useWorkspace } from '@/context/WorkspaceContext';
@@ -17,6 +17,7 @@ import { PrivacyPage } from '@/pages/PrivacyPage';
 import { TermsPage } from '@/pages/TermsPage';
 import { SecurityPage } from '@/pages/SecurityPage';
 import { AdminPage } from '@/pages/AdminPage';
+import { DEMO_DEV_WORKSPACE_ID, DEMO_OWNER_WORKSPACE_ID } from '@/lib/data/demoIds';
 import { OnboardingPage } from '@/pages/OnboardingPage';
 import { FeedPage } from '@/pages/FeedPage';
 import { RoadmapPage } from '@/pages/RoadmapPage';
@@ -30,6 +31,28 @@ function DemoSandboxLauncher() {
     enterSandbox('owner');
   }, [enterSandbox]);
   return <Navigate to="/" replace />;
+}
+
+/**
+ * `/?demo=1&role=owner|dev` deep links: enter the Sandbox and pre-select the Owner workspace (Acme Coffee) or the
+ * Lead Dev workspace (Core API & Checkout). Both stay available in the header WorkspaceSwitcher.
+ */
+function DemoLinkHandler() {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const { enterSandbox } = useAuth();
+  const { switchWorkspace } = useWorkspace();
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    if (params.get('demo') !== '1') return;
+    switchWorkspace(params.get('role') === 'dev' ? DEMO_DEV_WORKSPACE_ID : DEMO_OWNER_WORKSPACE_ID);
+    enterSandbox('owner');
+    params.delete('demo');
+    params.delete('role');
+    const rest = params.toString();
+    navigate({ pathname: '/', search: rest ? `?${rest}` : '' }, { replace: true });
+  }, [location.search, enterSandbox, switchWorkspace, navigate]);
+  return null;
 }
 
 function SuspendedAccountScreen() {
@@ -163,6 +186,7 @@ export default function App() {
             <AuthProvider>
               <WorkspaceProvider>
                 <PwaBanners />
+                <DemoLinkHandler />
                 <AppRoutes />
               </WorkspaceProvider>
             </AuthProvider>

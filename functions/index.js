@@ -24,8 +24,9 @@ export {
   deleteMyWorkspaceApiKey,
   getWorkspaceAiQuota,
   requestPaidModels,
+  submitCryptoContribution,
+  joinPilotWaitlist,
 } from './src/callables.js';
-export { createStripeCheckoutSession, createStripePortalSession, stripeWebhook } from './src/billing.js';
 export { adminLogin } from './src/adminAuth.js';
 export {
   adminGetDashboard,
@@ -51,4 +52,6 @@ export {
   adminUpdateWorkspaceAiLimits,
   adminGetPaidModelRequests,
   adminUpdatePaidModelRequestStatus,
+  adminGetCryptoContributions,
+  adminUpdateCryptoContributionStatus,
 } from './src/adminCallables.js';

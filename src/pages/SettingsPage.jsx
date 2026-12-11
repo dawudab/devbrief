@@ -17,7 +17,7 @@ import { useWorkspacePresence, PresenceBadge } from '@/hooks/usePresence';
 import { PageHeader } from '@/components/layout/AppShell';
 import { AuditLogList } from '@/components/settings/AuditLogList';
 import { AiCouncilSettingsCard } from '@/components/settings/AiCouncilSettingsCard';
-import { PlanBillingCard } from '@/components/settings/PlanBillingCard';
+import { PlanQuotaCard } from '@/components/settings/PlanQuotaCard';
 import { GitHubConnection } from '@/components/settings/GitHubConnection';
 import { DeleteProjectSheet, DeletionRequestBanner } from '@/components/settings/DeleteProjectSheet';
 import { MemberProfileSheet } from '@/components/settings/MemberProfileSheet';
@@ -473,7 +473,7 @@ export function SettingsPage() {
         </Section>
       )}
 
-      {(isAdmin || isDeveloper) && <PlanBillingCard />}
+      {(isAdmin || isDeveloper) && <PlanQuotaCard />}
 
       <Section
         title={t('settings.teamInvites')}

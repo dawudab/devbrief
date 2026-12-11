@@ -222,7 +222,7 @@ describe('workspace documents, 5-role RBAC & invites', () => {
     await assertSucceeds(updateDoc(doc(ownerDb, 'workspaces/A'), { [`members.${INVESTOR_A}`]: 'lead_dev' }));
   });
 
-  test('clients can never write workspace plan or Stripe billing fields', async () => {
+  test('clients can never write workspace plan or billing fields; crypto contributions are server-only', async () => {
     for (const uid of [OWNER_A, LEAD_A, DEV_A, TEAM_A]) {
       const db = as(uid);
       await assertFails(updateDoc(doc(db, 'workspaces/A'), { plan: 'studio' }));
@@ -242,10 +242,18 @@ describe('workspace documents, 5-role RBAC & invites', () => {
     await assertFails(setDoc(doc(newDb, 'workspaces/N_STRIPE'), { ...base, plan: 'free', stripeCustomerId: 'cus_x' }));
     await assertSucceeds(setDoc(doc(newDb, 'workspaces/N_FREE'), { ...base, plan: 'free' }));
 
-    // Stripe index collections are server-only.
-    await assertFails(getDoc(doc(as(OWNER_A), 'stripeCustomers/cus_x')));
-    await assertFails(setDoc(doc(as(OWNER_A), 'stripeCustomers/cus_x'), { workspaceId: 'A' }));
-    await assertFails(setDoc(doc(as(OWNER_A), 'stripeEvents/evt_x'), { type: 'x' }));
+    // Crypto contributions + rate-limit counters are Cloud Functions only (even for members / unauthenticated).
+    await env.withSecurityRulesDisabled((ctx) =>
+      setDoc(doc(ctx.firestore(), 'cryptoContributions/c1'), { network: 'btc', txHash: 'abc', status: 'pending', uid: OWNER_A }),
+    );
+    await assertFails(getDoc(doc(as(OWNER_A), 'cryptoContributions/c1')));
+    await assertFails(getDocs(collection(as(OWNER_A), 'cryptoContributions')));
+    await assertFails(getDoc(doc(env.unauthenticatedContext().firestore(), 'cryptoContributions/c1')));
+    await assertFails(setDoc(doc(as(OWNER_A), 'cryptoContributions/c2'), { network: 'btc', txHash: 'x', status: 'credited' }));
+    await assertFails(setDoc(doc(env.unauthenticatedContext().firestore(), 'cryptoContributions/c3'), { network: 'btc' }));
+    await assertFails(updateDoc(doc(as(OWNER_A), 'cryptoContributions/c1'), { status: 'credited' }));
+    await assertFails(deleteDoc(doc(as(OWNER_A), 'cryptoContributions/c1')));
+    await assertFails(setDoc(doc(as(OWNER_A), 'rateLimits/crypto_uid_x'), { count: 0 }));
   });
 
   test('only lead_dev can modify the master repo connection; only owner can rename workspace', async () => {

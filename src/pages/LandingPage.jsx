@@ -14,13 +14,15 @@ import {
   Building2,
   Rocket,
   Mail,
+  Code2,
+  HeartHandshake,
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { useLanguage } from '@/context/LanguageContext';
 import { useToast } from '@/context/ToastContext';
 import { InteractiveDemoMockup } from '@/components/landing/InteractiveDemoMockup';
 import { PilotWaitlistModal } from '@/components/landing/PilotWaitlistModal';
-import { SyntheticBeforeAfterCard } from '@/components/landing/SyntheticBeforeAfterCard';
+import { CryptoSupportModal } from '@/components/billing/CryptoSupportModal';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { ThemeToggle } from '@/components/ui/ThemeToggle';
@@ -42,7 +44,7 @@ function GoogleMark() {
 }
 
 export function LandingPage() {
-  const { signInWithGoogle, enterSandbox } = useAuth();
+  const { signInWithGoogle } = useAuth();
   const { t } = useLanguage();
   const toast = useToast();
   const navigate = useNavigate();
@@ -50,7 +52,8 @@ export function LandingPage() {
   const headerRef = useRef(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [signingIn, setSigningIn] = useState(false);
-  const [pilotModalPlan, setPilotModalPlan] = useState(null); // null | 'pilot_30_day' | 'solo' | 'studio' | 'team' | 'enterprise'
+  const [pilotModalPlan, setPilotModalPlan] = useState(null); // null | interested tier for the Free 30-Day Pilot survey
+  const [cryptoOpen, setCryptoOpen] = useState(false);
 
   useEffect(() => {
     setMobileMenuOpen(false);
@@ -107,10 +110,9 @@ export function LandingPage() {
     }
   };
 
-  const handleOpenDemo = () => {
-    enterSandbox('owner');
-    navigate('/demo');
-  };
+  // Sandbox deep links (handled by DemoLinkHandler in App.jsx): Owner workspace vs Lead Dev workspace.
+  const handleOpenDemo = () => navigate('/?demo=1&role=owner');
+  const handleOpenDevDemo = () => navigate('/?demo=1&role=dev');
 
   const navLinks = [
     { href: '#how-it-works', label: t('landing.nav.howItWorks') },
@@ -166,7 +168,7 @@ export function LandingPage() {
     tierDef('free', '$0', { action: 'start' }),
     tierDef('solo', '$24', { popular: true, pilotPlan: 'solo' }),
     tierDef('studio', '$89', { pilotPlan: 'studio' }),
-    tierDef('team', '$249', { pilotPlan: 'team', note: t('landing.pricing.teamAlt') }),
+    tierDef('team', '$249', { pilotPlan: 'team' }),
     tierDef('enterprise', t('landing.pricing.enterprisePrice'), { pilotPlan: 'enterprise', icon: Mail }),
   ];
 
@@ -291,7 +293,7 @@ export function LandingPage() {
                 variant="primary"
                 onClick={() => {
                   setMobileMenuOpen(false);
-                  setPilotModalPlan('pilot_30_day');
+                  setPilotModalPlan('solo');
                 }}
                 className="w-full"
               >
@@ -349,8 +351,17 @@ export function LandingPage() {
                   onClick={handleOpenDemo}
                   className="!ring-ink-300 hover:!ring-brand-300 dark:ring-brand-500/30"
                 >
-                  <Play className="h-4 w-4 fill-brand-600 text-brand-600 dark:text-brand-300" />
-                  {t('landing.hero.ctaSecondary')}
+                  <Building2 className="h-4 w-4 text-brand-600 dark:text-brand-300" aria-hidden="true" />
+                  {t('landing.demo.launchOwner')}
+                </Button>
+                <Button
+                  size="lg"
+                  variant="secondary"
+                  onClick={handleOpenDevDemo}
+                  className="!ring-ink-300 hover:!ring-brand-300 dark:ring-brand-500/30"
+                >
+                  <Code2 className="h-4 w-4 text-sky-600 dark:text-sky-300" aria-hidden="true" />
+                  {t('landing.demo.launchDev')}
                 </Button>
               </div>
 
@@ -368,16 +379,9 @@ export function LandingPage() {
 
             {/* Interactive Embedded Mobile Mockup */}
             <div id="live-preview" className="scroll-mt-24 lg:col-span-5">
-              <InteractiveDemoMockup onOpenSandbox={handleOpenDemo} />
+              <InteractiveDemoMockup onOpenOwnerDemo={handleOpenDemo} onOpenDevDemo={handleOpenDevDemo} />
             </div>
           </div>
-        </div>
-      </section>
-
-      {/* Public no-login proof: one synthetic PR explained three ways */}
-      <section id="sample" className="scroll-mt-20 pb-16 sm:pb-24">
-        <div className="mx-auto max-w-5xl px-4 sm:px-6">
-          <SyntheticBeforeAfterCard onTryChange={handleOpenDemo} onJoinPilot={() => setPilotModalPlan('pilot_30_day')} />
         </div>
       </section>
 
@@ -477,7 +481,7 @@ export function LandingPage() {
                 <p className="mt-1 text-sm leading-relaxed text-white/85">{t('landing.pilot.bannerDesc')}</p>
               </div>
             </div>
-            <Button size="md" variant="secondary" onClick={() => setPilotModalPlan('pilot_30_day')} className="w-full shrink-0 sm:w-auto">
+            <Button size="md" variant="secondary" onClick={() => setPilotModalPlan('solo')} className="w-full shrink-0 sm:w-auto">
               <span>{t('landing.pilot.cta')}</span>
               <ArrowRight className="h-4 w-4 rtl:rotate-180" aria-hidden="true" />
             </Button>
@@ -559,7 +563,18 @@ export function LandingPage() {
             })}
           </div>
 
-          <p className="mx-auto mt-6 max-w-3xl text-center text-xs text-ink-500 dark:text-slate-400">{t('landing.pricing.subscribeNote')}</p>
+          <div
+            id="support"
+            className="mx-auto mt-6 flex max-w-3xl flex-col items-center gap-3 rounded-2xl bg-rose-50/60 px-5 py-4 text-center ring-1 ring-inset ring-rose-200/80 sm:flex-row sm:justify-between sm:text-start dark:bg-rose-500/10 dark:ring-rose-500/25"
+          >
+            <div>
+              <p className="text-sm font-semibold text-ink-900 dark:text-slate-100">{t('landing.support.title')}</p>
+              <p className="mt-0.5 text-xs text-ink-600 dark:text-slate-300">{t('landing.support.desc')}</p>
+            </div>
+            <Button size="md" variant="secondary" icon={HeartHandshake} onClick={() => setCryptoOpen(true)} className="w-full shrink-0 sm:w-auto">
+              {t('crypto.trigger')}
+            </Button>
+          </div>
 
           <div className="mx-auto mt-4 max-w-3xl rounded-2xl bg-ink-50/80 px-5 py-3.5 text-center ring-1 ring-inset ring-ink-200/80 dark:bg-slate-900 dark:ring-slate-800">
             <p className="flex flex-wrap items-center justify-center gap-2 text-xs font-medium text-ink-700 sm:text-sm dark:text-slate-300">
@@ -611,6 +626,7 @@ export function LandingPage() {
         initialPlan={pilotModalPlan || 'pilot_30_day'}
         onClose={() => setPilotModalPlan(null)}
       />
+      <CryptoSupportModal open={cryptoOpen} onClose={() => setCryptoOpen(false)} />
     </div>
   );
 }

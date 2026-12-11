@@ -1,7 +1,9 @@
 import { createSampleEvent } from '@shared/sample-events.js';
 import { normalizeGithubEvent, buildUpdateDoc } from '@shared/github-events.js';
 import { heuristicTranslate } from '@shared/translator-core.js';
+import { buildEvidenceBundle } from '@shared/evidence.js';
 import { generateId } from './ids';
+import { DEMO_DEV_WORKSPACE_ID } from './demoIds';
 
 export const DEMO_PERSONAS = {
   owner: {
@@ -314,7 +316,7 @@ function seedUpdates(docs, wsId, repo, scenarioIdx, now) {
       durationMs: 600 + Math.floor(Math.random() * 900),
       receivedAt: at.getTime(),
     };
-    ids.push({ id, change, at: at.getTime() });
+    ids.push({ id, change, at: at.getTime(), isPublished });
   });
   return ids;
 }
@@ -349,6 +351,122 @@ function ticket(docs, wsId, data) {
     ...data,
   };
   return id;
+}
+
+// ---- Developer workspace: the demo user (Sarah) is a Lead Dev here, so the Sandbox shows drafts, the full Council
+// Review, Style Presets and workspace-scoped BYOK — while Acme Coffee shows the same person the Owner experience.
+const DEV_WS_CLIENT = { uid: 'demo-core-client', name: 'Priya Shah', title: 'VP Product, Northwind Retail', email: 'priya@northwind.example.com' };
+const DEV_WS_MEMBERS = {
+  [DEMO_PERSONAS.owner.uid]: { role: 'lead_dev', title: 'Founder · Technical Lead' },
+  [DEMO_PERSONAS.lead_dev.uid]: { role: 'lead_dev', title: 'Lead Developer' },
+  [DEMO_PERSONAS.developer.uid]: { role: 'developer', title: 'Backend Engineer' },
+};
+
+function seedDeveloperWorkspace(docs, now) {
+  const wsId = DEMO_DEV_WORKSPACE_ID;
+  const repo = { id: 303, fullName: 'northwind/core-api', private: true, defaultBranch: 'main', htmlUrl: 'https://github.com/northwind/core-api' };
+  const base = workspaceDoc({
+    name: 'Core API & Checkout Platform',
+    inviteCode: 'CORE-4410',
+    repo,
+    businessProfile: { tagline: 'Payments, checkout and order APIs for Northwind Retail', industry: 'E-commerce' },
+    links: {
+      productionUrl: 'https://shop.northwind.example.com',
+      stagingUrl: 'https://staging.northwind.example.com',
+      designUrl: '',
+    },
+    now,
+  });
+  const members = { [DEV_WS_CLIENT.uid]: 'owner' };
+  const profiles = { [DEV_WS_CLIENT.uid]: { name: DEV_WS_CLIENT.name, title: DEV_WS_CLIENT.title, whatsapp: '', email: DEV_WS_CLIENT.email } };
+  for (const p of Object.values(DEMO_PERSONAS)) {
+    const m = DEV_WS_MEMBERS[p.uid];
+    if (!m) continue;
+    members[p.uid] = m.role;
+    profiles[p.uid] = { name: p.displayName, title: m.title, whatsapp: p.whatsapp, email: p.email };
+  }
+  docs[`workspaces/${wsId}`] = {
+    ...base,
+    ownerId: DEV_WS_CLIENT.uid,
+    plan: 'studio',
+    members,
+    profiles,
+    aiConfig: { autoPublishCleanUpdates: false, defaultPreset: 'executive_brief', roleModels: {} },
+  };
+  for (const [uid, role] of Object.entries(members)) {
+    docs[`workspaces/${wsId}/members/${uid}`] = {
+      role,
+      displayName: profiles[uid].name,
+      joinedAt: now - 21 * DAY,
+      isOnline: uid !== DEV_WS_CLIENT.uid,
+      lastSeen: now - (uid === DEV_WS_CLIENT.uid ? 3 * HOUR : 40_000),
+    };
+  }
+
+  const updates = seedUpdates(docs, wsId, repo, [
+    [0, 6 * DAY, 'approved'],
+    [3, 4 * DAY, 'approved'],
+    [5, 2 * DAY, 'approved'],
+    [1, 9 * HOUR, 'pending', 'published'],
+    [4, 40 * MIN, 'pending', 'draft'],
+    [2, 12 * MIN, 'pending', 'draft'],
+  ], now);
+
+  // Rich Council Review on the two drafts: evidence bundle + deterministic repairs; one passes at 94%.
+  const drafts = updates.filter((u) => !u.isPublished);
+  drafts.forEach((u, i) => {
+    const path = `workspaces/${wsId}/updates/${u.id}`;
+    const review = docs[path].councilReview;
+    const evidenceBundle = buildEvidenceBundle(u.change);
+    const repairsApplied = [
+      {
+        ruleId: 'unverified_release_claim',
+        lang: 'en',
+        before: 'is now live for all customers',
+        after: 'is merged; production rollout is not yet verified',
+        reason: 'No deployment receipt in the evidence bundle.',
+      },
+    ];
+    docs[path].councilReview =
+      i === drafts.length - 1
+        ? {
+            ...review,
+            overallVerdict: 'passed',
+            confidence: 94,
+            factCheckerFlags: 0,
+            agents: review.agents.map((a) => ({ ...a, status: a.status === 'flag' ? 'pass' : a.status, confidence: Math.max(a.confidence, 92) })),
+            revisionsMade: [
+              'Replaced “live for all customers” with merge-only wording (no deploy receipt).',
+              'Rewrote endpoint names into the checkout outcome the client cares about.',
+            ],
+            evidenceBundle,
+            repairsApplied,
+          }
+        : { ...review, evidenceBundle, repairsApplied };
+  });
+
+  // Workspace-scoped BYOK (masked metadata only) + preferences for the demo user.
+  docs[`workspaces/${wsId}/memberAiPrefs/${DEMO_PERSONAS.owner.uid}`] = {
+    uid: DEMO_PERSONAS.owner.uid,
+    workspaceId: wsId,
+    roleModels: {},
+    configuredProviders: {
+      openrouter: { masked: 'sk-or-...9f2c', updatedAt: now - 3 * DAY },
+      gemini: { masked: 'AIz...q81T', updatedAt: now - 2 * DAY },
+    },
+    shareWithWorkspace: true,
+    updatedAt: now - 2 * DAY,
+  };
+
+  ticket(docs, wsId, {
+    title: 'Show order status on the confirmation page',
+    description: 'Customers ask support whether their order went through — show the status right after checkout.',
+    priority: 'high',
+    kind: 'change_request',
+    status: 'in_progress',
+    createdBy: { uid: DEV_WS_CLIENT.uid, name: DEV_WS_CLIENT.name },
+    createdAt: now - 26 * HOUR,
+  });
 }
 
 export function buildDemoSeed() {
@@ -553,6 +671,8 @@ export function buildDemoSeed() {
     status: 'todo',
     createdAt: now - 4 * HOUR,
   });
+  seedDeveloperWorkspace(docs, now);
+
   for (const p of Object.values(DEMO_PERSONAS)) {
     docs[`users/${p.uid}`] = {
       uid: p.uid,
@@ -561,7 +681,11 @@ export function buildDemoSeed() {
       photoURL: p.photoURL,
       plan: 'free',
       status: 'active',
-      workspaceIds: p.uid === DEMO_PERSONAS.owner.uid ? ['demo-acme'] : ['demo-acme', 'demo-bloom'],
+      workspaceIds: [
+        'demo-acme',
+        ...(p.uid === DEMO_PERSONAS.owner.uid ? [] : ['demo-bloom']),
+        ...(DEV_WS_MEMBERS[p.uid] ? [DEMO_DEV_WORKSPACE_ID] : []),
+      ],
       createdAt: now - 28 * DAY,
       lastLoginAt: now - 15 * MIN,
     };

@@ -8,8 +8,9 @@ rules_version = '2';
 // - `plan` ('free' | 'solo' | 'studio' | 'team' | 'enterprise'; legacy 'pro' | 'agency') and `status`
 //   ('active' | 'suspended') on /users/{uid} can NEVER be escalated or modified by non-admin users; only Super Admin
 //   (`request.auth.token.admin == true`) or server Admin SDK can modify them.
-// - Workspace billing fields (`plan`, `stripeCustomerId`, `stripeSubscriptionId`, `subscriptionStatus`, ...) are written
-//   ONLY by Cloud Functions (Stripe webhook / Super Admin callables) via the Admin SDK, which bypasses these rules.
+// - Workspace plan/billing fields (`plan`, `paidModelsEnabled`, legacy `stripe*` / `subscriptionStatus`, ...) are written
+//   ONLY by Super Admin callables (manual upgrades, e.g. after a verified crypto contribution) via the Admin SDK.
+// - `cryptoContributions`, `rateLimits`: Cloud Functions only — no client read or write.
 service cloud.firestore {
   match /databases/{database}/documents {
 
@@ -56,7 +57,7 @@ service cloud.firestore {
       return ['developer', 'team_member', 'investor'];
     }
 
-    // Server-only billing state on /workspaces/{wsId}. Clients may never create or change these keys.
+    // Server-only plan/billing state on /workspaces/{wsId} (incl. legacy Stripe keys). Clients may never create or change these.
     function billingFields() {
       return [
         'plan', 'stripeCustomerId', 'stripeSubscriptionId', 'subscriptionStatus', 'stripePriceId',
@@ -525,11 +526,13 @@ service cloud.firestore {
       }
     }
 
-    // Stripe customer -> workspace index and processed-event markers: Cloud Functions (Admin SDK) only.
-    match /stripeCustomers/{customerId} {
+    // Crypto Contribution & Support records: written by `submitCryptoContribution`, reviewed via Super Admin callables.
+    match /cryptoContributions/{contributionId} {
       allow read, write: if false;
     }
-    match /stripeEvents/{eventId} {
+
+    // Abuse throttling counters for public callables (pilot survey, contributions): server-only.
+    match /rateLimits/{key} {
       allow read, write: if false;
     }
   }

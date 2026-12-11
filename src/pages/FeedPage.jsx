@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { Inbox, Rocket, Hammer, ClipboardList, Eye, RefreshCw, Lock } from 'lucide-react';
+import { Inbox, Rocket, Hammer, ClipboardList, Eye, RefreshCw, Lock, ChevronDown, Sparkles } from 'lucide-react';
 import { Github } from '@/components/ui/GithubIcon';
 import { backend } from '@/lib/data';
 import { useNow } from '@/hooks/useNow';
@@ -24,6 +24,7 @@ import { ConfirmActionModal } from '@/components/ui/ConfirmActionModal';
 import { PageHeader } from '@/components/layout/AppShell';
 import { cn, deliveryStatus, greeting } from '@/lib/utils';
 import { localizeDemoText } from '@/lib/demoL10n';
+import { SyntheticBeforeAfterCard } from '@/components/landing/SyntheticBeforeAfterCard';
 
 const FILTERS = [
   { value: 'all', key: 'feed.filter.all' },
@@ -75,7 +76,7 @@ function OwnerOverview({ updates, tickets }) {
 }
 
 export function FeedPage() {
-  const { user } = useAuth();
+  const { user, isSandbox } = useAuth();
   const { workspace, workspaceId, isDeveloper, isLeadDev } = useWorkspace();
   const { limits } = usePlan();
   const { t, lang } = useLanguage();
@@ -169,6 +170,8 @@ export function FeedPage() {
       )}
 
       <DeletionRequestBanner />
+
+      {(isSandbox || backend.mode === 'demo') && <SandboxSampleBanner />}
 
       {/* Top full-width overview / 4-column DevStats bar */}
       {isDeveloper ? (
@@ -301,6 +304,52 @@ export function FeedPage() {
         tone="amber"
         loading={retranslatingAll}
       />
+    </div>
+  );
+}
+
+const SAMPLE_OPEN_KEY = 'devsync:sandbox-sample-open';
+
+/** Sandbox-only: collapsible "one change, three readers" synthetic sample at the top of the feed. */
+function SandboxSampleBanner() {
+  const { t } = useLanguage();
+  const [open, setOpen] = useState(() => {
+    try {
+      return sessionStorage.getItem(SAMPLE_OPEN_KEY) !== '0';
+    } catch {
+      return true;
+    }
+  });
+  const toggle = () => {
+    setOpen((v) => {
+      try {
+        sessionStorage.setItem(SAMPLE_OPEN_KEY, v ? '0' : '1');
+      } catch {
+        // ignore storage errors
+      }
+      return !v;
+    });
+  };
+  return (
+    <div className="rounded-3xl ring-1 ring-inset ring-brand-200/70 dark:ring-brand-800/50">
+      <button
+        type="button"
+        onClick={toggle}
+        aria-expanded={open}
+        aria-controls="sandbox-sample"
+        className="flex w-full items-center justify-between gap-3 rounded-3xl bg-brand-50/70 px-4 py-3 text-start focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 dark:bg-brand-950/40"
+      >
+        <span className="flex items-center gap-2 text-sm font-semibold text-brand-800 dark:text-brand-200">
+          <Sparkles className="h-4 w-4 shrink-0" aria-hidden="true" />
+          {t('sandbox.sampleToggle')}
+        </span>
+        <ChevronDown className={cn('h-4 w-4 shrink-0 text-brand-700 transition-transform dark:text-brand-300', open && 'rotate-180')} aria-hidden="true" />
+      </button>
+      {open && (
+        <div id="sandbox-sample" className="p-2 sm:p-3">
+          <SyntheticBeforeAfterCard />
+        </div>
+      )}
     </div>
   );
 }

@@ -56,11 +56,12 @@ const PLAN_TONE = {
 /** Pilot / waitlist plan interest labels (legacy 'pro' / 'agency' requests map to Solo / Studio). */
 const PILOT_INTEREST_LABEL = {
   pilot_30_day: '30-Day Pilot',
-  solo: 'Solo ($24/mo)',
-  pro: 'Solo ($24/mo)',
-  studio: 'Studio ($89/mo)',
-  agency: 'Studio ($89/mo)',
-  team: 'Team ($249/mo · $450 guided pilot)',
+  free: 'Free / Sample ($0)',
+  solo: 'Solo ($24/mo after pilot)',
+  pro: 'Solo ($24/mo after pilot)',
+  studio: 'Studio ($89/mo after pilot)',
+  agency: 'Studio ($89/mo after pilot)',
+  team: 'Team ($249/mo after pilot)',
   enterprise: 'Enterprise (custom)',
 };
 
@@ -725,7 +726,7 @@ export function AdminPage() {
                     ? whatsappLink(req.contact, `Hi ${req.name}, reaching out from DevBrief regarding your ${req.planInterest} request!`)
                     : mailtoLink(req.contact, {
                         subject: `DevBrief ${PILOT_INTEREST_LABEL[req.planInterest] || '30-Day Pilot'} Access`,
-                        body: `Hi ${req.name},\n\nThanks for requesting access to DevBrief for ${req.company}.`,
+                        body: `Hi ${req.name},\n\nThanks for requesting access to DevBrief for ${req.company || 'your team'}.`,
                       });
                   const planLabel = PILOT_INTEREST_LABEL[req.planInterest] || PILOT_INTEREST_LABEL.pilot_30_day;
                   return (
@@ -736,7 +737,7 @@ export function AdminPage() {
                       <div className="min-w-0 space-y-1">
                         <div className="flex flex-wrap items-center gap-2">
                           <h3 className="text-sm font-bold text-ink-900 dark:text-slate-100">{req.name}</h3>
-                          <span className="text-xs font-medium text-ink-500 dark:text-slate-400">· {req.company}</span>
+                          <span className="text-xs font-medium text-ink-500 dark:text-slate-400">· {req.company || req.role || '—'}</span>
                           <Badge tone={PLAN_TONE[{ pro: 'solo', agency: 'studio' }[req.planInterest] || req.planInterest] || 'brand'}>{planLabel}</Badge>
                         </div>
                         <p className="font-mono text-xs text-ink-600 dark:text-slate-300">

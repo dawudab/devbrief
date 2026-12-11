@@ -22,6 +22,7 @@ import { COUNCIL_ROLES, isAuthError, isQuotaOrBillingError } from './ai/modelRou
 import { getWorkspaceAiQuotaStatus, recordAiUsage, resolveWorkspacePlan } from './ai/quotas.js';
 import { annotateReposWithLocks, lockRepoInTx, releaseRepoLock, wipeWorkspaceFeed } from './repoLock.js';
 import { enforceFallbackPublicationInvariant } from './publication.js';
+import { recordCryptoContribution, recordPilotWaitlist } from './contributions.js';
 import { buildCachedPresetSwitchPatch, snapshotActivePreset } from './shared/presetCache.js';
 import { normalizeGithubEvent } from './shared/github-events.js';
 import { getMasterRepo, masterRepoFields } from './shared/master-repo.js';
@@ -999,3 +1000,12 @@ export const requestPaidModels = onCall(opts, async (request) => {
   });
   return { ok: true, requestId: docRef.id };
 });
+
+/**
+ * Public (signed-in or anonymous) Crypto Contribution & Support log. Stores a `pending` record for Super Admin review;
+ * it never changes a plan by itself. Throttled per uid / hashed IP.
+ */
+export const submitCryptoContribution = onCall(opts, (request) => recordCryptoContribution({ request, firestore: db }));
+
+/** Free 30-Day Pilot survey ($0 while testing). Captures the applicant's `interestedTier` (default 'solo'). */
+export const joinPilotWaitlist = onCall(opts, (request) => recordPilotWaitlist({ request, firestore: db }));

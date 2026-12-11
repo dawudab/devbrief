@@ -35,16 +35,6 @@ import {
   resolveEffectivePlan,
 } from '../src/shared/plans.js';
 import { validateRoleAssignment } from '../src/shared/roles.js';
-import Stripe from 'stripe';
-import {
-  applyStripeEvent,
-  computeBillingUpdate,
-  createStripeCheckoutSession,
-  createStripePortalSession,
-  entitlementForSubscription,
-  safeRedirectUrl,
-  stripeWebhook,
-} from '../src/billing.js';
 
 test('timingSafeStringEqual & verifyAdminCredentials enforce constant-time exact matches', () => {
   assert.equal(timingSafeStringEqual('admin', 'admin'), true);
@@ -218,163 +208,9 @@ test('all new Super-Admin support callables are exported, reject non-admin calle
   assert.ok(superAdminAuditCount >= 7, `Expected >= 7 super_admin audit log writes, found ${superAdminAuditCount}`);
 });
 
-// ---- Stripe billing --------------------------------------------------------------------------------------------
+// ---- Plan / billing field protection -------------------------------------------------------------------------
 
-const PRICE_MAP = { solo: 'price_solo', studio: 'price_studio', team: 'price_team' };
-const sub = (over = {}) => ({
-  id: 'sub_1',
-  object: 'subscription',
-  customer: 'cus_1',
-  status: 'active',
-  cancel_at_period_end: false,
-  metadata: { workspaceId: 'ws1' },
-  items: { data: [{ price: { id: 'price_studio' }, current_period_end: 1_900_000_000 }] },
-  ...over,
-});
-
-/** In-memory Firestore with doc/collection().doc()/runTransaction(get/set merge), enough for applyStripeEvent. */
-function fakeFirestore(initial = {}) {
-  const store = new Map(Object.entries(initial));
-  let autoId = 0;
-  const ref = (path) => ({ path });
-  const read = (path) => ({ exists: store.has(path), data: () => store.get(path) });
-  const write = (path, data, opts) => {
-    const clean = Object.fromEntries(Object.entries(data).filter(([, v]) => !(v && typeof v === 'object' && v.constructor?.name?.includes('Transform'))));
-    store.set(path, opts?.merge ? { ...(store.get(path) || {}), ...clean } : clean);
-  };
-  return {
-    store,
-    doc: (path) => ({ ...ref(path), get: async () => read(path) }),
-    collection: (col) => ({ doc: () => ref(`${col}/auto${++autoId}`) }),
-    runTransaction: async (fn) =>
-      fn({ get: async (r) => read(r.path), set: (r, data, opts) => write(r.path, data, opts) }),
-  };
-}
-
-test('Stripe entitlement: plan comes from the price ID; active/trialing/past_due keep it, terminal statuses revert', () => {
-  assert.equal(entitlementForSubscription(sub(), PRICE_MAP).plan, 'studio');
-  assert.equal(entitlementForSubscription(sub({ status: 'trialing' }), PRICE_MAP).plan, 'studio');
-  assert.equal(entitlementForSubscription(sub({ status: 'past_due' }), PRICE_MAP).active, true);
-  for (const status of ['canceled', 'unpaid', 'incomplete_expired']) {
-    const ent = entitlementForSubscription(sub({ status }), PRICE_MAP);
-    assert.equal(ent.plan, 'free', status);
-    assert.equal(ent.terminal, true, status);
-  }
-  assert.equal(entitlementForSubscription(sub(), PRICE_MAP).currentPeriodEnd, 1_900_000_000_000);
-  // Metadata can never grant a plan: an unknown price is ignored even if metadata claims a target plan.
-  const forged = sub({ metadata: { workspaceId: 'ws1', targetPlan: 'enterprise' }, items: { data: [{ price: { id: 'price_unknown' } }] } });
-  assert.equal(computeBillingUpdate({ event: { type: 'customer.subscription.updated', created: 1 }, ws: {}, subscription: forged, priceMap: PRICE_MAP }).reason, 'unknown_price');
-});
-
-test('Stripe computeBillingUpdate: upgrade, downgrade, cancellation, stale and superseded events', () => {
-  const ev = (type, created = 100) => ({ type, created, id: `evt_${type}_${created}` });
-  const up = computeBillingUpdate({ event: ev('customer.subscription.updated'), ws: { plan: 'free' }, subscription: sub(), priceMap: PRICE_MAP });
-  assert.equal(up.action, 'apply');
-  assert.equal(up.patch.plan, 'studio');
-  assert.equal(up.patch.paidModelsEnabled, true);
-  assert.equal(up.patch.stripeSubscriptionId, 'sub_1');
-  assert.equal(up.audit.action, 'workspace.plan_changed');
-
-  const down = computeBillingUpdate({
-    event: ev('customer.subscription.updated', 101),
-    ws: { plan: 'studio', stripeSubscriptionId: 'sub_1' },
-    subscription: sub({ items: { data: [{ price: { id: 'price_solo' } }] } }),
-    priceMap: PRICE_MAP,
-  });
-  assert.equal(down.patch.plan, 'solo');
-
-  const cancelled = computeBillingUpdate({
-    event: ev('customer.subscription.deleted', 102),
-    ws: { plan: 'studio', stripeSubscriptionId: 'sub_1' },
-    subscription: sub({ status: 'canceled' }),
-    priceMap: PRICE_MAP,
-  });
-  assert.equal(cancelled.patch.plan, 'free');
-  assert.equal(cancelled.patch.paidModelsEnabled, false);
-  assert.equal(cancelled.patch.stripeSubscriptionId, null);
-
-  assert.equal(computeBillingUpdate({ event: ev('customer.subscription.updated', 50), ws: { stripeEventCreated: 99 }, subscription: sub(), priceMap: PRICE_MAP }).reason, 'stale_event');
-  assert.equal(computeBillingUpdate({ event: ev('customer.subscription.deleted'), ws: { stripeSubscriptionId: 'sub_new' }, subscription: sub({ status: 'canceled' }), priceMap: PRICE_MAP }).reason, 'superseded_subscription');
-  assert.equal(computeBillingUpdate({ event: ev('customer.subscription.updated'), ws: {}, subscription: sub({ status: 'incomplete' }), priceMap: PRICE_MAP }).reason, 'payment_incomplete');
-});
-
-test('Stripe applyStripeEvent: checkout upgrades, subscription.deleted reverts to free, audited, idempotent', async () => {
-  const firestore = fakeFirestore({ 'workspaces/ws1': { name: 'Acme', plan: 'free', members: { u1: 'owner' } } });
-  const stripeClient = { subscriptions: { retrieve: async (id) => sub({ id }) } };
-  const checkout = {
-    id: 'evt_checkout',
-    type: 'checkout.session.completed',
-    created: 1000,
-    data: { object: { mode: 'subscription', payment_status: 'paid', customer: 'cus_1', subscription: 'sub_1', client_reference_id: 'ws1' } },
-  };
-  const r1 = await applyStripeEvent({ event: checkout, stripeClient, firestore, priceMap: PRICE_MAP });
-  assert.deepEqual(r1, { status: 'applied', workspaceId: 'ws1', plan: 'studio' });
-  const ws = firestore.store.get('workspaces/ws1');
-  assert.equal(ws.plan, 'studio');
-  assert.equal(ws.stripeCustomerId, 'cus_1');
-  assert.equal(ws.subscriptionStatus, 'active');
-  assert.equal(ws.paidModelsEnabled, true);
-  assert.deepEqual(firestore.store.get('stripeCustomers/cus_1'), { workspaceId: 'ws1' });
-  const audits = [...firestore.store.entries()].filter(([k]) => k.startsWith('workspaces/ws1/auditLogs/'));
-  assert.equal(audits.length, 1);
-  assert.equal(audits[0][1].action, 'workspace.plan_changed');
-  assert.equal(audits[0][1].actorUid, 'system:stripe');
-
-  // Redelivery of the same event is a no-op.
-  assert.equal((await applyStripeEvent({ event: checkout, stripeClient, firestore, priceMap: PRICE_MAP })).status, 'duplicate');
-
-  // Cancellation is resolved through the customer mapping (not metadata) and reverts cleanly to free.
-  const deleted = { id: 'evt_del', type: 'customer.subscription.deleted', created: 2000, data: { object: sub({ status: 'canceled', metadata: {} }) } };
-  const r2 = await applyStripeEvent({ event: deleted, stripeClient, firestore, priceMap: PRICE_MAP });
-  assert.equal(r2.plan, 'free');
-  const after = firestore.store.get('workspaces/ws1');
-  assert.equal(after.plan, 'free');
-  assert.equal(after.paidModelsEnabled, false);
-  assert.equal(after.stripeSubscriptionId, null);
-  assert.equal(after.stripeCustomerId, 'cus_1', 'customer kept so the Portal and re-subscribe still work');
-
-  // Unmapped customers with forged metadata pointing at a workspace linked elsewhere are ignored.
-  const forged = { id: 'evt_forged', type: 'customer.subscription.updated', created: 3000, data: { object: sub({ customer: 'cus_attacker' }) } };
-  assert.equal((await applyStripeEvent({ event: forged, stripeClient, firestore, priceMap: PRICE_MAP })).reason, 'workspace_not_mapped');
-  assert.equal(firestore.store.get('workspaces/ws1').plan, 'free');
-
-  // Unhandled and unpaid checkouts are ignored.
-  assert.equal((await applyStripeEvent({ event: { id: 'e', type: 'invoice.created' }, firestore })).status, 'unhandled');
-  const unpaid = { ...checkout, id: 'evt_unpaid', data: { object: { ...checkout.data.object, payment_status: 'unpaid' } } };
-  assert.equal((await applyStripeEvent({ event: unpaid, stripeClient, firestore, priceMap: PRICE_MAP })).reason, 'payment_not_complete');
-});
-
-test('Stripe webhook signatures: raw-body verification accepts valid and rejects tampered payloads', () => {
-  const stripe = new Stripe('sk_test_dummy');
-  const secret = 'whsec_test_secret';
-  const payload = JSON.stringify({ id: 'evt_sig', object: 'event', type: 'customer.subscription.updated', data: { object: sub() } });
-  const header = stripe.webhooks.generateTestHeaderString({ payload, secret });
-  assert.equal(stripe.webhooks.constructEvent(Buffer.from(payload), header, secret).id, 'evt_sig');
-  const tampered = payload.replace('price_studio', 'price_team');
-  assert.throws(() => stripe.webhooks.constructEvent(Buffer.from(tampered), header, secret));
-  assert.throws(() => stripe.webhooks.constructEvent(Buffer.from(payload), header, 'whsec_wrong'));
-  assert.equal(typeof stripeWebhook, 'function', 'stripeWebhook is an onRequest handler');
-});
-
-test('Stripe callables: auth required, enterprise is contact-sales, redirects stay on DevBrief origins', async () => {
-  for (const fn of [createStripeCheckoutSession, createStripePortalSession]) {
-    assert.equal(typeof fn.run, 'function');
-  }
-  await assert.rejects(() => createStripeCheckoutSession.run({ auth: null, data: { workspaceId: 'ws1', plan: 'enterprise' } }), /contact sales/i);
-  await assert.rejects(() => createStripeCheckoutSession.run({ auth: { uid: 'u1' }, data: { workspaceId: 'ws1', plan: 'pro' } }), /Choose one of/);
-  await assert.rejects(() => createStripePortalSession.run({ auth: null, data: { workspaceId: 'ws1' } }), /Sign in/);
-
-  const opts = { appUrl: 'https://devbrief.app', projectId: 'devsync-f6864' };
-  const fb = 'https://devbrief.app/settings';
-  assert.equal(safeRedirectUrl('https://devbrief.app/settings?x=1', fb, opts), 'https://devbrief.app/settings?x=1');
-  assert.equal(safeRedirectUrl('https://devsync-f6864.web.app/settings', fb, opts), 'https://devsync-f6864.web.app/settings');
-  assert.equal(safeRedirectUrl('http://localhost:5173/settings', fb, opts), 'http://localhost:5173/settings');
-  assert.equal(safeRedirectUrl('https://evil.example/phish', fb, opts), fb);
-  assert.equal(safeRedirectUrl('javascript:alert(1)', fb, opts), fb);
-  assert.equal(safeRedirectUrl('https://devbrief.app.evil.example/', fb, opts), fb);
-});
-
-test('firestore.rules: clients cannot write workspace plan or Stripe billing fields; server-only billing collections', () => {
+test('firestore.rules: clients cannot write workspace plan or billing fields; server-only contribution collections', () => {
   const rules = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'firestore.rules'), 'utf8');
   const billingFn = rules.match(/function billingFields\(\) \{([\s\S]*?)\}/)?.[1] || '';
   for (const field of ['plan', 'stripeCustomerId', 'stripeSubscriptionId', 'subscriptionStatus', 'paidModelsEnabled']) {
@@ -392,7 +228,8 @@ test('firestore.rules: clients cannot write workspace plan or Stripe billing fie
   const createRule = wsBlock.slice(wsBlock.indexOf('allow create:'), wsBlock.indexOf('allow update:'));
   assert.match(createRule, /request\.resource\.data\.plan == 'free'/);
   assert.doesNotMatch(createRule.slice(0, createRule.indexOf('])')), /stripe/i, 'create allowlist must not include Stripe fields');
-  assert.match(rules, /match \/stripeCustomers\/\{customerId\} \{\s+allow read, write: if false;/);
-  assert.match(rules, /match \/stripeEvents\/\{eventId\} \{\s+allow read, write: if false;/);
+  assert.match(rules, /match \/cryptoContributions\/\{contributionId\} \{\s+allow read, write: if false;/);
+  assert.match(rules, /match \/rateLimits\/\{key\} \{\s+allow read, write: if false;/);
+  assert.doesNotMatch(rules, /stripeCustomers|stripeEvents/);
   assert.match(rules, /plan == 'team' \? 5/);
 });
