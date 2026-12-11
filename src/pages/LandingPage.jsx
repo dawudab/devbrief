@@ -18,7 +18,7 @@ import { useAuth } from '@/context/AuthContext';
 import { useLanguage } from '@/context/LanguageContext';
 import { useToast } from '@/context/ToastContext';
 import { InteractiveDemoMockup } from '@/components/landing/InteractiveDemoMockup';
-import { DualStoryStage } from '@/components/landing/DualStoryStage';
+import { StoryAdventureStage } from '@/components/landing/StoryAdventureStage';
 import { TrustStrip } from '@/components/landing/TrustStrip';
 import { useInView } from '@/hooks/useInView';
 import { PilotWaitlistModal } from '@/components/landing/PilotWaitlistModal';
@@ -283,7 +283,7 @@ export function LandingPage() {
         )}
       </header>
 
-      {/* Section 1 — Hero + interactive dual-perspective story */}
+      {/* Section 1 — Hero + playable SVG story adventure */}
       <section id="story" aria-labelledby="hero-title" className="relative scroll-mt-20 overflow-hidden pb-14 pt-10 sm:pb-20 sm:pt-14">
         <div className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-[560px] bg-[radial-gradient(ellipse_80%_60%_at_50%_-10%,rgba(56,101,248,0.16),transparent)]" />
 
@@ -291,7 +291,7 @@ export function LandingPage() {
           <div className="mx-auto max-w-3xl text-center">
             <div className="animate-story-enter inline-flex items-center gap-2 rounded-full bg-brand-50 px-3.5 py-1.5 text-xs font-semibold text-brand-700 ring-1 ring-inset ring-brand-200/80 dark:bg-brand-950/60 dark:text-brand-300 dark:ring-brand-800/60">
               <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>{t('landing.story.kicker')}</span>
+              <span>{t('landing.game.badge')}</span>
             </div>
             <h1
               id="hero-title"
@@ -304,12 +304,12 @@ export function LandingPage() {
               className="animate-story-enter mx-auto mt-4 max-w-2xl text-base leading-relaxed text-ink-600 sm:text-lg dark:text-slate-300"
               style={{ animationDelay: '160ms' }}
             >
-              {t('landing.story.sub')}
+              {t('landing.game.sub')}
             </p>
           </div>
 
           <div className="animate-story-enter mx-auto mt-8 max-w-5xl" style={{ animationDelay: '240ms' }}>
-            <DualStoryStage />
+            <StoryAdventureStage />
           </div>
 
           <div className="mx-auto mt-6 flex max-w-5xl flex-col items-stretch gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-center">
