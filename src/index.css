@@ -163,17 +163,46 @@ html.dark select option {
   box-shadow: 0 0 0 3px var(--pb, #1e293b);
 }
 
-@keyframes spriteIdle {
+/* Anime sprite motion: whole-pixel steps only (never sub-pixel), body moves down so nothing gaps at the waist. */
+@keyframes animeSpriteIdle {
   0%,
-  49.9% {
+  44.9% {
     transform: translateY(0);
   }
-  50%,
-  100% {
+  45%,
+  89.9% {
     transform: translateY(1px);
   }
+  90%,
+  100% {
+    transform: translateY(0);
+  }
 }
-@keyframes spriteWork {
+@keyframes animeBangsSway {
+  0%,
+  39.9% {
+    transform: translateX(0);
+  }
+  40%,
+  59.9% {
+    transform: translateX(1px);
+  }
+  60%,
+  100% {
+    transform: translateX(0);
+  }
+}
+@keyframes animeBlink {
+  0%,
+  95.9% {
+    opacity: 0;
+  }
+  96%,
+  100% {
+    opacity: 1;
+  }
+}
+@keyframes animeWork {
   0%,
   24.9% {
     transform: translateY(0);
@@ -191,13 +220,123 @@ html.dark select option {
     transform: translateY(-1px);
   }
 }
-@keyframes spriteBlink {
+@keyframes glassGlint {
   0%,
-  93.9% {
+  79.9% {
     opacity: 0;
   }
-  94%,
+  80%,
+  89.9% {
+    opacity: 1;
+  }
+  90%,
   100% {
+    opacity: 0.4;
+  }
+}
+@keyframes monitorShimmer {
+  0%,
+  100% {
+    opacity: 0.04;
+  }
+  50% {
+    opacity: 0.12;
+  }
+}
+@keyframes sparkleTwinkle {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.25;
+  }
+}
+@keyframes dustFloat {
+  0% {
+    transform: translate(0, 0);
+    opacity: 0;
+  }
+  20%,
+  80% {
+    opacity: 0.9;
+  }
+  100% {
+    transform: translate(10px, -14px);
+    opacity: 0;
+  }
+}
+@keyframes bulbFlicker {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  46% {
+    opacity: 0.82;
+  }
+  50% {
+    opacity: 0.6;
+  }
+  54% {
+    opacity: 0.9;
+  }
+}
+@keyframes rgbCycle {
+  0%,
+  100% {
+    fill: #22d3ee;
+  }
+  25% {
+    fill: #a78bfa;
+  }
+  50% {
+    fill: #f472b6;
+  }
+  75% {
+    fill: #34d399;
+  }
+}
+@keyframes neonFlicker {
+  0%,
+  100% {
+    opacity: 0.85;
+  }
+  8% {
+    opacity: 0.3;
+  }
+  10% {
+    opacity: 0.85;
+  }
+  62% {
+    opacity: 0.75;
+  }
+  64% {
+    opacity: 0.2;
+  }
+  66% {
+    opacity: 0.85;
+  }
+}
+@keyframes starTwinkle {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.15;
+  }
+}
+@keyframes lockPop {
+  0% {
+    transform: scale(0);
+    opacity: 0;
+  }
+  60% {
+    transform: scale(1.25);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
     opacity: 1;
   }
 }
@@ -320,17 +459,51 @@ html.dark select option {
   }
 }
 
-.sprite-idle {
-  animation: spriteIdle 1.2s infinite;
+.anime-idle {
+  animation: animeSpriteIdle 2.4s infinite;
 }
-.sprite-work .sprite-arm {
-  animation: spriteWork 0.32s infinite;
+.anime-bangs {
+  animation: animeBangsSway 3.2s infinite;
 }
-.sprite-work .sprite-arm-b {
-  animation-delay: 0.16s;
+.anime-blink {
+  opacity: 0;
+  animation: animeBlink 4s infinite;
 }
-.sprite-blink {
-  animation: spriteBlink 4.2s infinite;
+.anime-work,
+.anime-type {
+  animation: animeWork 0.32s infinite;
+}
+.anime-type {
+  animation-duration: 0.6s;
+}
+.anime-glint {
+  animation: glassGlint 3.6s infinite;
+}
+.anime-shimmer {
+  animation: monitorShimmer 3s ease-in-out infinite;
+}
+.anime-sparkle {
+  animation: sparkleTwinkle 1.2s steps(2) infinite;
+}
+.dust-mote {
+  animation: dustFloat 6s linear infinite;
+}
+.bulb-flicker {
+  animation: bulbFlicker 4.5s infinite;
+}
+.rgb-cycle {
+  animation: rgbCycle 4s steps(4) infinite;
+}
+.neon-flicker {
+  animation: neonFlicker 5s infinite;
+}
+.star-twinkle {
+  animation: starTwinkle 3.2s steps(3) infinite;
+}
+.lock-pop {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: lockPop 0.5s steps(5) both;
 }
 .pixel-bubble-pop {
   animation: pixelBubblePop 0.42s cubic-bezier(0.34, 1.56, 0.64, 1) both;
@@ -370,9 +543,20 @@ html.dark select option {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .sprite-idle,
-  .sprite-work .sprite-arm,
-  .sprite-blink,
+  .anime-idle,
+  .anime-bangs,
+  .anime-blink,
+  .anime-work,
+  .anime-type,
+  .anime-glint,
+  .anime-shimmer,
+  .anime-sparkle,
+  .dust-mote,
+  .bulb-flicker,
+  .rgb-cycle,
+  .neon-flicker,
+  .star-twinkle,
+  .lock-pop,
   .pixel-bubble-pop,
   .scene-fade-zoom,
   .pixel-steam,
@@ -380,7 +564,7 @@ html.dark select option {
   .bar-grow {
     animation: none !important;
   }
-  .sprite-blink {
+  .anime-blink {
     opacity: 0;
   }
   /* Looping motion effects become static end states. */

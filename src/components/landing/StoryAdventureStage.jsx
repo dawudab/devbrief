@@ -4,19 +4,19 @@ import { prefersReducedMotion } from '@/hooks/useInView';
 import { playActionClick, playBubblePop, playSuccessChime, setStoryAudioEnabled } from '@/lib/storyAudio';
 import {
   SceneDefs,
-  MayaCafe,
-  MayaPhoneClose,
-  MayaPickup,
-  MayaRoadmap,
-  AlexStudio,
-  AlexCouncilClose,
-  AlexServer,
-  AlexTicketBoard,
-} from '@/components/landing/story/StoryScenes';
+  MayaCafeScene,
+  MayaPhoneCloseScene,
+  MayaPickupScene,
+  MayaRoadmapScene,
+  AlexStudioScene,
+  AlexCouncilCloseScene,
+  AlexServerScene,
+  AlexTicketBoardScene,
+} from '@/components/landing/pixel/AnimePixelScenes';
 import { cn } from '@/lib/utils';
 
-const VIEW_W = 320;
-const VIEW_H = 200;
+const VIEW_W = 400;
+const VIEW_H = 225;
 const SCENE_COUNT = 4;
 
 const STORIES = {
@@ -24,31 +24,38 @@ const STORIES = {
   dev: { name: 'Alex', emoji: '💻', prefix: 'd', roleKey: 'landing.scene.roleDev', next: 'owner', endKey: 'landing.scene.replayMaya', bg: '#111827' },
 };
 
-/** Per-scene art + the point (scene units) the bubble tail aims at. */
+/**
+ * Per-scene art, the point (scene units) the bubble tail aims at, and the horizontal focal point that narrow
+ * (portrait / mobile) stages re-centre on so the character + key prop stay in frame.
+ */
 const SCENES = {
   owner: [
-    { Comp: MayaCafe, shot: 'landing.scene.shotWide', anchor: [144, 128] },
-    { Comp: MayaPhoneClose, shot: 'landing.scene.shotClose', anchor: [120, 98] },
-    { Comp: MayaPickup, shot: 'landing.scene.shotMid', anchor: [120, 126] },
-    { Comp: MayaRoadmap, shot: 'landing.scene.shotWideBoard', anchor: [116, 136] },
+    { Comp: MayaCafeScene, shot: 'landing.scene.shotWide', anchor: [200, 98], focusX: 205 },
+    { Comp: MayaPhoneCloseScene, shot: 'landing.scene.shotClose', anchor: [176, 74], focusX: 200 },
+    { Comp: MayaPickupScene, shot: 'landing.scene.shotMid', anchor: [160, 126], focusX: 185 },
+    { Comp: MayaRoadmapScene, shot: 'landing.scene.shotWideBoard', anchor: [156, 106], focusX: 205 },
   ],
   dev: [
-    { Comp: AlexStudio, shot: 'landing.scene.shotWide', anchor: [108, 136] },
-    { Comp: AlexCouncilClose, shot: 'landing.scene.shotClose', anchor: [160, 70] },
-    { Comp: AlexServer, shot: 'landing.scene.shotMid', anchor: [118, 131] },
-    { Comp: AlexTicketBoard, shot: 'landing.scene.shotClose', anchor: [123, 110] },
+    { Comp: AlexStudioScene, shot: 'landing.scene.shotWide', anchor: [160, 104], focusX: 195 },
+    { Comp: AlexCouncilCloseScene, shot: 'landing.scene.shotClose', anchor: [64, 74], focusX: 140 },
+    { Comp: AlexServerScene, shot: 'landing.scene.shotMid', anchor: [170, 126], focusX: 218 },
+    { Comp: AlexTicketBoardScene, shot: 'landing.scene.shotClose', anchor: [200, 60], focusX: 210 },
   ],
 };
 
-/** Maps scene units → stage pixels for preserveAspectRatio="xMidYMax slice". */
-function makeMapper({ w, h }) {
+const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), Math.max(lo, hi));
+
+/**
+ * Maps scene units → stage pixels for preserveAspectRatio="xMidYMid slice", plus `dx`: the focal shift (scene
+ * units) applied to the art on narrow stages so the scene's subject is centred instead of the canvas middle.
+ */
+function makeMapper({ w, h }, focusX) {
   const s = Math.max(w / VIEW_W, h / VIEW_H) || 1;
   const ox = (w - VIEW_W * s) / 2;
-  const oy = h - VIEW_H * s;
-  return { s, x: (x) => ox + x * s, y: (y) => oy + y * s };
+  const oy = (h - VIEW_H * s) / 2;
+  const dx = w && w / h < 1.2 ? clamp(VIEW_W / 2 - focusX, -60, 60) : 0;
+  return { s, dx, x: (x) => ox + (x + dx) * s, y: (y) => oy + y * s };
 }
-
-const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), Math.max(lo, hi));
 
 /** Renders `code` segments (between backticks) as LTR monospace inside any-direction text. */
 function RichText({ text }) {
@@ -91,7 +98,7 @@ function SceneFx({ story, scene, done, map, w, t, lang }) {
 
   if (key === 'owner-1' && done) {
     return (
-      <div className={cn('absolute flex flex-col items-center gap-2', size)} style={at(196, 128)} dir={textDir}>
+      <div className={cn('absolute flex flex-col items-center gap-2', size)} style={at(266, 138)} dir={textDir}>
         <PixelChip className="pixel-bubble-pop whitespace-nowrap">✓ {t('landing.scene.fxMerged')}</PixelChip>
         <PixelChip tone="amber" className="pixel-bubble-pop whitespace-nowrap" style={{ animationDelay: '160ms' }}>
           ⏳ {t('landing.scene.fxProdUnverified')}
@@ -101,7 +108,7 @@ function SceneFx({ story, scene, done, map, w, t, lang }) {
   }
   if (key === 'owner-3' && done) {
     return (
-      <div className={cn('absolute', size)} style={at(198, 152)} dir={textDir}>
+      <div className={cn('absolute', size)} style={at(266, 152)} dir={textDir}>
         <PixelChip tone="blue" className="pixel-bubble-pop whitespace-nowrap">
           📈 {t('landing.scene.fxMilestone', { pct: 85 })}
         </PixelChip>
@@ -109,9 +116,10 @@ function SceneFx({ story, scene, done, map, w, t, lang }) {
     );
   }
   if (key === 'dev-1') {
-    const width = Math.min(180 * map.s, w - 24);
+    const width = Math.min(170 * map.s, w - 24);
+    const left = clamp(map.x(290), width / 2 + 12, w - width / 2 - 12);
     return (
-      <div className={cn('absolute', size)} style={{ ...at(160, 128), width }} dir={textDir}>
+      <div className={cn('absolute', size)} style={{ ...at(290, 104), left, width }} dir={textDir}>
         <div className="pixel-box pixel-box--ink space-y-2 px-3 py-2.5 text-slate-100" style={{ '--px': '2px' }}>
           <p className="font-mono font-bold" dir="ltr">
             <span className="text-emerald-400">+412</span> <span className="text-slate-500">/</span> <span className="text-rose-400">-98</span>{' '}
@@ -142,11 +150,11 @@ function SceneFx({ story, scene, done, map, w, t, lang }) {
     );
   }
   if (key === 'dev-3') {
-    const width = Math.min(66 * map.s, 230);
+    const width = Math.min(70 * map.s, 230);
     return (
       <div
         className={cn('absolute transition-[left] duration-700 ease-[cubic-bezier(.34,1.3,.64,1)] motion-reduce:transition-none', size)}
-        style={{ ...at(done ? 180 : 123, 124), width }}
+        style={{ ...at(done ? 226 : 166, 118), width }}
         dir={textDir}
       >
         <div className="pixel-box space-y-1 px-2.5 py-2 text-ink-900" style={{ '--pf': '#fce7f3', '--pb': '#9d174d', '--px': '2px' }}>
@@ -224,7 +232,7 @@ export function StoryAdventureStage() {
   const cfg = STORIES[story];
   const sceneDef = SCENES[story][scene];
   const SceneArt = sceneDef.Comp;
-  const map = makeMapper(size);
+  const map = makeMapper(size, sceneDef.focusX);
   const done = phase === 'done';
   const keyBase = `landing.scene.${cfg.prefix}${scene + 1}`;
   const bubbleKind = done ? 'speech' : 'thought';
@@ -277,15 +285,17 @@ export function StoryAdventureStage() {
       {/* Pixel-art backdrop (not mirrored in RTL: it's an illustration) */}
       <svg
         viewBox={`0 0 ${VIEW_W} ${VIEW_H}`}
-        preserveAspectRatio="xMidYMax slice"
+        preserveAspectRatio="xMidYMid slice"
         shapeRendering="crispEdges"
         className="pixel-art absolute inset-0 h-full w-full dark:brightness-[.9]"
         aria-hidden="true"
         dir="ltr"
       >
         <SceneDefs />
-        <g key={`${story}-${scene}`} className="scene-fade-zoom">
-          <SceneArt done={done} working={phase === 'working'} />
+        <g transform={`translate(${map.dx} 0)`}>
+          <g key={`${story}-${scene}`} className="scene-fade-zoom">
+            <SceneArt mood={done ? 'speech' : 'thought'} done={done} working={phase === 'working'} />
+          </g>
         </g>
       </svg>
 
