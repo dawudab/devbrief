@@ -1,11 +1,25 @@
 /**
- * Smooth cel-shaded anime characters for the comic story stage (pure SVG, no raster, no libraries).
+ * Highly detailed anime characters for the comic story stage: drawn as cel-shaded SVG, rendered as pixel art through
+ * <PixelArt> (the scenes around them stay smooth vector).
  *
  * Local coordinates: head centre at (0, 0), chin at y≈67, shoulders at y≈105, torso continuing well below the frame
  * (scenes crop it with counters, desks or the stage edge). Place with `x`, `y` (head centre) and `s` (scale).
  * Motion is CSS only: `.comic-breathe` (body), `.comic-blink` (each eye), `.comic-sway` (hair locks), `.comic-glint`.
  */
-import { limbPath, endAngle } from '@/components/landing/comic/comicAnatomy';
+import { limbPath, endAngle, pixelCell } from '@/components/landing/comic/comicAnatomy';
+import { PixelArt } from '@/components/landing/comic/PixelArt';
+
+/**
+ * Wraps a character drawn at (x, y, s) in a pixel-art layer. `l`, `r`, `t`, `b` are its local extents (left, right,
+ * top, bottom); the torso runs to local y = 700 so tall phone framings never show a cut.
+ */
+function Sprite({ x, y, s, l, r, t, b = 700, ink, children }) {
+  return (
+    <PixelArt x={x - l * s} y={y - t * s} w={(l + r) * s} h={(t + b) * s} cell={pixelCell(s)} ink={ink}>
+      {children}
+    </PixelArt>
+  );
+}
 
 const SKIN = '#fcdcc4';
 const SKIN_SH = '#f0b996';
@@ -296,55 +310,57 @@ export function Maya({ x, y, s = 1, pose = 'down', mood = 'thought', rim = '#ffc
   const W = [23, 17, 12.5];
   const arm = (pts) => <Limb pts={pts} w={W} fill={SKIN} shade={SKIN_SH} ink={ink} />;
   return (
-    <g transform={`translate(${x} ${y}) scale(${s})`}>
-      <g className="comic-breathe">
-        <MayaHairBack rim={rim} />
-        <MayaTorso />
-        {pose === 'down' && (
-          <>
-            {arm([[-84, 118], [-100, 204], [-94, 284]])}
-            {arm([[84, 118], [100, 204], [94, 284]])}
-            <Hand x={-94} y={282} rot={6} k={0.95} ink={ink} />
-            <Hand x={94} y={282} rot={-6} k={0.95} flip ink={ink} />
-          </>
-        )}
-        <Face c={MAYA} {...face} />
-        <MayaHairFront rim={rim} />
-        {pose === 'counter' && (
-          <>
-            {arm(COUNTER_ARMS[0])}
-            {arm(COUNTER_ARMS[1])}
-          </>
-        )}
-        {pose === 'tap' && (
-          <>
-            {arm([[84, 118], [100, 198], [46, 214]])}
-            <Hand x={46} y={212} rot={144} k={0.95} flip ink={ink} />
-            <Phone x={18} y={176} rot={-14} />
-            <Hand kind="thumb" x={40} y={196} rot={-27} k={0.95} ink={ink} />
-            {arm([[-84, 118], [-102, 192], [-26, 200]])}
-            <Hand kind="point" x={-26} y={199} rot={-123} k={0.95} flip ink={ink} />
-          </>
-        )}
-        {pose === 'twoHand' && (
-          <>
-            {arm([[-84, 118], [-104, 196], [-30, 180]])}
-            {arm([[84, 118], [104, 196], [30, 180]])}
-            <Hand x={-30} y={179} rot={-139} k={0.95} ink={ink} />
-            <Hand x={30} y={179} rot={139} k={0.95} flip ink={ink} />
-            <Phone x={0} y={146} w={38} h={66} />
-            <Hand kind="thumb" x={-17} y={170} rot={24} k={0.95} ink={ink} />
-            <Hand kind="thumb" x={17} y={170} rot={-24} k={0.95} flip ink={ink} />
-          </>
-        )}
-        {pose !== 'none' && (
-          <>
-            <Sleeve side={-1} ink={ink} />
-            <Sleeve side={1} ink={ink} />
-          </>
-        )}
+    <Sprite x={x} y={y} s={s} l={130} r={130} t={102} ink={ink}>
+      <g transform={`translate(${x} ${y}) scale(${s})`}>
+        <g className="comic-breathe">
+          <MayaHairBack rim={rim} />
+          <MayaTorso />
+          {pose === 'down' && (
+            <>
+              {arm([[-84, 118], [-100, 204], [-94, 284]])}
+              {arm([[84, 118], [100, 204], [94, 284]])}
+              <Hand x={-94} y={282} rot={6} k={0.95} ink={ink} />
+              <Hand x={94} y={282} rot={-6} k={0.95} flip ink={ink} />
+            </>
+          )}
+          <Face c={MAYA} {...face} />
+          <MayaHairFront rim={rim} />
+          {pose === 'counter' && (
+            <>
+              {arm(COUNTER_ARMS[0])}
+              {arm(COUNTER_ARMS[1])}
+            </>
+          )}
+          {pose === 'tap' && (
+            <>
+              {arm([[84, 118], [100, 198], [46, 214]])}
+              <Hand x={46} y={212} rot={144} k={0.95} flip ink={ink} />
+              <Phone x={18} y={176} rot={-14} />
+              <Hand kind="thumb" x={40} y={196} rot={-27} k={0.95} ink={ink} />
+              {arm([[-84, 118], [-102, 192], [-26, 200]])}
+              <Hand kind="point" x={-26} y={199} rot={-123} k={0.95} flip ink={ink} />
+            </>
+          )}
+          {pose === 'twoHand' && (
+            <>
+              {arm([[-84, 118], [-104, 196], [-30, 180]])}
+              {arm([[84, 118], [104, 196], [30, 180]])}
+              <Hand x={-30} y={179} rot={-139} k={0.95} ink={ink} />
+              <Hand x={30} y={179} rot={139} k={0.95} flip ink={ink} />
+              <Phone x={0} y={146} w={38} h={66} />
+              <Hand kind="thumb" x={-17} y={170} rot={24} k={0.95} ink={ink} />
+              <Hand kind="thumb" x={17} y={170} rot={-24} k={0.95} flip ink={ink} />
+            </>
+          )}
+          {pose !== 'none' && (
+            <>
+              <Sleeve side={-1} ink={ink} />
+              <Sleeve side={1} ink={ink} />
+            </>
+          )}
+        </g>
       </g>
-    </g>
+    </Sprite>
   );
 }
 
@@ -357,15 +373,17 @@ const COUNTER_ARMS = [
 export function MayaCounterHands({ x, y, s = 1 }) {
   const ink = MAYA.ink;
   return (
-    <g transform={`translate(${x} ${y}) scale(${s})`}>
-      <g className="comic-breathe">
-        {COUNTER_ARMS.map((pts, i) => (
-          <Limb key={i} pts={pts.slice(1)} w={[17, 12.5]} fill={SKIN} shade={SKIN_SH} ink={ink} />
-        ))}
-        <Hand x={-64} y={202} rot={-30} sy={0.72} k={0.95} ink={ink} />
-        <Hand x={64} y={202} rot={30} sy={0.72} k={0.95} flip ink={ink} />
+    <Sprite x={x} y={y} s={s} l={100} r={100} t={-150} b={260} ink={ink}>
+      <g transform={`translate(${x} ${y}) scale(${s})`}>
+        <g className="comic-breathe">
+          {COUNTER_ARMS.map((pts, i) => (
+            <Limb key={i} pts={pts.slice(1)} w={[17, 12.5]} fill={SKIN} shade={SKIN_SH} ink={ink} />
+          ))}
+          <Hand x={-64} y={202} rot={-30} sy={0.72} k={0.95} ink={ink} />
+          <Hand x={64} y={202} rot={30} sy={0.72} k={0.95} flip ink={ink} />
+        </g>
       </g>
-    </g>
+    </Sprite>
   );
 }
 
@@ -446,50 +464,52 @@ export function Alex({ x, y, s = 1, pose = 'down', mood = 'thought', rim = '#5ee
         : { eyes: 'open', brows: 'puzzled', mouth: 'flat' };
   const arm = (pts) => <Limb pts={pts} w={ALEX_W} fill={HOOD} shade={HOOD_SH} ink={ink} cuff={CUFF} />;
   return (
-    <g transform={`translate(${x} ${y}) scale(${s})`}>
-      <g className="comic-breathe">
-        <AlexTorso />
-        {pose === 'down' && (
-          <>
-            {arm([[-90, 120], [-104, 210], [-98, 296]])}
-            {arm([[90, 120], [104, 210], [98, 296]])}
-            <Hand x={-98} y={296} rot={6} k={1.1} ink={ink} />
-            <Hand x={98} y={296} rot={-6} k={1.1} flip ink={ink} />
-          </>
-        )}
-        {pose === 'chin' && (
-          <>
-            {arm([[90, 120], [112, 172], [68, 158]])}
-            <Hand x={68} y={157} rot={70} sy={0.78} k={1.1} flip ink={ink} />
-          </>
-        )}
-        <g transform="scale(.94)">
-          <Face c={ALEX} {...face} />
-          <g transform="translate(0 4)">
-            <Glasses ink={ink} />
-          </g>
-          <AlexHair rim={rim} />
-        </g>
-        {pose === 'chin' && (
-          <>
-            {arm([[-90, 120], [-86, 196], [-32, 98]])}
-            <Hand kind="fist" x={-32} y={100} rot={196} k={1.1} ink={ink} />
-          </>
-        )}
-        {pose === 'thumbs' && (
-          <>
-            {arm([[-90, 120], [-106, 200], [-46, 176]])}
-            <Hand x={-46} y={175} rot={-128} k={1.05} ink={ink} />
-            <Phone x={-26} y={150} rot={-8} />
-            <Hand kind="thumb" x={-40} y={168} rot={22} k={1.05} ink={ink} />
-            {arm([[90, 120], [120, 206], [118, 144]])}
-            <g transform="translate(118 124) scale(1.08)">
-              {HANDS.thumbsUp(ink)}
+    <Sprite x={x} y={y} s={s} l={150} r={150} t={112} ink={ink}>
+      <g transform={`translate(${x} ${y}) scale(${s})`}>
+        <g className="comic-breathe">
+          <AlexTorso />
+          {pose === 'down' && (
+            <>
+              {arm([[-90, 120], [-104, 210], [-98, 296]])}
+              {arm([[90, 120], [104, 210], [98, 296]])}
+              <Hand x={-98} y={296} rot={6} k={1.1} ink={ink} />
+              <Hand x={98} y={296} rot={-6} k={1.1} flip ink={ink} />
+            </>
+          )}
+          {pose === 'chin' && (
+            <>
+              {arm([[90, 120], [112, 172], [68, 158]])}
+              <Hand x={68} y={157} rot={70} sy={0.78} k={1.1} flip ink={ink} />
+            </>
+          )}
+          <g transform="scale(.94)">
+            <Face c={ALEX} {...face} />
+            <g transform="translate(0 4)">
+              <Glasses ink={ink} />
             </g>
-          </>
-        )}
+            <AlexHair rim={rim} />
+          </g>
+          {pose === 'chin' && (
+            <>
+              {arm([[-90, 120], [-86, 196], [-32, 98]])}
+              <Hand kind="fist" x={-32} y={100} rot={196} k={1.1} ink={ink} />
+            </>
+          )}
+          {pose === 'thumbs' && (
+            <>
+              {arm([[-90, 120], [-106, 200], [-46, 176]])}
+              <Hand x={-46} y={175} rot={-128} k={1.05} ink={ink} />
+              <Phone x={-26} y={150} rot={-8} />
+              <Hand kind="thumb" x={-40} y={168} rot={22} k={1.05} ink={ink} />
+              {arm([[90, 120], [120, 206], [118, 144]])}
+              <g transform="translate(118 124) scale(1.08)">
+                {HANDS.thumbsUp(ink)}
+              </g>
+            </>
+          )}
+        </g>
       </g>
-    </g>
+    </Sprite>
   );
 }
 
@@ -497,12 +517,14 @@ export function Alex({ x, y, s = 1, pose = 'down', mood = 'thought', rim = '#5ee
 export function AlexTypingArms({ x, y, s = 1, typing = false }) {
   const ink = ALEX.ink;
   return (
-    <g transform={`translate(${x} ${y}) scale(${s})`}>
-      <Limb pts={[[-90, 120], [-114, 232], [-52, 318]]} w={ALEX_W} fill={HOOD} shade={HOOD_SH} ink={ink} cuff={CUFF} />
-      <Limb pts={[[90, 120], [114, 232], [52, 318]]} w={ALEX_W} fill={HOOD} shade={HOOD_SH} ink={ink} cuff={CUFF} />
-      <Hand x={-52} y={317} rot={-143} sy={0.62} k={1.1} ink={ink} className={typing ? 'comic-type' : undefined} />
-      <Hand x={52} y={317} rot={143} sy={0.62} k={1.1} flip ink={ink} className={typing ? 'comic-type' : undefined} style={{ animationDelay: '0.16s' }} />
-    </g>
+    <Sprite x={x} y={y} s={s} l={150} r={150} t={-90} b={350} ink={ink}>
+      <g transform={`translate(${x} ${y}) scale(${s})`}>
+        <Limb pts={[[-90, 120], [-114, 232], [-52, 318]]} w={ALEX_W} fill={HOOD} shade={HOOD_SH} ink={ink} cuff={CUFF} />
+        <Limb pts={[[90, 120], [114, 232], [52, 318]]} w={ALEX_W} fill={HOOD} shade={HOOD_SH} ink={ink} cuff={CUFF} />
+        <Hand x={-52} y={317} rot={-143} sy={0.62} k={1.1} ink={ink} className={typing ? 'comic-type' : undefined} />
+        <Hand x={52} y={317} rot={143} sy={0.62} k={1.1} flip ink={ink} className={typing ? 'comic-type' : undefined} style={{ animationDelay: '0.16s' }} />
+      </g>
+    </Sprite>
   );
 }
 
@@ -511,46 +533,48 @@ export function AlexOverShoulder({ x, y, s = 1, mood = 'speech', rim = '#c084fc'
   const c = ALEX;
   const ink = c.ink;
   return (
-    <g transform={`translate(${x} ${y}) scale(${s})`}>
-      <g className="comic-breathe">
-        {/* neck (tapers from jaw and ear into the collar) */}
-        <path d="M-8,36 C-4,60 -6,82 -14,104 L46,104 C38,82 32,60 30,32 Z" fill={SKIN} stroke={ink} strokeWidth="2.2" strokeLinejoin="round" />
-        <path d="M-6,44 C8,58 24,54 30,40 L32,66 C18,74 2,72 -6,62 Z" fill={SKIN_SH} opacity=".75" />
-        {/* hoodie back + shoulders */}
-        <path d="M-104,700 C-108,220 -100,144 -70,118 C-40,98 30,92 80,106 C112,120 124,172 126,700 Z" fill={HOOD} stroke={ink} strokeWidth="2.4" strokeLinejoin="round" />
-        <path d="M44,106 C84,116 106,152 112,232 L114,700 L84,700 C84,300 78,172 44,106 Z" fill={HOOD_SH} />
-        <path d="M-70,150 C-62,190 -60,240 -62,300" fill="none" stroke={HOOD_SH} strokeWidth="4" strokeLinecap="round" />
-        {/* hood rolled over the back of the neck */}
-        <path d="M-46,114 C-36,88 18,78 68,92 C88,98 98,112 90,126 C68,118 22,116 -14,126 C-30,130 -44,126 -46,114 Z" fill="#1c1e29" stroke={ink} strokeWidth="2.2" strokeLinejoin="round" />
-        <path d="M-30,117 C0,106 40,102 78,110" fill="none" stroke={HOOD} strokeWidth="3" strokeLinecap="round" />
-        {/* face: cheek, jawline and profile facing the monitor */}
-        <path d="M-30,-42 C-46,-32 -52,-12 -54,6 L-61,19 L-53,24 C-52,34 -48,44 -40,52 C-30,61 -16,65 -2,62 C8,58 16,50 22,40 L22,-42 Z" fill={SKIN} stroke={ink} strokeWidth="2.4" strokeLinejoin="round" />
-        <path d="M-22,34 C-10,48 6,52 18,44 C12,54 4,60 -4,62 C-12,60 -18,52 -22,34 Z" fill={SKIN_SH} opacity=".7" />
-        <ellipse cx="-38" cy="27" rx="7" ry="3.5" fill={BLUSH} opacity=".45" />
-        <g className="comic-blink">
-          <ellipse cx="-46" cy="6" rx="4.6" ry="7" fill={c.iris} />
-          <circle cx="-47.5" cy="3" r="1.8" fill="#fff" />
+    <Sprite x={x} y={y} s={s} l={120} r={135} t={110} ink={ink}>
+      <g transform={`translate(${x} ${y}) scale(${s})`}>
+        <g className="comic-breathe">
+          {/* neck (tapers from jaw and ear into the collar) */}
+          <path d="M-8,36 C-4,60 -6,82 -14,104 L46,104 C38,82 32,60 30,32 Z" fill={SKIN} stroke={ink} strokeWidth="2.2" strokeLinejoin="round" />
+          <path d="M-6,44 C8,58 24,54 30,40 L32,66 C18,74 2,72 -6,62 Z" fill={SKIN_SH} opacity=".75" />
+          {/* hoodie back + shoulders */}
+          <path d="M-104,700 C-108,220 -100,144 -70,118 C-40,98 30,92 80,106 C112,120 124,172 126,700 Z" fill={HOOD} stroke={ink} strokeWidth="2.4" strokeLinejoin="round" />
+          <path d="M44,106 C84,116 106,152 112,232 L114,700 L84,700 C84,300 78,172 44,106 Z" fill={HOOD_SH} />
+          <path d="M-70,150 C-62,190 -60,240 -62,300" fill="none" stroke={HOOD_SH} strokeWidth="4" strokeLinecap="round" />
+          {/* hood rolled over the back of the neck */}
+          <path d="M-46,114 C-36,88 18,78 68,92 C88,98 98,112 90,126 C68,118 22,116 -14,126 C-30,130 -44,126 -46,114 Z" fill="#1c1e29" stroke={ink} strokeWidth="2.2" strokeLinejoin="round" />
+          <path d="M-30,117 C0,106 40,102 78,110" fill="none" stroke={HOOD} strokeWidth="3" strokeLinecap="round" />
+          {/* face: cheek, jawline and profile facing the monitor */}
+          <path d="M-30,-42 C-46,-32 -52,-12 -54,6 L-61,19 L-53,24 C-52,34 -48,44 -40,52 C-30,61 -16,65 -2,62 C8,58 16,50 22,40 L22,-42 Z" fill={SKIN} stroke={ink} strokeWidth="2.4" strokeLinejoin="round" />
+          <path d="M-22,34 C-10,48 6,52 18,44 C12,54 4,60 -4,62 C-12,60 -18,52 -22,34 Z" fill={SKIN_SH} opacity=".7" />
+          <ellipse cx="-38" cy="27" rx="7" ry="3.5" fill={BLUSH} opacity=".45" />
+          <g className="comic-blink">
+            <ellipse cx="-46" cy="6" rx="4.6" ry="7" fill={c.iris} />
+            <circle cx="-47.5" cy="3" r="1.8" fill="#fff" />
+          </g>
+          <path d="M-56,-2 C-50,-6 -42,-6 -36,-3" fill="none" stroke={ink} strokeWidth="3" strokeLinecap="round" />
+          <path d="M-58,-15 C-52,-19 -44,-19 -36,-16" fill="none" stroke={c.hairSh} strokeWidth="2.6" strokeLinecap="round" />
+          <path d={mood === 'speech' ? 'M-50,38 C-46,43 -40,43 -35,38' : 'M-50,40 L-38,40'} fill="none" stroke={ink} strokeWidth="2" strokeLinecap="round" />
+          {/* hair mass from behind */}
+          <path
+            d="M-34,-48 C-28,-94 34,-104 62,-72 L78,-78 L68,-56 C78,-36 76,-6 66,22 C60,40 50,56 36,64 C32,52 26,42 22,36 C26,20 24,0 18,-14 C8,-6 -4,-2 -16,-2 L-22,-16 C-28,-10 -34,-6 -42,-4 C-44,-18 -40,-36 -34,-48 Z"
+            fill={c.hair}
+            stroke={ink}
+            strokeWidth="2.4"
+            strokeLinejoin="round"
+          />
+          <path d="M-12,-74 C8,-86 36,-84 52,-70 L44,-66 L36,-74 L26,-64 L18,-74 L8,-64 C0,-70 -6,-72 -12,-74 Z" fill={c.hairHi} opacity=".8" />
+          <path d="M66,-60 C78,-36 76,-6 66,22" fill="none" stroke={rim} strokeWidth="3" strokeLinecap="round" opacity=".85" />
+          {/* ear, then the glasses temple arm resting on it */}
+          <path d="M22,2 C30,-4 38,2 37,14 C36,26 30,30 23,28 C21,20 21,10 22,2 Z" fill={SKIN} stroke={ink} strokeWidth="2.2" strokeLinejoin="round" />
+          <path d="M27,8 C32,11 32,18 27,22" fill="none" stroke={SKIN_SH} strokeWidth="2" strokeLinecap="round" />
+          <rect x="-63" y="-8" width="22" height="24" rx="6" fill="#cdeeff" fillOpacity=".2" stroke={ink} strokeWidth="3" />
+          <path d="M-41,0 C-14,1 8,2 26,4 C29,4.4 31,6 31,8" fill="none" stroke={ink} strokeWidth="2.8" strokeLinecap="round" />
+          <path className="comic-glint" d="M-58,12 L-48,-4" stroke="#fff" strokeWidth="2.4" strokeLinecap="round" />
         </g>
-        <path d="M-56,-2 C-50,-6 -42,-6 -36,-3" fill="none" stroke={ink} strokeWidth="3" strokeLinecap="round" />
-        <path d="M-58,-15 C-52,-19 -44,-19 -36,-16" fill="none" stroke={c.hairSh} strokeWidth="2.6" strokeLinecap="round" />
-        <path d={mood === 'speech' ? 'M-50,38 C-46,43 -40,43 -35,38' : 'M-50,40 L-38,40'} fill="none" stroke={ink} strokeWidth="2" strokeLinecap="round" />
-        {/* hair mass from behind */}
-        <path
-          d="M-34,-48 C-28,-94 34,-104 62,-72 L78,-78 L68,-56 C78,-36 76,-6 66,22 C60,40 50,56 36,64 C32,52 26,42 22,36 C26,20 24,0 18,-14 C8,-6 -4,-2 -16,-2 L-22,-16 C-28,-10 -34,-6 -42,-4 C-44,-18 -40,-36 -34,-48 Z"
-          fill={c.hair}
-          stroke={ink}
-          strokeWidth="2.4"
-          strokeLinejoin="round"
-        />
-        <path d="M-12,-74 C8,-86 36,-84 52,-70 L44,-66 L36,-74 L26,-64 L18,-74 L8,-64 C0,-70 -6,-72 -12,-74 Z" fill={c.hairHi} opacity=".8" />
-        <path d="M66,-60 C78,-36 76,-6 66,22" fill="none" stroke={rim} strokeWidth="3" strokeLinecap="round" opacity=".85" />
-        {/* ear, then the glasses temple arm resting on it */}
-        <path d="M22,2 C30,-4 38,2 37,14 C36,26 30,30 23,28 C21,20 21,10 22,2 Z" fill={SKIN} stroke={ink} strokeWidth="2.2" strokeLinejoin="round" />
-        <path d="M27,8 C32,11 32,18 27,22" fill="none" stroke={SKIN_SH} strokeWidth="2" strokeLinecap="round" />
-        <rect x="-63" y="-8" width="22" height="24" rx="6" fill="#cdeeff" fillOpacity=".2" stroke={ink} strokeWidth="3" />
-        <path d="M-41,0 C-14,1 8,2 26,4 C29,4.4 31,6 31,8" fill="none" stroke={ink} strokeWidth="2.8" strokeLinecap="round" />
-        <path className="comic-glint" d="M-58,12 L-48,-4" stroke="#fff" strokeWidth="2.4" strokeLinecap="round" />
       </g>
-    </g>
+    </Sprite>
   );
 }

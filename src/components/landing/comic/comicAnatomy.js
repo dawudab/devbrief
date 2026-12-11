@@ -53,3 +53,8 @@ export function endAngle(pts) {
   const b = pts[pts.length - 1];
   return (Math.atan2(b[1] - a[1], b[0] - a[0]) * 180) / Math.PI;
 }
+
+/** Pixel-art cell size for a character drawn at scale `s`: finer on wide shots, chunkier on close-ups (2.5–5 units). */
+export function pixelCell(s) {
+  return Math.max(2.5, Math.min(5, Math.round(s * 6) / 2));
+}

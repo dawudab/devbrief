@@ -1,4 +1,5 @@
 import { Maya, MayaCounterHands, Alex, AlexOverShoulder, AlexTypingArms, ComicCharacterDefs } from '@/components/landing/comic/ComicCharacters';
+import { PixelArt } from '@/components/landing/comic/PixelArt';
 import { m2Phone, m4Board, m4Bar, m4Digest, d2Screen, d4Banner } from '@/components/landing/comic/comicLayout';
 
 /**
@@ -384,39 +385,50 @@ export function MayaPhoneCloseScene({ mood }) {
       {/* foreground phone in hand (drawn in the phone's own tilted frame) */}
       <g transform={`rotate(${p.rot} ${cx} ${cy})`}>
         <rect x={p.x - 6} y={p.y - 6} width={p.w + 12} height={p.h + 12} rx="34" fill="#9fdcff" opacity=".35" className="comic-glow" />
-        {/* forearm from the sleeve cuff, tapering wrist, heel of the palm behind the phone's lower-right corner */}
-        <path d="M244,640 C250,580 260,520 266,472 L342,466 C346,520 356,580 366,640 Z" fill="#fcdcc4" stroke={HAND_INK} strokeWidth="2.6" strokeLinejoin="round" />
-        <path d="M326,470 C332,530 340,580 350,640 L366,640 C356,580 346,520 342,466 Z" fill="#f0b996" />
-        <path d="M262,476 C246,456 222,446 196,438 C176,430 168,400 172,370 L320,330 C344,346 358,382 356,414 C354,440 348,458 342,468 Z" fill="#fcdcc4" stroke={HAND_INK} strokeWidth="2.6" strokeLinejoin="round" />
-        <path d="M214,440 C250,454 296,456 334,442" fill="none" stroke="#f0b996" strokeWidth="5" strokeLinecap="round" />
-        <path d="M204,600 C218,560 240,548 262,546 L350,546 C374,556 390,580 396,620 L396,700 L204,700 Z" fill="#fbf7ef" stroke={HAND_INK} strokeWidth="2.6" strokeLinejoin="round" />
-        <path d="M232,566 C268,558 330,558 380,570" fill="none" stroke="#e7dfd1" strokeWidth="5" strokeLinecap="round" />
+      </g>
+      {/* hand + forearm are pixel art like the characters; the phone itself stays a smooth prop */}
+      <PixelArt x={150} y={290} w={300} h={430} cell={5} ink={HAND_INK}>
+        <g transform={`rotate(${p.rot} ${cx} ${cy})`}>
+          {/* forearm from the sleeve cuff, tapering wrist, heel of the palm behind the phone's lower-right corner */}
+          <path d="M244,640 C250,580 260,520 266,472 L342,466 C346,520 356,580 366,640 Z" fill="#fcdcc4" stroke={HAND_INK} strokeWidth="2.6" strokeLinejoin="round" />
+          <path d="M326,470 C332,530 340,580 350,640 L366,640 C356,580 346,520 342,466 Z" fill="#f0b996" />
+          <path d="M262,476 C246,456 222,446 196,438 C176,430 168,400 172,370 L320,330 C344,346 358,382 356,414 C354,440 348,458 342,468 Z" fill="#fcdcc4" stroke={HAND_INK} strokeWidth="2.6" strokeLinejoin="round" />
+          <path d="M214,440 C250,454 296,456 334,442" fill="none" stroke="#f0b996" strokeWidth="5" strokeLinecap="round" />
+          <path d="M204,600 C218,560 240,548 262,546 L350,546 C374,556 390,580 396,620 L396,700 L204,700 Z" fill="#fbf7ef" stroke={HAND_INK} strokeWidth="2.6" strokeLinejoin="round" />
+          <path d="M232,566 C268,558 330,558 380,570" fill="none" stroke="#e7dfd1" strokeWidth="5" strokeLinecap="round" />
+        </g>
+      </PixelArt>
+      <g transform={`rotate(${p.rot} ${cx} ${cy})`}>
         {/* phone */}
         <rect x={p.x} y={p.y} width={p.w} height={p.h} rx="28" fill="#2f3a52" stroke="#151826" strokeWidth="3" />
         <rect x={p.x + 4} y={p.y + 4} width="5" height={p.h - 40} rx="2.5" fill="#5d6e96" />
         <rect x={p.screen.x} y={p.screen.y} width={p.screen.w} height={p.screen.h} rx="14" fill="url(#cm-phone-screen)" />
         <rect x={cx - 22} y={p.y + 12} width="44" height="7" rx="3.5" fill="#151826" />
         <rect x={cx - 26} y={p.y + p.h - 26} width="52" height="10" rx="5" fill="#475569" />
-        {/* four fingers wrapping the left bezel, each with a soft shadow on the phone */}
-        {M2_FINGERS.map(([c, h, tip]) => {
-          const d = `M150,${c - h} C140,${c - h - 1} 128,${c - h * 0.62} 126,${c} C128,${c + h * 0.62} 140,${c + h + 1} 150,${c + h} L${tip - 6},${c + h * 0.78} C${tip - 1},${c + h * 0.7} ${tip + 2},${c + h * 0.3} ${tip + 2},${c} C${tip + 2},${c - h * 0.4} ${tip - 1},${c - h * 0.8} ${tip - 6},${c - h * 0.85} Z`;
-          return (
-            <g key={c}>
-              <path d={d} transform="translate(3 4)" fill="#0b1020" opacity=".28" />
-              <path d={d} fill="#fcdcc4" stroke={HAND_INK} strokeWidth="2.4" strokeLinejoin="round" />
-              <path d={`M128,${c + h * 0.3} C134,${c + h * 0.75} 142,${c + h * 0.9} 149,${c + h * 0.92}`} fill="none" stroke="#f0b996" strokeWidth="3" strokeLinecap="round" />
-              <path d={`M150,${c - h + 1.5} C147,${c - 4} 147,${c + 4} 150,${c + h - 1.5}`} fill="none" stroke={HAND_INK} strokeWidth="1.3" opacity=".55" />
-              <path d={`M${tip - 4},${c - h * 0.45} C${tip - 1},${c - h * 0.35} ${tip},${c - h * 0.1} ${tip - 0.5},${c + h * 0.05}`} fill="none" stroke="#ffffff" strokeWidth="1.6" strokeLinecap="round" opacity=".7" />
-            </g>
-          );
-        })}
-        {/* opposable thumb: thenar webbing from the palm, resting over the right bezel */}
-        <path d="M358,420 C362,384 354,346 338,318 C332,306 318,302 312,310 C306,318 311,330 318,340 C326,356 330,384 326,414 Z" transform="translate(3 4)" fill="#0b1020" opacity=".25" />
-        <path d="M358,420 C362,384 354,346 338,318 C332,306 318,302 312,310 C306,318 311,330 318,340 C326,356 330,384 326,414 Z" fill="#fcdcc4" stroke={HAND_INK} strokeWidth="2.6" strokeLinejoin="round" />
-        <path d="M342,334 C350,354 352,380 350,404" fill="none" stroke="#f0b996" strokeWidth="5" strokeLinecap="round" />
-        <path d="M314,313 C312,319 316,325 322,323 C326,321 326,315 322,311 C319,309 316,310 314,313 Z" fill="#ffe6d6" stroke={HAND_INK} strokeWidth="1" />
-        <path d="M322,344 C326,346 330,346 334,343" fill="none" stroke={HAND_INK} strokeWidth="1.3" opacity=".5" />
       </g>
+      <PixelArt x={90} y={150} w={300} h={300} cell={5} ink={HAND_INK}>
+        <g transform={`rotate(${p.rot} ${cx} ${cy})`}>
+          {/* four fingers wrapping the left bezel, each with a soft shadow on the phone */}
+          {M2_FINGERS.map(([c, h, tip]) => {
+            const d = `M150,${c - h} C140,${c - h - 1} 128,${c - h * 0.62} 126,${c} C128,${c + h * 0.62} 140,${c + h + 1} 150,${c + h} L${tip - 6},${c + h * 0.78} C${tip - 1},${c + h * 0.7} ${tip + 2},${c + h * 0.3} ${tip + 2},${c} C${tip + 2},${c - h * 0.4} ${tip - 1},${c - h * 0.8} ${tip - 6},${c - h * 0.85} Z`;
+            return (
+              <g key={c}>
+                <path d={d} transform="translate(3 4)" fill="#0b1020" opacity=".28" />
+                <path d={d} fill="#fcdcc4" stroke={HAND_INK} strokeWidth="2.4" strokeLinejoin="round" />
+                <path d={`M128,${c + h * 0.3} C134,${c + h * 0.75} 142,${c + h * 0.9} 149,${c + h * 0.92}`} fill="none" stroke="#f0b996" strokeWidth="3" strokeLinecap="round" />
+                <path d={`M150,${c - h + 1.5} C147,${c - 4} 147,${c + 4} 150,${c + h - 1.5}`} fill="none" stroke={HAND_INK} strokeWidth="1.3" opacity=".55" />
+                <path d={`M${tip - 4},${c - h * 0.45} C${tip - 1},${c - h * 0.35} ${tip},${c - h * 0.1} ${tip - 0.5},${c + h * 0.05}`} fill="none" stroke="#ffffff" strokeWidth="1.6" strokeLinecap="round" opacity=".7" />
+              </g>
+            );
+          })}
+          {/* opposable thumb: thenar webbing from the palm, resting over the right bezel */}
+          <path d="M358,420 C362,384 354,346 338,318 C332,306 318,302 312,310 C306,318 311,330 318,340 C326,356 330,384 326,414 Z" transform="translate(3 4)" fill="#0b1020" opacity=".25" />
+          <path d="M358,420 C362,384 354,346 338,318 C332,306 318,302 312,310 C306,318 311,330 318,340 C326,356 330,384 326,414 Z" fill="#fcdcc4" stroke={HAND_INK} strokeWidth="2.6" strokeLinejoin="round" />
+          <path d="M342,334 C350,354 352,380 350,404" fill="none" stroke="#f0b996" strokeWidth="5" strokeLinecap="round" />
+          <path d="M314,313 C312,319 316,325 322,323 C326,321 326,315 322,311 C319,309 316,310 314,313 Z" fill="#ffe6d6" stroke={HAND_INK} strokeWidth="1" />
+          <path d="M322,344 C326,346 330,346 334,343" fill="none" stroke={HAND_INK} strokeWidth="1.3" opacity=".5" />
+        </g>
+      </PixelArt>
     </g>
   );
 }
