@@ -51,6 +51,10 @@ export default {
         'pop': { '0%': { transform: 'scale(1)' }, '50%': { transform: 'scale(1.25)' }, '100%': { transform: 'scale(1)' } },
         'card-in': { from: { opacity: 0, transform: 'translateY(8px)' }, to: { opacity: 1, transform: 'translateY(0)' } },
         'pulse-subtle': { '0%, 100%': { opacity: 1 }, '50%': { opacity: 0.65 } },
+        // Landing story: GPU-composited only (opacity + transform).
+        'story-enter': { from: { opacity: 0, transform: 'translateY(10px) scale(.985)' }, to: { opacity: 1, transform: 'none' } },
+        // Pair with `origin-left rtl:origin-right` so fills grow from the reading start edge.
+        'progress-fill': { from: { transform: 'scaleX(0)' }, to: { transform: 'scaleX(1)' } },
       },
       animation: {
         'slide-up': 'slide-up .28s cubic-bezier(.32,.72,0,1)',
@@ -58,6 +62,8 @@ export default {
         'pop': 'pop .3s ease-out',
         'card-in': 'card-in .35s cubic-bezier(.22,1,.36,1) both',
         'pulse-subtle': 'pulse-subtle 2.4s ease-in-out infinite',
+        'story-enter': 'story-enter .5s cubic-bezier(.22,1,.36,1) both',
+        'progress-fill': 'progress-fill 1.1s cubic-bezier(.22,1,.36,1) both',
       },
     },
   },

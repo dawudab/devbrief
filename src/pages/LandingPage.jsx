@@ -5,12 +5,9 @@ import {
   ArrowRight,
   Check,
   ShieldCheck,
-  Smartphone,
-  GitBranch,
   Play,
   Menu,
   X,
-  Eye,
   Building2,
   Rocket,
   Mail,
@@ -21,6 +18,9 @@ import { useAuth } from '@/context/AuthContext';
 import { useLanguage } from '@/context/LanguageContext';
 import { useToast } from '@/context/ToastContext';
 import { InteractiveDemoMockup } from '@/components/landing/InteractiveDemoMockup';
+import { DualStoryStage } from '@/components/landing/DualStoryStage';
+import { TrustStrip } from '@/components/landing/TrustStrip';
+import { useInView } from '@/hooks/useInView';
 import { PilotWaitlistModal } from '@/components/landing/PilotWaitlistModal';
 import { CryptoSupportModal } from '@/components/billing/CryptoSupportModal';
 import { Button } from '@/components/ui/Button';
@@ -115,43 +115,10 @@ export function LandingPage() {
   const handleOpenDevDemo = () => navigate('/?demo=1&role=dev');
 
   const navLinks = [
-    { href: '#how-it-works', label: t('landing.nav.howItWorks') },
+    { href: '#story', label: t('landing.nav.story') },
     { href: '#live-preview', label: t('landing.nav.livePreview') },
-    { href: '#vision', label: t('landing.nav.vision') },
+    { href: '#trust', label: t('landing.nav.trust') },
     { href: '#pricing', label: t('landing.nav.pricing') },
-  ];
-
-  const steps = [
-    {
-      num: '01',
-      tag: t('landing.how.s1Tag'),
-      title: t('landing.how.s1Title'),
-      desc: t('landing.how.s1Desc'),
-      icon: GitBranch,
-      accent: 'bg-brand-50 text-brand-600 ring-brand-200 dark:bg-brand-500/15 dark:text-brand-300 dark:ring-brand-500/30',
-    },
-    {
-      num: '02',
-      tag: t('landing.how.s2Tag'),
-      title: t('landing.how.s2Title'),
-      desc: t('landing.how.s2Desc'),
-      icon: Sparkles,
-      accent: 'bg-violet-50 text-violet-600 ring-violet-200 dark:bg-violet-500/15 dark:text-violet-300 dark:ring-violet-500/30',
-    },
-    {
-      num: '03',
-      tag: t('landing.how.s3Tag'),
-      title: t('landing.how.s3Title'),
-      desc: t('landing.how.s3Desc'),
-      icon: Smartphone,
-      accent: 'bg-emerald-50 text-emerald-600 ring-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:ring-emerald-500/30',
-    },
-  ];
-
-  const visionPillars = [
-    { icon: Eye, title: t('landing.vision.v1Title'), desc: t('landing.vision.v1Desc') },
-    { icon: ShieldCheck, title: t('landing.vision.v2Title'), desc: t('landing.vision.v2Desc') },
-    { icon: Building2, title: t('landing.vision.v3Title'), desc: t('landing.vision.v3Desc') },
   ];
 
   // 5-tier pricing (mirrors shared/plans.js). `action`: 'start' = Google sign-in, otherwise opens the pilot/contact modal.
@@ -199,14 +166,13 @@ export function LandingPage() {
             <ThemeToggle className="h-9 w-9 ring-1 ring-inset ring-ink-200/80 dark:ring-slate-700" />
             <LanguageSwitcher />
 
-            <Button size="sm" variant="secondary" onClick={handleOpenDemo}>
-              <Play className="h-3.5 w-3.5 fill-brand-600 text-brand-600 dark:text-brand-300" />
-              {t('landing.nav.tryDemo')}
+            <Button size="sm" variant="secondary" loading={signingIn} onClick={handleGoogleStart}>
+              {!signingIn && <GoogleMark />}
+              {t('landing.nav.signIn')}
             </Button>
 
-            <Button size="sm" variant="primary" loading={signingIn} onClick={handleGoogleStart}>
-              {!signingIn && <GoogleMark />}
-              {t('landing.nav.signInGoogle')}
+            <Button size="sm" variant="primary" icon={Rocket} onClick={() => setPilotModalPlan('solo')}>
+              {t('landing.nav.joinPilot')}
             </Button>
 
             <button
@@ -275,18 +241,30 @@ export function LandingPage() {
               </div>
             </div>
 
-            <div className="mt-4 grid grid-cols-1 gap-2 border-t border-slate-200/80 pt-4 dark:border-slate-800 sm:grid-cols-2">
+            <div className="mt-4 grid grid-cols-1 gap-2 border-t border-slate-200/80 pt-4 dark:border-slate-800 sm:grid-cols-3">
               <Button
                 size="md"
                 variant="secondary"
+                icon={Building2}
                 onClick={() => {
                   setMobileMenuOpen(false);
                   handleOpenDemo();
                 }}
                 className="w-full"
               >
-                <Play className="h-4 w-4 fill-brand-600 text-brand-600 dark:text-brand-300" />
-                {t('landing.nav.tryDemo')}
+                {t('landing.demo.launchOwner')}
+              </Button>
+              <Button
+                size="md"
+                variant="secondary"
+                icon={Code2}
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  handleOpenDevDemo();
+                }}
+                className="w-full"
+              >
+                {t('landing.demo.launchDev')}
               </Button>
               <Button
                 size="md"
@@ -297,7 +275,7 @@ export function LandingPage() {
                 }}
                 className="w-full"
               >
-                <span>{t('landing.pilot.cta')}</span>
+                <span>{t('landing.nav.joinPilot')}</span>
                 <ArrowRight className="h-4 w-4 rtl:rotate-180" />
               </Button>
             </div>
@@ -305,159 +283,59 @@ export function LandingPage() {
         )}
       </header>
 
-      {/* Hero + Embedded Interactive Preview */}
-      <section className="relative overflow-hidden pb-16 pt-12 sm:pb-24 sm:pt-16">
+      {/* Section 1 — Hero + interactive dual-perspective story */}
+      <section id="story" aria-labelledby="hero-title" className="relative scroll-mt-20 overflow-hidden pb-14 pt-10 sm:pb-20 sm:pt-14">
         <div className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-[560px] bg-[radial-gradient(ellipse_80%_60%_at_50%_-10%,rgba(56,101,248,0.16),transparent)]" />
 
         <div className="mx-auto max-w-6xl px-4 sm:px-6">
-          <div className="grid grid-cols-1 items-center gap-12 lg:grid-cols-12 lg:gap-10">
-            {/* Hero Copy */}
-            <div className="lg:col-span-7">
-              <div className="inline-flex items-center gap-2 rounded-full bg-brand-50 px-3.5 py-1.5 text-xs font-semibold text-brand-700 ring-1 ring-inset ring-brand-200/80 dark:bg-brand-950/60 dark:text-brand-300 dark:ring-brand-800/60">
-                <Sparkles className="h-3.5 w-3.5" />
-                <span>{t('landing.hero.badge')}</span>
-              </div>
-
-              <h1 className="mt-5 font-display text-3xl font-bold leading-[1.12] tracking-tight text-ink-950 dark:text-white sm:text-5xl lg:text-[3.35rem]">
-                {t('landing.hero.headline')}{' '}
-                <span className="bg-gradient-to-r from-brand-600 to-brand-400 bg-clip-text text-transparent">
-                  {t('landing.hero.headlineAccent')}
-                </span>
-              </h1>
-
-              <p className="mt-5 max-w-2xl text-base leading-relaxed text-ink-600 dark:text-slate-300 sm:text-lg">
-                {t('landing.hero.sub')}
-              </p>
-
-              <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
-                <Button
-                  size="lg"
-                  variant="primary"
-                  loading={signingIn}
-                  onClick={handleGoogleStart}
-                  className="shadow-glow"
-                >
-                  {!signingIn && (
-                    <span className="flex h-6 w-6 items-center justify-center rounded-full bg-white">
-                      <GoogleMark />
-                    </span>
-                  )}
-                  {t('landing.hero.ctaPrimary')}
-                </Button>
-
-                <Button
-                  size="lg"
-                  variant="secondary"
-                  onClick={handleOpenDemo}
-                  className="!ring-ink-300 hover:!ring-brand-300 dark:ring-brand-500/30"
-                >
-                  <Building2 className="h-4 w-4 text-brand-600 dark:text-brand-300" aria-hidden="true" />
-                  {t('landing.demo.launchOwner')}
-                </Button>
-                <Button
-                  size="lg"
-                  variant="secondary"
-                  onClick={handleOpenDevDemo}
-                  className="!ring-ink-300 hover:!ring-brand-300 dark:ring-brand-500/30"
-                >
-                  <Code2 className="h-4 w-4 text-sky-600 dark:text-sky-300" aria-hidden="true" />
-                  {t('landing.demo.launchDev')}
-                </Button>
-              </div>
-
-              <ul className="mt-8 grid grid-cols-1 gap-2.5 text-sm text-ink-600 dark:text-slate-300 sm:grid-cols-3">
-                {[t('landing.hero.trust1'), t('landing.hero.trust2'), t('landing.hero.trust3')].map((item) => (
-                  <li key={item} className="flex items-center gap-2">
-                    <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-emerald-50 text-emerald-600 ring-1 ring-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-400 dark:ring-emerald-800/60">
-                      <Check className="h-3 w-3" />
-                    </span>
-                    <span className="text-xs font-medium text-ink-700 dark:text-slate-300">{item}</span>
-                  </li>
-                ))}
-              </ul>
+          <div className="mx-auto max-w-3xl text-center">
+            <div className="animate-story-enter inline-flex items-center gap-2 rounded-full bg-brand-50 px-3.5 py-1.5 text-xs font-semibold text-brand-700 ring-1 ring-inset ring-brand-200/80 dark:bg-brand-950/60 dark:text-brand-300 dark:ring-brand-800/60">
+              <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{t('landing.story.kicker')}</span>
             </div>
+            <h1
+              id="hero-title"
+              className="animate-story-enter mt-5 font-display text-3xl font-bold leading-[1.12] tracking-tight text-ink-950 sm:text-5xl lg:text-[3.35rem] dark:text-white"
+              style={{ animationDelay: '80ms' }}
+            >
+              {t('landing.story.headline')}
+            </h1>
+            <p
+              className="animate-story-enter mx-auto mt-4 max-w-2xl text-base leading-relaxed text-ink-600 sm:text-lg dark:text-slate-300"
+              style={{ animationDelay: '160ms' }}
+            >
+              {t('landing.story.sub')}
+            </p>
+          </div>
 
-            {/* Interactive Embedded Mobile Mockup */}
-            <div id="live-preview" className="scroll-mt-24 lg:col-span-5">
-              <InteractiveDemoMockup onOpenOwnerDemo={handleOpenDemo} onOpenDevDemo={handleOpenDevDemo} />
-            </div>
+          <div className="animate-story-enter mx-auto mt-8 max-w-5xl" style={{ animationDelay: '240ms' }}>
+            <DualStoryStage />
+          </div>
+
+          <div className="mx-auto mt-6 flex max-w-5xl flex-col items-stretch gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-center">
+            <Button size="lg" variant="primary" icon={Building2} onClick={handleOpenDemo} className="shadow-glow">
+              {t('landing.demo.launchOwner')}
+            </Button>
+            <Button size="lg" variant="secondary" icon={Code2} onClick={handleOpenDevDemo} className="!ring-ink-300 hover:!ring-brand-300 dark:ring-brand-500/30">
+              {t('landing.demo.launchDev')}
+            </Button>
+            <button
+              type="button"
+              onClick={() => setPilotModalPlan('solo')}
+              className="inline-flex items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-sm font-semibold text-brand-700 underline-offset-4 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 dark:text-brand-300"
+            >
+              <Rocket className="h-4 w-4" aria-hidden="true" />
+              {t('landing.story.pilotLink')}
+            </button>
           </div>
         </div>
       </section>
 
-      {/* How It Works (3-Step Visual Flow) */}
-      <section id="how-it-works" className="scroll-mt-20 border-y border-ink-200/70 bg-white py-16 dark:border-slate-800 dark:bg-slate-900/60 sm:py-24">
-        <div className="mx-auto max-w-6xl px-4 sm:px-6">
-          <div className="mx-auto max-w-2xl text-center">
-            <Badge tone="brand">{t('landing.how.badge')}</Badge>
-            <h2 className="mt-3 font-display text-2xl font-bold tracking-tight text-ink-950 dark:text-white sm:text-4xl">
-              {t('landing.how.title')}
-            </h2>
-            <p className="mt-3 text-base text-ink-500 dark:text-slate-400">{t('landing.how.sub')}</p>
-          </div>
+      {/* Section 2 — Live interactive cellphone demo (shared Owner/Developer state) */}
+      <LiveDemoSection onOpenOwnerDemo={handleOpenDemo} onOpenDevDemo={handleOpenDevDemo} />
 
-          <div className="mt-12 grid grid-cols-1 gap-6 md:grid-cols-3">
-            {steps.map(({ num, tag, title, desc, icon: Icon, accent }) => (
-              <div
-                key={num}
-                className="relative flex flex-col rounded-3xl bg-ink-50/70 p-6 ring-1 ring-inset ring-ink-200/80 transition hover:bg-white hover:shadow-card dark:bg-slate-900 dark:ring-slate-800 dark:hover:bg-slate-800/80"
-              >
-                <div className="flex items-center justify-between">
-                  <span className={cn('flex h-11 w-11 items-center justify-center rounded-2xl ring-1 ring-inset', accent)}>
-                    <Icon className="h-5 w-5" />
-                  </span>
-                  <span className="font-mono text-2xl font-bold text-ink-200 dark:text-slate-700">{num}</span>
-                </div>
-                <p className="mt-5 text-xs font-semibold uppercase tracking-wider text-brand-600 dark:text-brand-400">{tag}</p>
-                <h3 className="mt-1.5 font-display text-lg font-bold text-ink-900 dark:text-slate-100">{title}</h3>
-                <p className="mt-2 text-sm leading-relaxed text-ink-600 dark:text-slate-400">{desc}</p>
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* The Vision Section */}
-      <section id="vision" className="scroll-mt-20 py-16 sm:py-24">
-        <div className="mx-auto max-w-6xl px-4 sm:px-6">
-          <div className="overflow-hidden rounded-[2rem] bg-gradient-to-br from-ink-950 via-ink-900 to-brand-950 p-7 text-white shadow-elevated sm:p-12">
-            <div className="grid grid-cols-1 gap-10 lg:grid-cols-12 lg:items-center">
-              <div className="lg:col-span-7">
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 text-xs font-semibold uppercase tracking-wider text-brand-300 ring-1 ring-inset ring-white/15">
-                  {t('landing.vision.badge')}
-                </span>
-                <h2 className="mt-4 font-display text-2xl font-bold leading-tight text-white sm:text-4xl">
-                  {t('landing.vision.title')}
-                </h2>
-                <p className="mt-4 text-base font-medium leading-relaxed text-brand-100 sm:text-lg">
-                  {t('landing.vision.lead')}
-                </p>
-                <p className="mt-4 text-sm leading-relaxed text-ink-300 sm:text-base">{t('landing.vision.p1')}</p>
-                <p className="mt-3 text-sm leading-relaxed text-ink-300 sm:text-base">{t('landing.vision.p2')}</p>
-              </div>
-
-              <div className="space-y-4 lg:col-span-5">
-                {visionPillars.map(({ icon: Icon, title, desc }) => (
-                  <div
-                    key={title}
-                    className="rounded-2xl bg-white/5 p-4 ring-1 ring-inset ring-white/10 backdrop-blur-sm"
-                  >
-                    <div className="flex items-start gap-3.5">
-                      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand-500/20 text-brand-300 ring-1 ring-brand-400/30">
-                        <Icon className="h-5 w-5" />
-                      </span>
-                      <div>
-                        <h3 className="font-display text-base font-semibold text-white">{title}</h3>
-                        <p className="mt-1 text-xs leading-relaxed text-ink-300 sm:text-sm">{desc}</p>
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
+      {/* Section 3 — Trust & architecture strip */}
+      <TrustStrip />
 
       {/* 5-Tier Pricing Section + active 30-Day Pilot banner */}
       <section id="pricing" className="scroll-mt-20 border-t border-ink-200/70 bg-white py-16 dark:border-slate-800 dark:bg-slate-900/60 sm:py-24">
@@ -609,7 +487,7 @@ export function LandingPage() {
               Security
             </Link>
             <button type="button" onClick={handleOpenDemo} className="hover:text-brand-600 dark:hover:text-brand-400">
-              {t('landing.nav.tryDemo')}
+              {t('landing.demo.launchOwner')}
             </button>
             <Link to="/signin" className="font-semibold text-brand-600 hover:text-brand-700 dark:text-brand-400 dark:hover:text-brand-300">
               {t('landing.nav.signIn')}
@@ -628,5 +506,46 @@ export function LandingPage() {
       />
       <CryptoSupportModal open={cryptoOpen} onClose={() => setCryptoOpen(false)} />
     </div>
+  );
+}
+
+/** Section 2: the shared-state cellphone demo with a short explanation of how both views stay in sync. */
+function LiveDemoSection({ onOpenOwnerDemo, onOpenDevDemo }) {
+  const { t } = useLanguage();
+  const [ref, inView] = useInView();
+  const points = [
+    { icon: Code2, text: t('landing.live.point1') },
+    { icon: Building2, text: t('landing.live.point2') },
+    { icon: Play, text: t('landing.live.point3') },
+  ];
+  return (
+    <section
+      id="live-preview"
+      aria-labelledby="live-title"
+      className="scroll-mt-20 border-y border-ink-200/70 bg-white py-14 sm:py-20 dark:border-slate-800 dark:bg-slate-900/60"
+    >
+      <div ref={ref} className="mx-auto grid max-w-6xl grid-cols-1 items-center gap-10 px-4 sm:px-6 lg:grid-cols-12">
+        <div className="story-reveal lg:col-span-6" data-inview={inView}>
+          <Badge tone="brand">{t('landing.live.badge')}</Badge>
+          <h2 id="live-title" className="mt-3 font-display text-2xl font-bold tracking-tight text-ink-950 sm:text-4xl dark:text-white">
+            {t('landing.live.title')}
+          </h2>
+          <p className="mt-3 text-base leading-relaxed text-ink-600 dark:text-slate-300">{t('landing.live.sub')}</p>
+          <ul className="mt-6 space-y-3">
+            {points.map(({ icon: Icon, text }) => (
+              <li key={text} className="flex items-start gap-3">
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand-600 ring-1 ring-inset ring-brand-200 dark:bg-brand-500/15 dark:text-brand-300 dark:ring-brand-500/30">
+                  <Icon className="h-4 w-4" aria-hidden="true" />
+                </span>
+                <span className="pt-1 text-sm leading-relaxed text-ink-700 dark:text-slate-300">{text}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+        <div className="story-reveal lg:col-span-6" data-inview={inView} style={{ transitionDelay: inView ? '150ms' : '0ms' }}>
+          <InteractiveDemoMockup onOpenOwnerDemo={onOpenOwnerDemo} onOpenDevDemo={onOpenDevDemo} />
+        </div>
+      </div>
+    </section>
   );
 }
