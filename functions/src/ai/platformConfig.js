@@ -29,13 +29,34 @@ export const RECOMMENDED_STAGE_MODELS = {
   },
 };
 
+/**
+ * Paid-tier fleet (solo / studio / team / enterprise while monthly quota remains): fast, uncapped, low-cost OpenRouter
+ * production models sent as one native `models` fallback array per stage (~$0.002–$0.005 per 3-call Council run).
+ */
+export const RECOMMENDED_PAID_STAGE_MODELS = {
+  drafter: {
+    primary: 'openrouter:meta-llama/llama-4-scout',
+    fallbacks: ['openrouter:mistralai/mistral-small-3.2-24b-instruct', 'openrouter:deepseek/deepseek-chat-v3.1'],
+  },
+  critics: {
+    primary: 'openrouter:deepseek/deepseek-chat-v3.1',
+    fallbacks: ['openrouter:mistralai/mistral-small-3.2-24b-instruct', 'openrouter:meta-llama/llama-4-scout'],
+  },
+  leadEditor: {
+    primary: 'openrouter:mistralai/mistral-small-3.2-24b-instruct',
+    fallbacks: ['openrouter:meta-llama/llama-4-scout', 'openrouter:deepseek/deepseek-chat-v3.1'],
+  },
+};
+
 const CACHE_TTL_MS = 60_000;
 let keysCache = { expiresAt: 0, data: null };
 let stageModelsCache = { expiresAt: 0, data: null };
+let paidStageModelsCache = { expiresAt: 0, data: null };
 
 export function clearPlatformConfigCache() {
   keysCache = { expiresAt: 0, data: null };
   stageModelsCache = { expiresAt: 0, data: null };
+  paidStageModelsCache = { expiresAt: 0, data: null };
 }
 
 function isValidKey(val) {
@@ -63,10 +84,10 @@ export function parseModelSpec(spec, defaultProvider = 'openrouter') {
   return { provider: defaultProvider, model: str };
 }
 
-export function sanitizeStageModels(raw = {}) {
+export function sanitizeStageModels(raw = {}, recommended = RECOMMENDED_STAGE_MODELS) {
   const out = {};
   for (const stage of STAGE_IDS) {
-    const rec = RECOMMENDED_STAGE_MODELS[stage];
+    const rec = recommended[stage];
     const entry = raw?.[stage];
     const primary = typeof entry?.primary === 'string' && entry.primary.trim()
       ? entry.primary.trim().slice(0, 160)
@@ -213,16 +234,32 @@ export async function getGlobalStageModels({ firestore = db, bypassCache = false
   }
 }
 
-export async function saveGlobalStageModels({ stageModels, firestore = db }) {
-  const cleaned = sanitizeStageModels(stageModels);
+/**
+ * Loads global paid-fleet stage chains (`platformConfig/aiDefaults.paidStageModels`, 60s cache),
+ * falling back to `RECOMMENDED_PAID_STAGE_MODELS`.
+ */
+export async function getGlobalPaidStageModels({ firestore = db, bypassCache = false } = {}) {
+  if (!bypassCache && paidStageModelsCache.data && Date.now() < paidStageModelsCache.expiresAt) {
+    return paidStageModelsCache.data;
+  }
+  try {
+    const snap = await firestore.doc('platformConfig/aiDefaults').get();
+    const data = sanitizeStageModels(snap.exists ? snap.data()?.paidStageModels || {} : {}, RECOMMENDED_PAID_STAGE_MODELS);
+    paidStageModelsCache = { expiresAt: Date.now() + CACHE_TTL_MS, data };
+    return data;
+  } catch (err) {
+    logger.warn('Could not read paid stage models; using recommended paid fleet', { error: err.message });
+    return sanitizeStageModels({}, RECOMMENDED_PAID_STAGE_MODELS);
+  }
+}
+
+/** Saves the free fleet (`stageModels`) and/or paid fleet (`paidStageModels`); omitted fleets are left unchanged. */
+export async function saveGlobalStageModels({ stageModels = null, paidStageModels = null, firestore = db }) {
   const now = Date.now();
-  await firestore.doc('platformConfig/aiDefaults').set(
-    {
-      stageModels: cleaned,
-      updatedAt: now,
-    },
-    { merge: true },
-  );
+  const patch = { updatedAt: now };
+  if (stageModels) patch.stageModels = sanitizeStageModels(stageModels);
+  if (paidStageModels) patch.paidStageModels = sanitizeStageModels(paidStageModels, RECOMMENDED_PAID_STAGE_MODELS);
+  await firestore.doc('platformConfig/aiDefaults').set(patch, { merge: true });
   clearPlatformConfigCache();
-  return cleaned;
+  return patch.stageModels || patch.paidStageModels;
 }

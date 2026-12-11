@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Copy, Check, LogOut, RotateCcw, Users, Trash2, Link as LinkIcon, Building2, UserPlus, Share2, Languages, User, Phone, Mail, MessageCircle, ShieldCheck, Lock, Sun, Moon, Monitor } from 'lucide-react';
 import { backend } from '@/lib/data';
-import { ROLES, SELF_ASSIGNABLE_ROLES, MAX_LEAD_DEVS, countLeadDevs, roleMeta } from '@/lib/constants';
+import { ROLES, SELF_ASSIGNABLE_ROLES, countLeadDevs, roleMeta } from '@/lib/constants';
+import { getMaxLeadDevs } from '@/lib/plans';
 import { invitableRoles } from '@shared/roles.js';
 import { isValidEmail, isValidWhatsapp, mailtoLink, normalizeEmail, normalizeWhatsapp, whatsappLink } from '@/lib/contact';
 import { useAuth } from '@/context/AuthContext';
@@ -16,6 +17,7 @@ import { useWorkspacePresence, PresenceBadge } from '@/hooks/usePresence';
 import { PageHeader } from '@/components/layout/AppShell';
 import { AuditLogList } from '@/components/settings/AuditLogList';
 import { AiCouncilSettingsCard } from '@/components/settings/AiCouncilSettingsCard';
+import { PlanBillingCard } from '@/components/settings/PlanBillingCard';
 import { GitHubConnection } from '@/components/settings/GitHubConnection';
 import { DeleteProjectSheet, DeletionRequestBanner } from '@/components/settings/DeleteProjectSheet';
 import { MemberProfileSheet } from '@/components/settings/MemberProfileSheet';
@@ -51,7 +53,7 @@ const GITHUB_ERRORS = {
 export function SettingsPage() {
   const { user, signOut, updateUserProfile } = useAuth();
   const { workspaces, workspace, workspaceId, role, isOwner, isLeadDev, isAdmin, isDeveloper, switchWorkspace } = useWorkspace();
-  const { effectivePlan, canInviteMoreMembers } = usePlan();
+  const { effectivePlan, workspacePlan, canInviteMoreMembers } = usePlan();
   const { lang, setLang, t } = useLanguage();
   const { theme, setTheme } = useTheme();
   const toast = useToast();
@@ -238,7 +240,8 @@ export function SettingsPage() {
 
   const members = Object.entries(workspace?.members || {});
   const leadDevCount = countLeadDevs(workspace?.members);
-  const leadDevLimitReached = leadDevCount >= MAX_LEAD_DEVS;
+  const maxLeadDevs = getMaxLeadDevs(workspacePlan);
+  const leadDevLimitReached = leadDevCount >= maxLeadDevs;
   const hasOwner = Boolean(workspace?.ownerId) || Object.values(workspace?.members || {}).includes('owner');
   const allowedInviteRoles = invitableRoles(role);
   const canInvite = allowedInviteRoles.length > 0;
@@ -470,6 +473,8 @@ export function SettingsPage() {
         </Section>
       )}
 
+      {(isAdmin || isDeveloper) && <PlanBillingCard />}
+
       <Section
         title={t('settings.teamInvites')}
         description={canInvite ? t('settings.teamInvitesCanDesc') : t('settings.teamInvitesReadDesc')}
@@ -487,9 +492,13 @@ export function SettingsPage() {
                     <p className="mt-0.5 text-xs leading-relaxed text-slate-600 dark:text-slate-400">{t('plan.memberLimitDesc')}</p>
                   </div>
                 </div>
-                <Badge tone="brand" icon={Lock}>
-                  {t('plan.proComingSoonBadge')}
-                </Badge>
+                <a
+                  href="#billing"
+                  className="inline-flex items-center gap-1.5 rounded-full bg-brand-50 px-2.5 py-0.5 text-xs font-medium text-brand-700 ring-1 ring-inset ring-brand-200 hover:bg-brand-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 dark:bg-brand-950/60 dark:text-brand-300 dark:ring-brand-800/60"
+                >
+                  <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+                  {t('billing.seeUpgrades')}
+                </a>
               </div>
             ) : (
               <div className="flex flex-wrap items-center gap-2">
@@ -565,7 +574,7 @@ export function SettingsPage() {
 
         {isAdmin && (
           <p className="mb-3 rounded-xl bg-slate-50 px-3.5 py-2.5 text-xs text-slate-600 ring-1 ring-inset ring-slate-200 dark:bg-slate-800/80 dark:text-slate-300 dark:ring-slate-700">
-            {t('settings.leadDevLimitNote', { count: leadDevCount })}
+            {t('settings.leadDevLimitNote', { count: leadDevCount, max: Number.isFinite(maxLeadDevs) ? maxLeadDevs : '∞' })}
           </p>
         )}
 

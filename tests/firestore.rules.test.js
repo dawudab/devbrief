@@ -188,7 +188,8 @@ describe('workspace documents, 5-role RBAC & invites', () => {
     await assertFails(updateDoc(doc(as(INVESTOR_A), `workspaces/A/members/${INVESTOR_A}`), { role: 'owner' }));
   });
 
-  test('maximum of 3 lead_dev members per workspace is enforced', async () => {
+  test('Studio plan: maximum of 3 lead_dev members per workspace is enforced', async () => {
+    await env.withSecurityRulesDisabled((ctx) => updateDoc(doc(ctx.firestore(), 'workspaces/A'), { plan: 'studio' }));
     const ownerDb = as(OWNER_A);
     // Workspace A starts with 1 lead_dev (LEAD_A). Promoting DEV_A (2nd) and TEAM_A (3rd) succeeds.
     await assertSucceeds(updateDoc(doc(ownerDb, 'workspaces/A'), { [`members.${DEV_A}`]: 'lead_dev' }));
@@ -199,6 +200,52 @@ describe('workspace documents, 5-role RBAC & invites', () => {
     // Attempting to promote a 4th member (INVESTOR_A) to lead_dev fails on both workspace doc and member subcollection doc
     await assertFails(updateDoc(doc(ownerDb, 'workspaces/A'), { [`members.${INVESTOR_A}`]: 'lead_dev' }));
     await assertFails(updateDoc(doc(ownerDb, `workspaces/A/members/${INVESTOR_A}`), { role: 'lead_dev' }));
+  });
+
+  test('Free plan allows 1 lead_dev; Team allows 5; legacy over-cap workspaces can still edit other roles', async () => {
+    const ownerDb = as(OWNER_A);
+    // Free (no plan field): LEAD_A already fills the single Lead Dev seat.
+    await assertFails(updateDoc(doc(ownerDb, 'workspaces/A'), { [`members.${DEV_A}`]: 'lead_dev' }));
+    await assertFails(updateDoc(doc(ownerDb, `workspaces/A/members/${DEV_A}`), { role: 'lead_dev' }));
+    // Non-lead role changes still work on a Free workspace.
+    await assertSucceeds(updateDoc(doc(ownerDb, 'workspaces/A'), { [`members.${DEV_A}`]: 'investor' }));
+
+    // Legacy free workspace that already has 3 Lead Devs: unrelated role edits still allowed, no 4th Lead Dev.
+    await env.withSecurityRulesDisabled((ctx) =>
+      updateDoc(doc(ctx.firestore(), 'workspaces/A'), { [`members.${TEAM_A}`]: 'lead_dev', [`members.${DEV_A}`]: 'lead_dev' }),
+    );
+    await assertSucceeds(updateDoc(doc(ownerDb, 'workspaces/A'), { [`members.${INVESTOR_A}`]: 'team_member' }));
+    await assertFails(updateDoc(doc(ownerDb, 'workspaces/A'), { [`members.${INVESTOR_A}`]: 'lead_dev' }));
+
+    // Team plan: 4th and 5th Lead Dev allowed.
+    await env.withSecurityRulesDisabled((ctx) => updateDoc(doc(ctx.firestore(), 'workspaces/A'), { plan: 'team' }));
+    await assertSucceeds(updateDoc(doc(ownerDb, 'workspaces/A'), { [`members.${INVESTOR_A}`]: 'lead_dev' }));
+  });
+
+  test('clients can never write workspace plan or Stripe billing fields', async () => {
+    for (const uid of [OWNER_A, LEAD_A, DEV_A, TEAM_A]) {
+      const db = as(uid);
+      await assertFails(updateDoc(doc(db, 'workspaces/A'), { plan: 'studio' }));
+      await assertFails(updateDoc(doc(db, 'workspaces/A'), { plan: 'enterprise' }));
+      await assertFails(updateDoc(doc(db, 'workspaces/A'), { stripeCustomerId: 'cus_x' }));
+      await assertFails(updateDoc(doc(db, 'workspaces/A'), { stripeSubscriptionId: 'sub_x', subscriptionStatus: 'active' }));
+      await assertFails(updateDoc(doc(db, 'workspaces/A'), { paidModelsEnabled: true }));
+    }
+    // Owner rename alongside a plan change is rejected as a whole.
+    await assertFails(updateDoc(doc(as(OWNER_A), 'workspaces/A'), { name: 'Renamed', plan: 'team' }));
+    await assertSucceeds(updateDoc(doc(as(OWNER_A), 'workspaces/A'), { name: 'Renamed' }));
+
+    // Creating a workspace with a paid plan or Stripe fields fails.
+    const base = { name: 'New WS', ownerId: 'new-user', members: { 'new-user': 'owner' }, profiles: { 'new-user': {} }, ticketCounter: 0, github: null, createdAt: serverTimestamp() };
+    const newDb = as('new-user');
+    await assertFails(setDoc(doc(newDb, 'workspaces/N_PAID'), { ...base, plan: 'solo' }));
+    await assertFails(setDoc(doc(newDb, 'workspaces/N_STRIPE'), { ...base, plan: 'free', stripeCustomerId: 'cus_x' }));
+    await assertSucceeds(setDoc(doc(newDb, 'workspaces/N_FREE'), { ...base, plan: 'free' }));
+
+    // Stripe index collections are server-only.
+    await assertFails(getDoc(doc(as(OWNER_A), 'stripeCustomers/cus_x')));
+    await assertFails(setDoc(doc(as(OWNER_A), 'stripeCustomers/cus_x'), { workspaceId: 'A' }));
+    await assertFails(setDoc(doc(as(OWNER_A), 'stripeEvents/evt_x'), { type: 'x' }));
   });
 
   test('only lead_dev can modify the master repo connection; only owner can rename workspace', async () => {
@@ -516,7 +563,7 @@ describe('server-only collections', () => {
   });
 });
 
-describe('3-tier plans, suspended accounts & super-admin security', () => {
+describe('5-tier plans, suspended accounts & super-admin security', () => {
   const asSuperAdmin = () => env.authenticatedContext('devsync-super-admin', { admin: true }).firestore();
 
   test('non-admin users cannot escalate their own plan or status on users/{uid}', async () => {
@@ -538,9 +585,10 @@ describe('3-tier plans, suspended accounts & super-admin security', () => {
         workspaceIds: ['A'],
       }),
     );
-    // Escalating own plan to pro or agency strictly fails
-    await assertFails(updateDoc(doc(userDb, `users/${OWNER_A}`), { plan: 'pro' }));
-    await assertFails(updateDoc(doc(userDb, `users/${OWNER_A}`), { plan: 'agency' }));
+    // Escalating own plan to any paid tier (or legacy pro/agency) strictly fails
+    for (const plan of ['solo', 'studio', 'team', 'enterprise', 'pro', 'agency']) {
+      await assertFails(updateDoc(doc(userDb, `users/${OWNER_A}`), { plan }));
+    }
     await assertFails(setDoc(doc(as(OWNER_B), `users/${OWNER_B}`), { workspaceIds: ['B'], plan: 'pro', status: 'active' }));
     await assertFails(setDoc(doc(as(OWNER_B), `users/${OWNER_B}`), { workspaceIds: ['B'], plan: 'free', status: 'suspended' }));
     // Deleting own user doc fails for non-admin

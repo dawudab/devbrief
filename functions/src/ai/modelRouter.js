@@ -1,5 +1,5 @@
 import { logger } from 'firebase-functions';
-import { RECOMMENDED_STAGE_MODELS, parseModelSpec } from './platformConfig.js';
+import { RECOMMENDED_PAID_STAGE_MODELS, RECOMMENDED_STAGE_MODELS, parseModelSpec } from './platformConfig.js';
 
 export const COUNCIL_ROLES = [
   'drafter',
@@ -20,6 +20,8 @@ export const STAGE_MAX_TOKENS = {
 };
 
 export const CANDIDATE_TIMEOUT_MS = 30_000;
+/** Max models per OpenRouter native `models` fallback request (paid chain, then free chain, as separate batches). */
+export const MAX_NATIVE_FALLBACK_MODELS = 3;
 export const OPENROUTER_FREE_MODEL = 'openrouter/free';
 export const OPENCODE_FREE_MODELS = ['deepseek-v4.1-flash-free', 'nemotron-3-ultra-free', 'beam-free'];
 
@@ -128,8 +130,20 @@ function defaultModelFor(provider, role, complexity, defaults) {
  * `RECOMMENDED_STAGE_MODELS`. Never includes Gemini or OpenCode in default free chains.
  */
 export function getRoleFreeFleetCandidates(role, defaults = {}, env = process.env) {
+  return fleetCandidates(role, defaults?.stageModels, RECOMMENDED_STAGE_MODELS, 'free_fallback', defaults, env);
+}
+
+/**
+ * Paid-tier fleet (solo / studio / team / enterprise under quota): editable via `platformConfig/aiDefaults.paidStageModels`,
+ * defaulting to Llama 4 Scout / DeepSeek V3.1 / Mistral Small 3.2. Billed as `managed_pool` (counts against quota).
+ */
+export function getRolePaidFleetCandidates(role, defaults = {}, env = process.env) {
+  return fleetCandidates(role, defaults?.paidStageModels, RECOMMENDED_PAID_STAGE_MODELS, 'managed_pool', defaults, env);
+}
+
+function fleetCandidates(role, configured, recommended, billingSource, defaults, env) {
   const stage = stageForRole(role);
-  const stageCfg = defaults?.stageModels?.[stage] || RECOMMENDED_STAGE_MODELS[stage];
+  const stageCfg = configured?.[stage] || recommended[stage];
   const rawSpecs = [stageCfg.primary, ...(stageCfg.fallbacks || [])].filter(Boolean);
 
   const out = [];
@@ -148,7 +162,7 @@ export function getRoleFreeFleetCandidates(role, defaults = {}, env = process.en
       model: parsed.model,
       apiKey: key.trim(),
       endpointUrl: '',
-      billingSource: 'free_fallback',
+      billingSource,
     });
   }
 
@@ -248,7 +262,13 @@ export function resolveRoleModel({
     };
   }
 
-  // 4. Paid Managed Pool — ONLY when Admin explicitly enabled `paidModelsEnabled: true` on this workspace
+  // 4a. Paid-tier fleet (solo / studio / team / enterprise, or paid models enabled) while monthly quota remains
+  if (keyContext?.paidFleet === true && !keyContext?.forceFreeFallback) {
+    const paidFleet = getRolePaidFleetCandidates(role, defaults, env);
+    if (paidFleet.length > 0) return { ...paidFleet[0], fallbackUsed: false };
+  }
+
+  // 4b. Legacy direct-provider managed pool — ONLY when Admin explicitly enabled `paidModelsEnabled: true`
   if (keyContext?.paidModelsEnabled === true && !keyContext?.forceFreeFallback) {
     const paidOrder = ['openai', 'anthropic', 'deepseek', 'gemini'];
     for (const p of paidOrder) {
@@ -577,10 +597,14 @@ async function invokeAdapterWithJsonRetry(adapter, args) {
   }
 }
 
-function buildStageFailoverChain({ role, excludeProvider, excludeModel, defaults, env }) {
+function buildStageFailoverChain({ role, excludeProvider, excludeModel, defaults, env, includePaidFleet = false }) {
   const seen = new Set([`${excludeProvider}:${excludeModel}`]);
   const candidates = [];
-  for (const item of getRoleFreeFleetCandidates(role, defaults, env)) {
+  // Paid tiers: rest of the paid chain first, then drop to the `:free` fleet so updates never stop.
+  const chain = includePaidFleet
+    ? [...getRolePaidFleetCandidates(role, defaults, env), ...getRoleFreeFleetCandidates(role, defaults, env)]
+    : getRoleFreeFleetCandidates(role, defaults, env);
+  for (const item of chain) {
     const id = `${item.provider}:${item.model}`;
     if (seen.has(id)) continue;
     seen.add(id);
@@ -672,6 +696,7 @@ export async function invokeRoleModel({
     excludeModel: resolved.model,
     defaults,
     env,
+    includePaidFleet: resolved.billingSource === 'managed_pool' && keyContext?.paidFleet === true,
   });
   const allCandidates = [resolved, ...failoverChain];
   const attempts = [];
@@ -689,9 +714,11 @@ export async function invokeRoleModel({
     if (canCollapseOpenRouter) {
       while (
         nextIdx < allCandidates.length &&
+        batch.length < MAX_NATIVE_FALLBACK_MODELS &&
         allCandidates[nextIdx].provider === 'openrouter' &&
         !allCandidates[nextIdx].endpointUrl &&
-        allCandidates[nextIdx].apiKey === head.apiKey
+        allCandidates[nextIdx].apiKey === head.apiKey &&
+        allCandidates[nextIdx].billingSource === head.billingSource
       ) {
         batch.push(allCandidates[nextIdx]);
         nextIdx += 1;

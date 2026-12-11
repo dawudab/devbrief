@@ -62,7 +62,7 @@ function resolveActiveBackend() {
  *
  * mode: 'firebase' | 'demo'
  * Roles:      'owner' | 'lead_dev' (max 3) | 'developer' | 'team_member' | 'investor'  (see shared/roles.js)
- * Plans:      'free' | 'pro' | 'agency', status: 'active' | 'suspended'                (see shared/plans.js)
+ * Plans:      'free' | 'solo' | 'studio' | 'team' | 'enterprise' (legacy 'pro'->'solo', 'agency'->'studio'), status: 'active' | 'suspended'                (see shared/plans.js)
  * Auth:       onAuthChange(cb), signInWithGoogle(), signInAsGuest(name), adminLogin({ username, password }), signOut(),
  *             ensureUserAccount(user), subscribeUserAccount(uid, cb),
  *             updateUserProfile(user, { displayName, title, whatsapp, email }, workspaceIds?)
@@ -98,6 +98,9 @@ function resolveActiveBackend() {
  *             syncGithubInstallation(wsId, installationId?, code?), disconnectGithub(wsId); subscribeWebhookLogs(wsId, cb).
  * Audit:      subscribeAuditLogs(wsId, cb) — lead_dev only, adminGetAuditLogs({ workspaceId?, action? }) — Super Admin only.
  * Pilot:      submitPilotRequest(data), adminGetPilotRequests() — Super Admin only.
+ * Billing:    createStripeCheckoutSession({ workspaceId, plan: 'solo'|'studio'|'team', successUrl, cancelUrl }) -> { url },
+ *             createStripePortalSession({ workspaceId, returnUrl }) -> { url } — owner / lead_dev only. Demo Mode simulates
+ *             a successful checkout locally (plan + subscriptionStatus updated, no network).
  * Admin:      adminGetDashboard(), adminGetAuditLogs(filters?), adminGetPilotRequests(), adminSetUserPlan(uid, plan), adminSetUserStatus(uid, status),
  *             adminDeleteUser(uid), adminDeleteWorkspace(wsId), adminAddWorkspaceMember(data), adminUpdateMemberRole(data),
  *             adminRemoveWorkspaceMember(data), adminManageInvites(data), adminSetWorkspacePlan(data),

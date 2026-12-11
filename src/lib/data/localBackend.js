@@ -19,15 +19,20 @@ import {
   ACCOUNT_STATUSES,
   canAddWorkspaceMember,
   canCreateWorkspace,
-  getPlanEntitlements,
+  getMonthlyAiQuota,
   normalizeAccountStatus,
   normalizePlan,
+  planLimitMessage,
   resolveEffectivePlan,
+  SELF_SERVE_PLAN_IDS,
 } from '@shared/plans.js';
 import { normalizeEmail, normalizeWhatsapp } from '@/lib/contact';
 import { store } from './localStore';
 import { buildDemoSeed, DEMO_PERSONAS } from './demoSeed';
 import { generateId, generateInviteCode, generateShortInviteCode } from './ids';
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const PILOT_PLAN_INTERESTS = ['pilot_30_day', 'solo', 'studio', 'team', 'enterprise', 'pro', 'agency'];
 
 const PERSONA_KEY = 'devsync:demo-persona';
 const DEMO_PROFILES_KEY = 'devsync:demo-profiles';
@@ -375,14 +380,11 @@ export function createLocalBackend() {
     async createWorkspace(user, name, creatorRole = 'owner', extras = {}) {
       const userDoc = assertActiveAccount(user.uid);
       const userPlan = normalizePlan(userDoc?.plan);
-      const limits = getPlanEntitlements(userPlan);
       const existingOwnedCount = store
         .list('workspaces')
         .filter((w) => w.members?.[user.uid] === 'owner' || w.members?.[user.uid] === 'lead_dev').length;
       if (!canCreateWorkspace(userPlan, existingOwnedCount)) {
-        throw new Error(
-          `Free Plan Limit (${existingOwnedCount}/${limits.maxWorkspaces} Workspace) — Pro ($20/mo) Coming Soon`,
-        );
+        throw new Error(planLimitMessage(userPlan, 'workspaces'));
       }
 
       const role = creatorRoleFor(creatorRole);
@@ -1240,12 +1242,11 @@ export function createLocalBackend() {
     async getWorkspaceAiQuota(wsId) {
       const { ws } = assertMember(wsId, TECH_ROLES);
       const plan = effectiveWorkspacePlan(ws);
-      const limits = { free: 15, pro: 150, agency: 600 };
-      const limit = limits[plan] || 15;
+      const limit = getMonthlyAiQuota(plan);
       const now = new Date();
       const month = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}`;
       const usage = store.get(`${wsPath(wsId)}/aiUsage/${month}`) || {
-        managedRunsUsed: plan === 'free' ? 8 : plan === 'pro' ? 42 : 118,
+        managedRunsUsed: { free: 8, solo: 42, studio: 118, team: 310, enterprise: 640 }[plan] ?? 8,
         freeFallbackRunsUsed: 2,
         byokRunsUsed: 3,
       };
@@ -1605,7 +1606,7 @@ export function createLocalBackend() {
         company: String(company || '').trim().slice(0, 120),
         contactType: contactType === 'whatsapp' ? 'whatsapp' : 'email',
         contact: String(contact || '').trim().slice(0, 140),
-        planInterest: ['pilot_30_day', 'pro', 'agency'].includes(planInterest) ? planInterest : 'pilot_30_day',
+        planInterest: PILOT_PLAN_INTERESTS.includes(planInterest) ? planInterest : 'pilot_30_day',
         notes: String(notes || '').trim().slice(0, 1000),
         status: 'new',
         createdAt: Date.now(),
@@ -1710,7 +1711,7 @@ export function createLocalBackend() {
         })
         .sort(byDesc('createdAt'));
 
-      const planBreakdown = { free: 0, pro: 0, agency: 0 };
+      const planBreakdown = { free: 0, solo: 0, studio: 0, team: 0, enterprise: 0 };
       let activeUsers = 0;
       let suspendedUsers = 0;
       for (const u of users) {
@@ -1933,6 +1934,48 @@ export function createLocalBackend() {
       throw new Error('Unsupported invite action');
     },
 
+    // ---- Stripe self-serve billing (Demo Mode: simulated checkout, no network / no charge) ----
+    async createStripeCheckoutSession({ workspaceId, plan, successUrl }) {
+      await delay(400);
+      const { ws, user } = assertMember(workspaceId, ['owner', 'lead_dev']);
+      if (plan === 'enterprise') throw new Error('Enterprise is custom-priced — contact sales.');
+      if (!SELF_SERVE_PLAN_IDS.includes(plan)) throw new Error(`Choose one of: ${SELF_SERVE_PLAN_IDS.join(', ')}`);
+      if (['active', 'trialing', 'past_due'].includes(ws.subscriptionStatus) && ws.stripeSubscriptionId) {
+        throw new Error('This workspace already has an active subscription. Use Manage Billing to change plans.');
+      }
+      const prevPlan = normalizePlan(ws.plan);
+      const suffix = generateId().slice(0, 12);
+      store.update(wsPath(workspaceId), {
+        plan,
+        stripeCustomerId: ws.stripeCustomerId || `cus_demo_${suffix}`,
+        stripeSubscriptionId: `sub_demo_${suffix}`,
+        subscriptionStatus: 'active',
+        paidModelsEnabled: true,
+        cancelAtPeriodEnd: false,
+        currentPeriodEnd: Date.now() + 30 * DAY_MS,
+        updatedAt: Date.now(),
+      });
+      auditLog(workspaceId, {
+        action: 'workspace.plan_changed',
+        actorUid: 'system:stripe',
+        actorName: 'Stripe (Demo)',
+        actorRole: 'system',
+        targetType: 'workspace',
+        targetId: workspaceId,
+        summary: `Plan changed from ${prevPlan} to ${plan} via Stripe checkout (demo) by ${user.displayName || user.uid}`,
+      });
+      const base = successUrl || `${window.location.origin}/settings?billing=success`;
+      const url = base.replace('{CHECKOUT_SESSION_ID}', `cs_demo_${suffix}`);
+      return { url, demo: true };
+    },
+
+    async createStripePortalSession({ workspaceId, returnUrl }) {
+      await delay(250);
+      const { ws } = assertMember(workspaceId, ['owner', 'lead_dev']);
+      if (!ws.stripeCustomerId) throw new Error('No billing account yet for this workspace. Upgrade first.');
+      return { url: returnUrl || `${window.location.origin}/settings?billing=portal`, demo: true };
+    },
+
     async adminSetWorkspacePlan({ workspaceId, plan }) {
       assertSuperAdmin();
       if (!PLAN_IDS.includes(plan)) throw new Error('Invalid subscription plan');
@@ -2093,21 +2136,27 @@ export function createLocalBackend() {
       return { ok: true, status: 200, latencyMs: 410, provider, model: model || 'openrouter/free', error: null };
     },
 
-    async adminUpdateGlobalRoleModels({ stageModels }) {
+    async adminUpdateGlobalRoleModels({ stageModels, paidStageModels } = {}) {
       assertSuperAdmin();
-      store.set('platformConfig/aiDefaults', { stageModels, updatedAt: Date.now() });
-      return { ok: true, stageModels };
+      const prev = store.get('platformConfig/aiDefaults') || {};
+      const next = {
+        ...prev,
+        ...(stageModels ? { stageModels } : {}),
+        ...(paidStageModels ? { paidStageModels } : {}),
+        updatedAt: Date.now(),
+      };
+      store.set('platformConfig/aiDefaults', next);
+      return { ok: true, stageModels: next.stageModels, paidStageModels: next.paidStageModels };
     },
 
     async adminGetAiUsageOverview() {
       assertSuperAdmin();
       const now = new Date();
       const month = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}`;
-      const limits = { free: 15, pro: 150, agency: 600 };
       const workspaces = store.list('workspaces').map((ws, i) => {
         const plan = normalizePlan(ws.plan);
         const quotaOverride = typeof ws.aiConfig?.quotaOverride === 'number' ? ws.aiConfig.quotaOverride : null;
-        const quotaLimit = quotaOverride != null ? quotaOverride : (limits[plan] || 15);
+        const quotaLimit = quotaOverride != null ? quotaOverride : getMonthlyAiQuota(plan);
         const u = store.get(`${wsPath(ws.id)}/aiUsage/${month}`) || {
           managedRunsUsed: i === 0 ? 0 : 4,
           freeFallbackRunsUsed: i === 0 ? 11 : 6,

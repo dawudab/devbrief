@@ -10,6 +10,7 @@ import { ALL_ROLES, MAX_LEAD_DEVS, countLeadDevs } from './shared/roles.js';
 import {
   ACCOUNT_STATUSES,
   PLAN_IDS,
+  getMaxLeadDevs,
   getMonthlyAiQuota,
   normalizeAccountStatus,
   normalizePlan,
@@ -20,15 +21,22 @@ import { getCouncilDefaults } from './pipeline.js';
 import { VAULT_PROVIDERS } from './ai/keyVault.js';
 import { pingProviderModel } from './ai/modelRouter.js';
 import {
+  RECOMMENDED_PAID_STAGE_MODELS,
   RECOMMENDED_STAGE_MODELS,
   deletePlatformApiKey,
   getDecryptedPlatformKeys,
+  getGlobalPaidStageModels,
   getGlobalStageModels,
   getPlatformKeyMetadata,
   saveGlobalStageModels,
   savePlatformApiKey,
 } from './ai/platformConfig.js';
 import { currentMonthKey } from './ai/quotas.js';
+
+/** Super Admin support tooling: the plan's Lead Dev limit, never below the legacy cap of MAX_LEAD_DEVS. */
+function supportLeadDevLimit(ws) {
+  return Math.max(MAX_LEAD_DEVS, getMaxLeadDevs(ws?.plan));
+}
 
 const SHORT_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 function generateAdminInviteCode() {
@@ -200,7 +208,7 @@ export const adminGetDashboard = onCall(opts, async (request) => {
     })
     .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
 
-  const planBreakdown = { free: 0, pro: 0, agency: 0 };
+  const planBreakdown = Object.fromEntries(PLAN_IDS.map((p) => [p, 0]));
   let activeUsers = 0;
   let suspendedUsers = 0;
   for (const u of users) {
@@ -452,8 +460,8 @@ export const adminAddWorkspaceMember = onCall(opts, async (request) => {
     if (!wsSnap.exists) throw new HttpsError('not-found', 'Workspace not found');
     const ws = wsSnap.data();
     const currentRole = ws.members?.[uid];
-    if (role === 'lead_dev' && currentRole !== 'lead_dev' && countLeadDevs(ws.members) >= MAX_LEAD_DEVS) {
-      throw new HttpsError('failed-precondition', `This workspace already has the maximum of ${MAX_LEAD_DEVS} Lead Developers.`);
+    if (role === 'lead_dev' && currentRole !== 'lead_dev' && countLeadDevs(ws.members) >= supportLeadDevLimit(ws)) {
+      throw new HttpsError('failed-precondition', `This workspace already has the maximum of ${supportLeadDevLimit(ws)} Lead Developers.`);
     }
     const patch = {
       [`members.${uid}`]: role,
@@ -521,8 +529,8 @@ export const adminUpdateMemberRole = onCall(opts, async (request) => {
     const ws = wsSnap.data();
     previousRole = ws.members?.[targetUid] || null;
     if (!previousRole) throw new HttpsError('not-found', 'Member not found in this workspace');
-    if (newRole === 'lead_dev' && previousRole !== 'lead_dev' && countLeadDevs(ws.members) >= MAX_LEAD_DEVS) {
-      throw new HttpsError('failed-precondition', `A workspace can have at most ${MAX_LEAD_DEVS} Lead Developers.`);
+    if (newRole === 'lead_dev' && previousRole !== 'lead_dev' && countLeadDevs(ws.members) >= supportLeadDevLimit(ws)) {
+      throw new HttpsError('failed-precondition', `A workspace can have at most ${supportLeadDevLimit(ws)} Lead Developers.`);
     }
     targetName = ws.profiles?.[targetUid]?.name || targetUid;
     const patch = { [`members.${targetUid}`]: newRole };
@@ -848,15 +856,18 @@ function buildEnvPlatformKeysMap() {
 export const adminGetPlatformAiConfig = onCall({ ...opts, secrets: AI_SECRETS }, async (request) => {
   requireSuperAdmin(request);
   const envKeys = buildEnvPlatformKeysMap();
-  const [keys, stageModels] = await Promise.all([
+  const [keys, stageModels, paidStageModels] = await Promise.all([
     getPlatformKeyMetadata({ envKeys }),
     getGlobalStageModels({ bypassCache: true }),
+    getGlobalPaidStageModels({ bypassCache: true }),
   ]);
   return {
     ok: true,
     keys,
     stageModels,
+    paidStageModels,
     recommendedStageModels: RECOMMENDED_STAGE_MODELS,
+    recommendedPaidStageModels: RECOMMENDED_PAID_STAGE_MODELS,
   };
 });
 
@@ -924,12 +935,20 @@ export const adminTestPlatformProvider = onCall(
 /** Super Admin: updates live global free-model stage chains in platformConfig/aiDefaults (no redeploy needed). */
 export const adminUpdateGlobalRoleModels = onCall(opts, async (request) => {
   requireSuperAdmin(request);
-  const { stageModels } = request.data || {};
-  if (!stageModels || typeof stageModels !== 'object') {
-    throw new HttpsError('invalid-argument', 'Provide a stageModels object');
+  const { stageModels = null, paidStageModels = null } = request.data || {};
+  const isObj = (v) => v && typeof v === 'object' && !Array.isArray(v);
+  if (!isObj(stageModels) && !isObj(paidStageModels)) {
+    throw new HttpsError('invalid-argument', 'Provide a stageModels (free fleet) and/or paidStageModels (paid fleet) object');
   }
-  const saved = await saveGlobalStageModels({ stageModels });
-  return { ok: true, stageModels: saved };
+  await saveGlobalStageModels({
+    stageModels: isObj(stageModels) ? stageModels : null,
+    paidStageModels: isObj(paidStageModels) ? paidStageModels : null,
+  });
+  const [savedFree, savedPaid] = await Promise.all([
+    getGlobalStageModels({ bypassCache: true }),
+    getGlobalPaidStageModels({ bypassCache: true }),
+  ]);
+  return { ok: true, stageModels: savedFree, paidStageModels: savedPaid };
 });
 
 /** Super Admin: aggregates current-month AI usage, fallback failure rates, and quota overrides across all workspaces. */

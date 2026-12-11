@@ -25,8 +25,15 @@ import { enforceFallbackPublicationInvariant } from './publication.js';
 import { buildCachedPresetSwitchPatch, snapshotActivePreset } from './shared/presetCache.js';
 import { normalizeGithubEvent } from './shared/github-events.js';
 import { getMasterRepo, masterRepoFields } from './shared/master-repo.js';
-import { ADMIN_ROLES, ALL_ROLES, MAX_LEAD_DEVS, TECH_ROLES, countLeadDevs, validateRoleAssignment } from './shared/roles.js';
-import { canAddWorkspaceMember, normalizeAccountStatus, resolveEffectivePlan } from './shared/plans.js';
+import { ADMIN_ROLES, ALL_ROLES, TECH_ROLES, countLeadDevs, validateRoleAssignment } from './shared/roles.js';
+import {
+  canAddLeadDev,
+  canAddWorkspaceMember,
+  getMaxLeadDevs,
+  normalizeAccountStatus,
+  planLimitMessage,
+  resolveEffectivePlan,
+} from './shared/plans.js';
 import { createSampleEvent } from './shared/sample-events.js';
 import {
   AI_SECRETS,
@@ -348,10 +355,10 @@ export const joinWorkspace = onCall(opts, async (request) => {
         const ownerSnap = ws.ownerId ? await tx.get(db.doc(`users/${ws.ownerId}`)) : null;
         const wsPlan = resolveEffectivePlan(ws.plan, ownerSnap?.data()?.plan);
         if (!canAddWorkspaceMember(wsPlan, Object.keys(ws.members || {}).length)) {
-          throw new HttpsError('failed-precondition', 'This Free workspace has reached its 3-member limit (Pro — Coming Soon)');
+          throw new HttpsError('failed-precondition', planLimitMessage(wsPlan, 'members'));
         }
-        if (assignedRole === 'lead_dev' && countLeadDevs(ws.members) >= MAX_LEAD_DEVS) {
-          throw new HttpsError('failed-precondition', `This workspace already has ${MAX_LEAD_DEVS} Lead Developers`);
+        if (assignedRole === 'lead_dev' && !canAddLeadDev(wsPlan, countLeadDevs(ws.members))) {
+          throw new HttpsError('failed-precondition', planLimitMessage(wsPlan, 'leadDevs'));
         }
         const patch = {
           [`members.${uid}`]: assignedRole,
@@ -389,7 +396,7 @@ export const joinWorkspace = onCall(opts, async (request) => {
       const ownerSnap = ws.ownerId ? await tx.get(db.doc(`users/${ws.ownerId}`)) : null;
       const wsPlan = resolveEffectivePlan(ws.plan, ownerSnap?.data()?.plan);
       if (!canAddWorkspaceMember(wsPlan, Object.keys(ws.members || {}).length)) {
-        throw new HttpsError('failed-precondition', 'This Free workspace has reached its 3-member limit (Pro — Coming Soon)');
+        throw new HttpsError('failed-precondition', planLimitMessage(wsPlan, 'members'));
       }
       tx.update(wsRef, {
         [`members.${uid}`]: 'developer',
@@ -422,11 +429,14 @@ export const updateMemberRole = onCall(opts, async (request) => {
     const wsSnap = await tx.get(ref);
     const freshWs = wsSnap.data();
     previousRole = freshWs?.members?.[targetUid] || null;
+    const ownerSnap = freshWs?.ownerId ? await tx.get(db.doc(`users/${freshWs.ownerId}`)) : null;
+    const wsPlan = resolveEffectivePlan(freshWs?.plan, ownerSnap?.data()?.plan);
     const error = validateRoleAssignment({
       members: freshWs?.members,
       actorUid: request.auth.uid,
       targetUid,
       newRole: role,
+      maxLeadDevs: getMaxLeadDevs(wsPlan),
     });
     if (error) throw new HttpsError('failed-precondition', error);
     tx.update(ref, { [`members.${targetUid}`]: role });

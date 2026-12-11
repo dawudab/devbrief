@@ -12,6 +12,7 @@ export const ALL_ROLES = ['owner', 'lead_dev', 'developer', 'team_member', 'inve
 export const SELF_ASSIGNABLE_ROLES = ['developer', 'team_member', 'investor'];
 export const ADMIN_ROLES = ['owner', 'lead_dev'];
 export const TECH_ROLES = ['lead_dev', 'developer'];
+/** Legacy default cap. Server code passes the plan's limit (shared/plans.js `maxLeadDevsPerWorkspace`) instead. */
 export const MAX_LEAD_DEVS = 3;
 
 export const countLeadDevs = (members = {}) => Object.values(members || {}).filter((r) => r === 'lead_dev').length;
@@ -30,9 +31,9 @@ export function invitableRoles(actorRole) {
 /**
  * Validates an admin assigning `newRole` to another member. Returns an error message or null.
  * Rules: only owner/lead_dev; never yourself; lead_dev cannot touch owners or grant owner;
- * at most MAX_LEAD_DEVS lead developers.
+ * at most `maxLeadDevs` lead developers (the workspace plan's limit; defaults to MAX_LEAD_DEVS).
  */
-export function validateRoleAssignment({ members, actorUid, targetUid, newRole }) {
+export function validateRoleAssignment({ members, actorUid, targetUid, newRole, maxLeadDevs = MAX_LEAD_DEVS }) {
   const actorRole = members?.[actorUid];
   const currentRole = members?.[targetUid];
   if (!ADMIN_ROLES.includes(actorRole)) return 'Only an Owner or Lead Developer can change roles';
@@ -42,8 +43,8 @@ export function validateRoleAssignment({ members, actorUid, targetUid, newRole }
   if (actorRole === 'lead_dev' && (currentRole === 'owner' || newRole === 'owner')) {
     return 'Only a Business Owner can grant or change the Owner role';
   }
-  if (newRole === 'lead_dev' && currentRole !== 'lead_dev' && countLeadDevs(members) >= MAX_LEAD_DEVS) {
-    return `A workspace can have at most ${MAX_LEAD_DEVS} Lead Developers`;
+  if (newRole === 'lead_dev' && currentRole !== 'lead_dev' && countLeadDevs(members) >= maxLeadDevs) {
+    return `This workspace's plan allows at most ${maxLeadDevs} Lead Developer${maxLeadDevs === 1 ? '' : 's'}. Upgrade to add more.`;
   }
   return null;
 }

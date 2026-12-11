@@ -18,6 +18,7 @@
     "rewrites": [
       { "source": "/api/github/webhook", "function": { "functionId": "githubWebhook", "region": "us-central1" } },
       { "source": "/api/github/setup", "function": { "functionId": "githubSetup", "region": "us-central1" } },
+      { "source": "/api/stripe/webhook", "function": { "functionId": "stripeWebhook", "region": "us-central1" } },
       { "source": "**", "destination": "/index.html" }
     ],
     "headers": [

@@ -7,7 +7,9 @@ import {
   PROVIDER_ADAPTERS,
   STAGE_MAX_TOKENS,
   extractJson,
+  MAX_NATIVE_FALLBACK_MODELS,
   getRoleFreeFleetCandidates,
+  getRolePaidFleetCandidates,
   invokeRoleModel,
   isAuthError,
   isQuotaOrBillingError,
@@ -22,16 +24,18 @@ import {
   saveMemberApiKey,
 } from '../src/ai/keyVault.js';
 import {
+  RECOMMENDED_PAID_STAGE_MODELS,
   RECOMMENDED_STAGE_MODELS,
   clearPlatformConfigCache,
   getDecryptedPlatformKeys,
+  getGlobalPaidStageModels,
   getGlobalStageModels,
   getPlatformKeyMetadata,
   saveGlobalStageModels,
   savePlatformApiKey,
 } from '../src/ai/platformConfig.js';
 import { getWorkspaceAiQuotaStatus, recordAiUsage } from '../src/ai/quotas.js';
-import { resolveManualKeyContext, resolveWebhookKeyContext } from '../src/ai/keyResolver.js';
+import { resolveManagedRouting, resolveManualKeyContext, resolveWebhookKeyContext } from '../src/ai/keyResolver.js';
 import { runAdaptiveCouncil } from '../src/ai/council.js';
 import { MONTHLY_MANAGED_AI_QUOTAS, getMonthlyAiQuota } from '../src/shared/plans.js';
 
@@ -301,8 +305,10 @@ test('platformConfig & pingProviderModel: encrypts platform keys, loads live sta
 // ---- 4. Monthly Quotas, Fallback Failure Tracking & Webhook Key Resolution -----------------------
 
 test('quotas & keyResolver: enforces tier limits, quotaOverride, fallbackFailures, and webhook key modes', async () => {
-  assert.deepEqual(MONTHLY_MANAGED_AI_QUOTAS, { free: 15, pro: 150, agency: 600 });
-  assert.equal(getMonthlyAiQuota('agency'), 600);
+  assert.deepEqual(MONTHLY_MANAGED_AI_QUOTAS, { free: 15, solo: 100, studio: 450, team: 1500, enterprise: 5000 });
+  assert.equal(getMonthlyAiQuota('studio'), 450);
+  assert.equal(getMonthlyAiQuota('agency'), 450, 'legacy agency maps to studio');
+  assert.equal(getMonthlyAiQuota('pro'), 100, 'legacy pro maps to solo');
 
   const secret = crypto.randomBytes(32).toString('hex');
   const now = new Date('2026-12-10T12:00:00Z');
@@ -404,4 +410,126 @@ test('quotas & keyResolver: enforces tier limits, quotaOverride, fallbackFailure
   });
   assert.equal(committer.billingSource, 'byok_personal');
   assert.equal(committer.resolvedUid, 'dev2');
+});
+
+// ---- 5. Tiered paid vs. free fleet routing ---------------------------------------------------------------------
+
+const PAID_STAGE_EXPECT = {
+  drafter: ['meta-llama/llama-4-scout', 'mistralai/mistral-small-3.2-24b-instruct', 'deepseek/deepseek-chat-v3.1'],
+  critics: ['deepseek/deepseek-chat-v3.1', 'mistralai/mistral-small-3.2-24b-instruct', 'meta-llama/llama-4-scout'],
+  leadEditor: ['mistralai/mistral-small-3.2-24b-instruct', 'meta-llama/llama-4-scout', 'deepseek/deepseek-chat-v3.1'],
+};
+
+test('paid fleet: default stage chains are Llama 4 Scout / DeepSeek V3.1 / Mistral Small 3.2 billed as managed_pool', () => {
+  const defaults = { openrouterApiKey: 'sk-or-platform' };
+  for (const [stage, models] of Object.entries(PAID_STAGE_EXPECT)) {
+    const cands = getRolePaidFleetCandidates(stage, defaults, {});
+    assert.deepEqual(cands.map((c) => c.model), models, stage);
+    assert.ok(cands.every((c) => c.provider === 'openrouter' && c.billingSource === 'managed_pool'));
+    assert.ok(cands.every((c) => !c.model.endsWith(':free')));
+  }
+  assert.equal(RECOMMENDED_PAID_STAGE_MODELS.critics.primary, 'openrouter:deepseek/deepseek-chat-v3.1');
+  // Free fleet is unchanged and still all `:free` / openrouter/free.
+  assert.ok(getRoleFreeFleetCandidates('drafter', defaults, {}).every((c) => /:free$|^openrouter\/free$/.test(c.model)));
+});
+
+test('paid fleet: resolveRoleModel picks the paid primary under quota and the :free fleet when forced', () => {
+  const defaults = { openrouterApiKey: 'sk-or-platform' };
+  const paidCtx = { billingSource: 'managed_pool', paidFleet: true, forceFreeFallback: false };
+  assert.equal(resolveRoleModel({ role: 'drafter', defaults, env: {}, keyContext: paidCtx }).model, 'meta-llama/llama-4-scout');
+  assert.equal(resolveRoleModel({ role: 'factChecker', defaults, env: {}, keyContext: paidCtx }).model, 'deepseek/deepseek-chat-v3.1');
+  const editor = resolveRoleModel({ role: 'leadEditor', defaults, env: {}, keyContext: paidCtx });
+  assert.equal(editor.model, 'mistralai/mistral-small-3.2-24b-instruct');
+  assert.equal(editor.billingSource, 'managed_pool');
+
+  const freeCtx = { billingSource: 'free_fallback', paidFleet: false, forceFreeFallback: true };
+  const free = resolveRoleModel({ role: 'drafter', defaults, env: {}, keyContext: freeCtx });
+  assert.match(free.model, /:free$/);
+  assert.equal(free.billingSource, 'free_fallback');
+});
+
+test('tier routing: paid plans use the paid fleet until 100% of quota, then drop to :free; Free plan always :free', () => {
+  const quota = (used, limit) => ({ managedRunsUsed: used, limit, isManagedQuotaExhausted: used >= limit });
+  for (const [plan, limit] of [['solo', 100], ['studio', 450], ['team', 1500], ['enterprise', 5000]]) {
+    const under = resolveManagedRouting({ plan, quota: quota(limit - 1, limit) });
+    assert.equal(under.billingSource, 'managed_pool', plan);
+    assert.equal(under.paidFleet, true, plan);
+    const over = resolveManagedRouting({ plan, quota: quota(limit, limit) });
+    assert.equal(over.billingSource, 'free_fallback', plan);
+    assert.equal(over.paidFleet, false, plan);
+    assert.equal(over.forceFreeFallback, true, plan);
+    assert.equal(over.quotaExhausted, true, plan);
+  }
+  const free = resolveManagedRouting({ plan: 'free', quota: quota(0, 15) });
+  assert.equal(free.billingSource, 'free_fallback');
+  assert.equal(free.quotaExhausted, false);
+  // Stripe-synced `paidModelsEnabled` on the workspace also unlocks the paid fleet (but not the legacy direct pool).
+  const flagged = resolveManagedRouting({ plan: 'free', quota: quota(0, 15), ws: { paidModelsEnabled: true } });
+  assert.equal(flagged.paidFleet, true);
+  assert.equal(flagged.paidModelsEnabled, false);
+});
+
+test('tier routing: keyResolver reads workspace plan + monthly usage (studio at 449 vs 450 runs)', async () => {
+  const now = new Date('2026-12-10T12:00:00Z');
+  const ws = { plan: 'studio', aiConfig: {}, members: { u1: 'lead_dev' } };
+  const under = createMockFirestore({ 'workspaces/ws-s': ws, 'workspaces/ws-s/aiUsage/2026-12': { managedRunsUsed: 449 } });
+  const ctxUnder = await resolveManualKeyContext({ workspaceId: 'ws-s', actorUid: 'u1', ws, firestore: under, now });
+  assert.equal(ctxUnder.billingSource, 'managed_pool');
+  assert.equal(ctxUnder.paidFleet, true);
+  assert.equal(ctxUnder.quota.limit, 450);
+
+  const over = createMockFirestore({ 'workspaces/ws-s': ws, 'workspaces/ws-s/aiUsage/2026-12': { managedRunsUsed: 450 } });
+  const ctxOver = await resolveWebhookKeyContext({ workspaceId: 'ws-s', ws, aiConfig: {}, firestore: over, now });
+  assert.equal(ctxOver.billingSource, 'free_fallback');
+  assert.equal(ctxOver.forceFreeFallback, true);
+  assert.equal(ctxOver.quotaExhausted, true);
+});
+
+test('paid fleet: one native models request per fleet (<= 3), paid first then :free on failure', async () => {
+  const bodies = [];
+  const fetchImpl = async (_url, init) => {
+    const body = JSON.parse(init.body);
+    bodies.push(body);
+    if (bodies.length === 1) return { ok: false, status: 503, text: async () => 'upstream overloaded' };
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        model: body.models?.[0] || body.model,
+        choices: [{ finish_reason: 'stop', message: { content: '{"ok":true}' } }],
+      }),
+    };
+  };
+  const res = await invokeRoleModel({
+    role: 'drafter',
+    systemPrompt: 's',
+    userPrompt: 'u',
+    defaults: { openrouterApiKey: 'sk-or-platform' },
+    env: {},
+    fetchImpl,
+    keyContext: { billingSource: 'managed_pool', paidFleet: true, forceFreeFallback: false },
+  });
+  assert.equal(MAX_NATIVE_FALLBACK_MODELS, 3);
+  assert.deepEqual(bodies[0].models, PAID_STAGE_EXPECT.drafter);
+  assert.equal(bodies[1].models.length <= 3, true);
+  assert.ok(bodies[1].models.every((m) => /:free$|^openrouter\/free$/.test(m)));
+  assert.equal(res.billingSource, 'free_fallback', 'paid outage drops to the :free fleet');
+  assert.deepEqual(res.data, { ok: true });
+});
+
+test('paid fleet: stage chains are editable in platformConfig/aiDefaults without touching the free fleet', async () => {
+  clearPlatformConfigCache();
+  const firestore = createMockFirestore({});
+  await saveGlobalStageModels({
+    paidStageModels: { drafter: { primary: 'openrouter:qwen/qwen3-32b', fallbacks: ['openrouter:meta-llama/llama-4-scout'] } },
+    firestore,
+  });
+  const paid = await getGlobalPaidStageModels({ firestore, bypassCache: true });
+  assert.equal(paid.drafter.primary, 'openrouter:qwen/qwen3-32b');
+  assert.equal(paid.critics.primary, RECOMMENDED_PAID_STAGE_MODELS.critics.primary, 'unset stages keep the recommended paid chain');
+  const free = await getGlobalStageModels({ firestore, bypassCache: true });
+  assert.equal(free.drafter.primary, RECOMMENDED_STAGE_MODELS.drafter.primary, 'free fleet untouched');
+  const cands = getRolePaidFleetCandidates('drafter', { openrouterApiKey: 'k', paidStageModels: paid }, {});
+  assert.equal(cands[0].model, 'qwen/qwen3-32b');
+  clearPlatformConfigCache();
 });

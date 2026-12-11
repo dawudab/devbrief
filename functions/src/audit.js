@@ -14,6 +14,7 @@ export const AUDIT_ACTIONS = [
   'member.invited',
   'member.removed',
   'workspace.plan_changed',
+  'workspace.billing_updated',
   'workspace.ai_config_updated',
 ];
 

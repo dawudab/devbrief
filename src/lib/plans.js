@@ -9,4 +9,11 @@ export {
   countOwnedWorkspaces,
   canCreateWorkspace,
   canAddWorkspaceMember,
+  canAddLeadDev,
+  getMaxLeadDevs,
+  getMonthlyAiQuota,
+  isPaidPlan,
+  planLimitMessage,
+  MONTHLY_MANAGED_AI_QUOTAS,
+  SELF_SERVE_PLAN_IDS,
 } from '@shared/plans.js';

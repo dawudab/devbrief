@@ -6,6 +6,41 @@ import {
   getMemberAiPrefs,
 } from './keyVault.js';
 import { getWorkspaceAiQuotaStatus, resolveWorkspacePlan } from './quotas.js';
+import { isPaidPlan } from '../shared/plans.js';
+
+/**
+ * Managed (non-BYOK) routing for a workspace:
+ *   - paid tier (solo / studio / team / enterprise) or paid models enabled, quota remaining -> paid OpenRouter fleet
+ *   - Free tier, or a paid tier at 100% of its monthly quota -> optimized `:free` fleet (updates never stop)
+ * `paidModelsEnabled` (Super Admin approval) additionally unlocks the legacy direct-provider pool.
+ */
+export function resolveManagedRouting({ plan, quota, ws = null, aiConfig = null }) {
+  const adminPaidModels = Boolean(ws?.aiConfig?.paidModelsEnabled || aiConfig?.paidModelsEnabled);
+  const paidTier = isPaidPlan(plan) || ws?.paidModelsEnabled === true || adminPaidModels;
+  if (paidTier && !quota?.isManagedQuotaExhausted) {
+    return {
+      billingSource: 'managed_pool',
+      byokKeys: {},
+      roleModels: {},
+      paidFleet: true,
+      paidModelsEnabled: adminPaidModels,
+      forceFreeFallback: false,
+      plan,
+      quota,
+    };
+  }
+  return {
+    billingSource: 'free_fallback',
+    byokKeys: {},
+    roleModels: {},
+    paidFleet: false,
+    paidModelsEnabled: false,
+    forceFreeFallback: true,
+    quotaExhausted: Boolean(paidTier && quota?.isManagedQuotaExhausted),
+    plan,
+    quota,
+  };
+}
 
 export const VALID_WEBHOOK_KEY_MODES = ['managed_pool', 'workspace_shared_byok', 'committer_byok'];
 
@@ -59,28 +94,8 @@ export async function resolveManualKeyContext({
   // 3. Admin-approved Paid Managed Pool (only if paidModelsEnabled) -> 4. Optimized Free Council
   const plan = await resolveWorkspacePlan({ workspaceId, ws, firestore });
   const quotaOverride = typeof ws?.aiConfig?.quotaOverride === 'number' ? ws.aiConfig.quotaOverride : null;
-  const paidModelsEnabled = Boolean(ws?.aiConfig?.paidModelsEnabled);
   const quota = await getWorkspaceAiQuotaStatus({ workspaceId, plan, quotaOverride, firestore, now });
-
-  if (paidModelsEnabled && !quota.isManagedQuotaExhausted) {
-    return {
-      billingSource: 'managed_pool',
-      byokKeys: {},
-      roleModels: {},
-      paidModelsEnabled: true,
-      forceFreeFallback: false,
-      quota,
-    };
-  }
-
-  return {
-    billingSource: 'free_fallback',
-    byokKeys: {},
-    roleModels: {},
-    paidModelsEnabled: false,
-    forceFreeFallback: true,
-    quota,
-  };
+  return resolveManagedRouting({ plan, quota, ws });
 }
 
 /**
@@ -133,28 +148,6 @@ export async function resolveWebhookKeyContext({
 
   const plan = await resolveWorkspacePlan({ workspaceId, ws, firestore });
   const quotaOverride = typeof ws?.aiConfig?.quotaOverride === 'number' ? ws.aiConfig.quotaOverride : null;
-  const paidModelsEnabled = Boolean(ws?.aiConfig?.paidModelsEnabled || aiConfig?.paidModelsEnabled);
   const quota = await getWorkspaceAiQuotaStatus({ workspaceId, plan, quotaOverride, firestore, now });
-
-  if (paidModelsEnabled && !quota.isManagedQuotaExhausted) {
-    return {
-      billingSource: 'managed_pool',
-      byokKeys: {},
-      roleModels: {},
-      paidModelsEnabled: true,
-      forceFreeFallback: false,
-      webhookKeyMode: mode,
-      quota,
-    };
-  }
-
-  return {
-    billingSource: 'free_fallback',
-    byokKeys: {},
-    roleModels: {},
-    paidModelsEnabled: false,
-    forceFreeFallback: true,
-    webhookKeyMode: mode,
-    quota,
-  };
+  return { ...resolveManagedRouting({ plan, quota, ws, aiConfig }), webhookKeyMode: mode };
 }

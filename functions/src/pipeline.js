@@ -6,7 +6,7 @@ import { writeAuditLog } from './audit.js';
 import { compileMultiCommitChange } from './ai/complexity.js';
 import { runAdaptiveCouncil } from './ai/council.js';
 import { resolveManualKeyContext, resolveWebhookKeyContext } from './ai/keyResolver.js';
-import { getDecryptedPlatformKeys, getGlobalStageModels } from './ai/platformConfig.js';
+import { getDecryptedPlatformKeys, getGlobalPaidStageModels, getGlobalStageModels } from './ai/platformConfig.js';
 import { recordAiUsage } from './ai/quotas.js';
 import { buildUpdateDoc } from './shared/github-events.js';
 import { matchesMasterRepo } from './shared/master-repo.js';
@@ -135,14 +135,16 @@ export async function getRecentUpdatesForCouncil(workspaceId, maxCount = 8) {
 
 export async function getResolvedCouncilDefaults() {
   const base = getCouncilDefaults();
-  const [platformKeys, stageModels] = await Promise.all([
+  const [platformKeys, stageModels, paidStageModels] = await Promise.all([
     getDecryptedPlatformKeys({ encryptionKey: base.byokEncryptionKey }),
     getGlobalStageModels(),
+    getGlobalPaidStageModels(),
   ]);
   return {
     ...base,
     platformKeys,
     stageModels,
+    paidStageModels,
   };
 }
 

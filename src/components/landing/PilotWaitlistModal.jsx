@@ -7,8 +7,10 @@ import { Select } from '@/components/ui/Select';
 
 const PLAN_OPTIONS = [
   { value: 'pilot_30_day', label: '30-Day Pilot' },
-  { value: 'pro', label: 'Pro ($20/mo)' },
-  { value: 'agency', label: 'Agency ($79/mo)' },
+  { value: 'solo', label: 'Solo ($24/mo)' },
+  { value: 'studio', label: 'Studio / Agency ($89/mo)' },
+  { value: 'team', label: 'Team — $450 guided pilot' },
+  { value: 'enterprise', label: 'Enterprise (custom)' },
 ];
 
 export function PilotWaitlistModal({ open, onClose, initialPlan = 'pilot_30_day' }) {

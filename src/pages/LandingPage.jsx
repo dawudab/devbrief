@@ -12,12 +12,15 @@ import {
   X,
   Eye,
   Building2,
+  Rocket,
+  Mail,
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { useLanguage } from '@/context/LanguageContext';
 import { useToast } from '@/context/ToastContext';
 import { InteractiveDemoMockup } from '@/components/landing/InteractiveDemoMockup';
 import { PilotWaitlistModal } from '@/components/landing/PilotWaitlistModal';
+import { SyntheticBeforeAfterCard } from '@/components/landing/SyntheticBeforeAfterCard';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { ThemeToggle } from '@/components/ui/ThemeToggle';
@@ -47,7 +50,7 @@ export function LandingPage() {
   const headerRef = useRef(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [signingIn, setSigningIn] = useState(false);
-  const [pilotModalPlan, setPilotModalPlan] = useState(null); // null | 'pilot_30_day' | 'pro' | 'agency'
+  const [pilotModalPlan, setPilotModalPlan] = useState(null); // null | 'pilot_30_day' | 'solo' | 'studio' | 'team' | 'enterprise'
 
   useEffect(() => {
     setMobileMenuOpen(false);
@@ -149,58 +152,22 @@ export function LandingPage() {
     { icon: Building2, title: t('landing.vision.v3Title'), desc: t('landing.vision.v3Desc') },
   ];
 
+  // 5-tier pricing (mirrors shared/plans.js). `action`: 'start' = Google sign-in, otherwise opens the pilot/contact modal.
+  const tierDef = (id, price, opts = {}) => ({
+    id,
+    name: t(`landing.pricing.${id}Name`),
+    audience: t(`landing.pricing.${id}Audience`),
+    price,
+    features: [1, 2, 3, 4].map((n) => t(`landing.pricing.${id}F${n}`)),
+    ctaLabel: t(`landing.pricing.${id}Cta`),
+    ...opts,
+  });
   const tiers = [
-    {
-      id: 'free',
-      name: t('landing.pricing.freeName'),
-      badge: t('landing.pricing.freeBadge'),
-      badgeTone: 'emerald',
-      price: '$0',
-      desc: t('landing.pricing.freeDesc'),
-      features: [
-        t('landing.pricing.freeF1'),
-        t('landing.pricing.freeF2'),
-        t('landing.pricing.freeF3'),
-        t('landing.pricing.freeF4'),
-      ],
-      active: true,
-      highlighted: true,
-      ctaLabel: t('landing.pricing.freeCta'),
-    },
-    {
-      id: 'pro',
-      name: t('landing.pricing.proName'),
-      badge: t('landing.pricing.proBadge'),
-      badgeTone: 'brand',
-      price: '$20',
-      desc: t('landing.pricing.proDesc'),
-      features: [
-        t('landing.pricing.proF1'),
-        t('landing.pricing.proF2'),
-        t('landing.pricing.proF3'),
-        t('landing.pricing.proF4'),
-      ],
-      active: false,
-      highlighted: false,
-      ctaLabel: t('landing.pricing.proCta'),
-    },
-    {
-      id: 'agency',
-      name: t('landing.pricing.agencyName'),
-      badge: t('landing.pricing.agencyBadge'),
-      badgeTone: 'violet',
-      price: '$79',
-      desc: t('landing.pricing.agencyDesc'),
-      features: [
-        t('landing.pricing.agencyF1'),
-        t('landing.pricing.agencyF2'),
-        t('landing.pricing.agencyF3'),
-        t('landing.pricing.agencyF4'),
-      ],
-      active: false,
-      highlighted: false,
-      ctaLabel: t('landing.pricing.agencyCta'),
-    },
+    tierDef('free', '$0', { action: 'start' }),
+    tierDef('solo', '$24', { popular: true, pilotPlan: 'solo' }),
+    tierDef('studio', '$89', { pilotPlan: 'studio' }),
+    tierDef('team', '$249', { pilotPlan: 'team', note: t('landing.pricing.teamAlt') }),
+    tierDef('enterprise', t('landing.pricing.enterprisePrice'), { pilotPlan: 'enterprise', icon: Mail }),
   ];
 
   return (
@@ -328,7 +295,7 @@ export function LandingPage() {
                 }}
                 className="w-full"
               >
-                <span>{t('landing.pricing.proCta')}</span>
+                <span>{t('landing.pilot.cta')}</span>
                 <ArrowRight className="h-4 w-4 rtl:rotate-180" />
               </Button>
             </div>
@@ -407,6 +374,13 @@ export function LandingPage() {
         </div>
       </section>
 
+      {/* Public no-login proof: one synthetic PR explained three ways */}
+      <section id="sample" className="scroll-mt-20 pb-16 sm:pb-24">
+        <div className="mx-auto max-w-5xl px-4 sm:px-6">
+          <SyntheticBeforeAfterCard onTryChange={handleOpenDemo} onJoinPilot={() => setPilotModalPlan('pilot_30_day')} />
+        </div>
+      </section>
+
       {/* How It Works (3-Step Visual Flow) */}
       <section id="how-it-works" className="scroll-mt-20 border-y border-ink-200/70 bg-white py-16 dark:border-slate-800 dark:bg-slate-900/60 sm:py-24">
         <div className="mx-auto max-w-6xl px-4 sm:px-6">
@@ -481,9 +455,9 @@ export function LandingPage() {
         </div>
       </section>
 
-      {/* 3-Tier Pricing Section */}
+      {/* 5-Tier Pricing Section + active 30-Day Pilot banner */}
       <section id="pricing" className="scroll-mt-20 border-t border-ink-200/70 bg-white py-16 dark:border-slate-800 dark:bg-slate-900/60 sm:py-24">
-        <div className="mx-auto max-w-6xl px-4 sm:px-6">
+        <div className="mx-auto max-w-7xl px-4 sm:px-6">
           <div className="mx-auto max-w-2xl text-center">
             <Badge tone="brand">{t('landing.pricing.badge')}</Badge>
             <h2 className="mt-3 font-display text-2xl font-bold tracking-tight text-ink-950 dark:text-white sm:text-4xl">
@@ -492,80 +466,102 @@ export function LandingPage() {
             <p className="mt-3 text-base text-ink-500 dark:text-slate-400">{t('landing.pricing.sub')}</p>
           </div>
 
-          <div className="mt-12 grid grid-cols-1 gap-6 lg:grid-cols-3 lg:items-stretch">
-            {tiers.map((tier) => (
-              <div
-                key={tier.id}
-                className={cn(
-                  'flex flex-col rounded-3xl p-6 transition sm:p-7',
-                  tier.highlighted
-                    ? 'bg-white shadow-glow ring-2 ring-brand-600 dark:bg-slate-900 dark:ring-brand-500'
-                    : 'bg-ink-50/60 ring-1 ring-inset ring-ink-200/80 dark:bg-slate-900/80 dark:ring-slate-800',
-                )}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <h3 className="font-display text-xl font-bold text-ink-900 dark:text-slate-100">{tier.name}</h3>
-                  <Badge tone={tier.badgeTone}>{tier.badge}</Badge>
-                </div>
-
-                <div className="mt-4 flex items-baseline gap-1">
-                  <span className="font-display text-4xl font-bold tracking-tight text-ink-950 dark:text-white">{tier.price}</span>
-                  <span className="text-sm font-medium text-ink-500 dark:text-slate-400">{t('landing.pricing.perMonth')}</span>
-                </div>
-
-                <p className="mt-3 text-sm leading-relaxed text-ink-500 dark:text-slate-400">{tier.desc}</p>
-
-                <ul className="mt-6 flex-1 space-y-3 border-t border-ink-200/70 pt-6 dark:border-slate-800">
-                  {tier.features.map((feat) => (
-                    <li key={feat} className="flex items-start gap-2.5 text-sm text-ink-700 dark:text-slate-300">
-                      <span
-                        className={cn(
-                          'mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full',
-                          tier.active
-                            ? 'bg-brand-50 text-brand-600 dark:bg-brand-950/60 dark:text-brand-400'
-                            : 'bg-ink-200/70 text-ink-600 dark:bg-slate-800 dark:text-slate-400',
-                        )}
-                      >
-                        <Check className="h-3 w-3" />
-                      </span>
-                      <span>{feat}</span>
-                    </li>
-                  ))}
-                </ul>
-
-                <div className="mt-8">
-                  {tier.active ? (
-                    <Button
-                      size="lg"
-                      variant="primary"
-                      loading={signingIn}
-                      onClick={handleGoogleStart}
-                      className="w-full"
-                    >
-                      {!signingIn && (
-                        <span className="flex h-5 w-5 items-center justify-center rounded-full bg-white">
-                          <GoogleMark />
-                        </span>
-                      )}
-                      {tier.ctaLabel}
-                    </Button>
-                  ) : (
-                    <Button
-                      size="lg"
-                      variant={tier.id === 'pro' ? 'dark' : 'secondary'}
-                      onClick={() => setPilotModalPlan(tier.id === 'pro' ? 'pilot_30_day' : 'agency')}
-                      className="w-full"
-                    >
-                      <span>{tier.ctaLabel}</span>
-                      <ArrowRight className="h-4 w-4 rtl:rotate-180" />
-                    </Button>
-                  )}
-                </div>
+          <div className="mx-auto mt-8 flex max-w-4xl flex-col items-start gap-4 rounded-3xl bg-gradient-to-r from-brand-600 to-brand-500 p-5 text-white shadow-glow sm:flex-row sm:items-center sm:justify-between sm:p-6">
+            <div className="flex items-start gap-3">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-white/15 ring-1 ring-inset ring-white/25">
+                <Rocket className="h-5 w-5" aria-hidden="true" />
+              </span>
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-wide text-white/80">{t('landing.pilot.bannerBadge')}</p>
+                <p className="mt-0.5 font-display text-lg font-bold leading-snug">{t('landing.pilot.bannerTitle')}</p>
+                <p className="mt-1 text-sm leading-relaxed text-white/85">{t('landing.pilot.bannerDesc')}</p>
               </div>
-            ))}
+            </div>
+            <Button size="md" variant="secondary" onClick={() => setPilotModalPlan('pilot_30_day')} className="w-full shrink-0 sm:w-auto">
+              <span>{t('landing.pilot.cta')}</span>
+              <ArrowRight className="h-4 w-4 rtl:rotate-180" aria-hidden="true" />
+            </Button>
           </div>
 
-          <div className="mx-auto mt-8 max-w-3xl rounded-2xl bg-ink-50/80 px-5 py-3.5 text-center ring-1 ring-inset ring-ink-200/80 dark:bg-slate-900 dark:ring-slate-800">
+          <div className="mt-10 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 xl:items-stretch">
+            {tiers.map((tier) => {
+              const TierIcon = tier.icon || ArrowRight;
+              return (
+                <article
+                  key={tier.id}
+                  aria-labelledby={`tier-${tier.id}`}
+                  className={cn(
+                    'relative flex flex-col rounded-3xl p-5 transition sm:p-6',
+                    tier.popular
+                      ? 'bg-white shadow-glow ring-2 ring-brand-600 dark:bg-slate-900 dark:ring-brand-500'
+                      : 'bg-ink-50/60 ring-1 ring-inset ring-ink-200/80 dark:bg-slate-900/80 dark:ring-slate-800',
+                  )}
+                >
+                  {tier.popular && (
+                    <span className="absolute -top-3 start-5 rounded-full bg-brand-600 px-2.5 py-0.5 text-[11px] font-semibold text-white shadow-sm">
+                      {t('landing.pricing.popular')}
+                    </span>
+                  )}
+                  <h3 id={`tier-${tier.id}`} className="font-display text-lg font-bold text-ink-900 dark:text-slate-100">
+                    {tier.name}
+                  </h3>
+                  <p className="mt-0.5 text-xs font-medium text-ink-500 dark:text-slate-400">{tier.audience}</p>
+
+                  <div className="mt-4 flex flex-wrap items-baseline gap-1">
+                    <span
+                      className={cn(
+                        'font-display font-bold tracking-tight text-ink-950 dark:text-white',
+                        tier.id === 'enterprise' ? 'text-2xl' : 'text-3xl',
+                      )}
+                      dir="ltr"
+                    >
+                      {tier.price}
+                    </span>
+                    <span className="text-sm font-medium text-ink-500 dark:text-slate-400">{t('landing.pricing.perMonth')}</span>
+                  </div>
+                  {tier.note && <p className="mt-1 text-xs font-medium text-brand-700 dark:text-brand-300">{tier.note}</p>}
+
+                  <ul className="mt-5 flex-1 space-y-2.5 border-t border-ink-200/70 pt-5 dark:border-slate-800">
+                    {tier.features.map((feat) => (
+                      <li key={feat} className="flex items-start gap-2 text-sm leading-snug text-ink-700 dark:text-slate-300">
+                        <span className="mt-0.5 flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded-full bg-brand-50 text-brand-600 dark:bg-brand-950/60 dark:text-brand-400">
+                          <Check className="h-3 w-3" aria-hidden="true" />
+                        </span>
+                        <span>{feat}</span>
+                      </li>
+                    ))}
+                  </ul>
+
+                  <div className="mt-6">
+                    {tier.action === 'start' ? (
+                      <Button size="md" variant="primary" loading={signingIn} onClick={handleGoogleStart} className="w-full">
+                        {!signingIn && (
+                          <span className="flex h-5 w-5 items-center justify-center rounded-full bg-white">
+                            <GoogleMark />
+                          </span>
+                        )}
+                        {tier.ctaLabel}
+                      </Button>
+                    ) : (
+                      <Button
+                        size="md"
+                        variant={tier.popular ? 'dark' : 'secondary'}
+                        onClick={() => setPilotModalPlan(tier.pilotPlan)}
+                        className="!h-auto min-h-11 w-full !whitespace-normal !px-3 py-2.5 text-center leading-snug"
+                      >
+                        <span>{tier.ctaLabel}</span>
+                        <TierIcon className={cn('h-4 w-4 shrink-0', !tier.icon && 'rtl:rotate-180')} aria-hidden="true" />
+                      </Button>
+                    )}
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+
+          <p className="mx-auto mt-6 max-w-3xl text-center text-xs text-ink-500 dark:text-slate-400">{t('landing.pricing.subscribeNote')}</p>
+
+          <div className="mx-auto mt-4 max-w-3xl rounded-2xl bg-ink-50/80 px-5 py-3.5 text-center ring-1 ring-inset ring-ink-200/80 dark:bg-slate-900 dark:ring-slate-800">
             <p className="flex flex-wrap items-center justify-center gap-2 text-xs font-medium text-ink-700 sm:text-sm dark:text-slate-300">
               <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
               <span>{t('landing.pricing.byokCallout')}</span>

@@ -47,8 +47,21 @@ import { cn } from '@/lib/utils';
 
 const PLAN_TONE = {
   free: 'ink',
-  pro: 'brand',
-  agency: 'violet',
+  solo: 'brand',
+  studio: 'violet',
+  team: 'sky',
+  enterprise: 'emerald',
+};
+
+/** Pilot / waitlist plan interest labels (legacy 'pro' / 'agency' requests map to Solo / Studio). */
+const PILOT_INTEREST_LABEL = {
+  pilot_30_day: '30-Day Pilot',
+  solo: 'Solo ($24/mo)',
+  pro: 'Solo ($24/mo)',
+  studio: 'Studio ($89/mo)',
+  agency: 'Studio ($89/mo)',
+  team: 'Team ($249/mo · $450 guided pilot)',
+  enterprise: 'Enterprise (custom)',
 };
 
 function formatDate(ms, lang) {
@@ -159,7 +172,7 @@ export function AdminPage() {
     totalUsers: 0,
     activeUsers: 0,
     suspendedUsers: 0,
-    planBreakdown: { free: 0, pro: 0, agency: 0 },
+    planBreakdown: { free: 0, solo: 0, studio: 0, team: 0, enterprise: 0 },
     totalWorkspaces: 0,
     totalUpdates: 0,
     totalChangeRequests: 0,
@@ -275,12 +288,8 @@ export function AdminPage() {
     },
     {
       label: t('admin.statPlanBreakdown'),
-      value: `${stats.planBreakdown?.free || 0} · ${stats.planBreakdown?.pro || 0} · ${stats.planBreakdown?.agency || 0}`,
-      sub: t('admin.statPlanSummary', {
-        free: stats.planBreakdown?.free || 0,
-        pro: stats.planBreakdown?.pro || 0,
-        agency: stats.planBreakdown?.agency || 0,
-      }),
+      value: PLAN_IDS.map((p) => stats.planBreakdown?.[p] || 0).join(' · '),
+      sub: t('admin.statPlanSummary', Object.fromEntries(PLAN_IDS.map((p) => [p, stats.planBreakdown?.[p] || 0]))),
       icon: Layers,
       tone: 'bg-violet-50 text-violet-600 dark:bg-violet-500/15 dark:text-violet-300',
     },
@@ -715,15 +724,10 @@ export function AdminPage() {
                   const contactHref = isWa
                     ? whatsappLink(req.contact, `Hi ${req.name}, reaching out from DevBrief regarding your ${req.planInterest} request!`)
                     : mailtoLink(req.contact, {
-                        subject: `DevBrief ${req.planInterest === 'agency' ? 'Agency' : req.planInterest === 'pro' ? 'Pro' : '30-Day Pilot'} Access`,
+                        subject: `DevBrief ${PILOT_INTEREST_LABEL[req.planInterest] || '30-Day Pilot'} Access`,
                         body: `Hi ${req.name},\n\nThanks for requesting access to DevBrief for ${req.company}.`,
                       });
-                  const planLabel =
-                    req.planInterest === 'agency'
-                      ? 'Agency ($79/mo)'
-                      : req.planInterest === 'pro'
-                        ? 'Pro ($20/mo)'
-                        : '30-Day Pilot';
+                  const planLabel = PILOT_INTEREST_LABEL[req.planInterest] || PILOT_INTEREST_LABEL.pilot_30_day;
                   return (
                     <div
                       key={req.id}
@@ -733,7 +737,7 @@ export function AdminPage() {
                         <div className="flex flex-wrap items-center gap-2">
                           <h3 className="text-sm font-bold text-ink-900 dark:text-slate-100">{req.name}</h3>
                           <span className="text-xs font-medium text-ink-500 dark:text-slate-400">· {req.company}</span>
-                          <Badge tone={req.planInterest === 'agency' ? 'violet' : 'brand'}>{planLabel}</Badge>
+                          <Badge tone={PLAN_TONE[{ pro: 'solo', agency: 'studio' }[req.planInterest] || req.planInterest] || 'brand'}>{planLabel}</Badge>
                         </div>
                         <p className="font-mono text-xs text-ink-600 dark:text-slate-300">
                           {req.contact} · {formatDate(req.createdAt, lang)}

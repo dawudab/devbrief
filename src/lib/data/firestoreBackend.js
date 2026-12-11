@@ -37,9 +37,9 @@ import { withSemanticCheck } from '@shared/translator-core.js';
 import {
   canAddWorkspaceMember,
   canCreateWorkspace,
-  getPlanEntitlements,
   normalizeAccountStatus,
   normalizePlan,
+  planLimitMessage,
   resolveEffectivePlan,
 } from '@shared/plans.js';
 import { normalizeEmail, normalizeWhatsapp } from '@/lib/contact';
@@ -343,7 +343,6 @@ export function createFirestoreBackend() {
         throw new Error('Your account has been suspended');
       }
       const userPlan = normalizePlan(userData?.plan);
-      const limits = getPlanEntitlements(userPlan);
       const existingIds = (userData?.workspaceIds || []).slice(0, 50);
       if (existingIds.length > 0) {
         const wsSnaps = await Promise.all(existingIds.map((id) => getDoc(ws(id)).catch(() => null)));
@@ -352,9 +351,7 @@ export function createFirestoreBackend() {
           return r === 'owner' || r === 'lead_dev';
         }).length;
         if (!canCreateWorkspace(userPlan, ownedCount)) {
-          throw new Error(
-            `Free Plan Limit (${ownedCount}/${limits.maxWorkspaces} Workspace) — Pro ($20/mo) Coming Soon`,
-          );
+          throw new Error(planLimitMessage(userPlan, 'workspaces'));
         }
       }
 
@@ -738,7 +735,9 @@ export function createFirestoreBackend() {
         company: String(company || '').trim().slice(0, 120),
         contactType: contactType === 'whatsapp' ? 'whatsapp' : 'email',
         contact: String(contact || '').trim().slice(0, 140),
-        planInterest: ['pilot_30_day', 'pro', 'agency'].includes(planInterest) ? planInterest : 'pilot_30_day',
+        planInterest: ['pilot_30_day', 'solo', 'studio', 'team', 'enterprise', 'pro', 'agency'].includes(planInterest)
+          ? planInterest
+          : 'pilot_30_day',
         notes: String(notes || '').trim().slice(0, 1000),
         status: 'new',
         createdAt: serverTimestamp(),
@@ -762,6 +761,10 @@ export function createFirestoreBackend() {
     adminRemoveWorkspaceMember: ({ workspaceId, targetUid }) => call('adminRemoveWorkspaceMember', { workspaceId, targetUid }),
     adminManageInvites: ({ workspaceId, action, role, inviteCode }) => call('adminManageInvites', { workspaceId, action, role, inviteCode }),
     adminSetWorkspacePlan: ({ workspaceId, plan }) => call('adminSetWorkspacePlan', { workspaceId, plan }),
+    // Stripe self-serve billing (owner / lead_dev). Both return { url } to redirect the browser to Stripe.
+    createStripeCheckoutSession: ({ workspaceId, plan, successUrl, cancelUrl }) =>
+      call('createStripeCheckoutSession', { workspaceId, plan, successUrl, cancelUrl }),
+    createStripePortalSession: ({ workspaceId, returnUrl }) => call('createStripePortalSession', { workspaceId, returnUrl }),
     adminResetWorkspaceGithub: ({ workspaceId, clearFeed = true }) => call('adminResetWorkspaceGithub', { workspaceId, clearFeed }),
     adminLookupUser: ({ query: q }) => call('adminLookupUser', { query: q }),
     adminClearUserGithubInstall: ({ targetUid }) => call('adminClearUserGithubInstall', { targetUid }),
@@ -769,7 +772,8 @@ export function createFirestoreBackend() {
     adminSavePlatformApiKey: ({ provider, apiKey }) => call('adminSavePlatformApiKey', { provider, apiKey }),
     adminDeletePlatformApiKey: ({ provider }) => call('adminDeletePlatformApiKey', { provider }),
     adminTestPlatformProvider: ({ provider, model = '' }) => call('adminTestPlatformProvider', { provider, model }),
-    adminUpdateGlobalRoleModels: ({ stageModels }) => call('adminUpdateGlobalRoleModels', { stageModels }),
+    adminUpdateGlobalRoleModels: ({ stageModels, paidStageModels } = {}) =>
+      call('adminUpdateGlobalRoleModels', { stageModels, paidStageModels }),
     adminGetAiUsageOverview: () => call('adminGetAiUsageOverview', {}),
     adminUpdateWorkspaceAiLimits: ({ workspaceId, quotaOverride, resetUsage = false, paidModelsEnabled }) =>
       call('adminUpdateWorkspaceAiLimits', { workspaceId, quotaOverride, resetUsage, paidModelsEnabled }),

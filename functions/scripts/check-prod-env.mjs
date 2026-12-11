@@ -38,3 +38,35 @@ if (violations.length > 0) {
 }
 
 console.log('[predeploy] Production environment check passed (ALLOW_SIMULATION is disabled).');
+
+// ---- Stripe billing: warn only (never blocks a deploy while billing is still in test / pilot mode) ----------------
+const STRIPE_PRICE_PARAMS = ['STRIPE_PRICE_SOLO_MONTHLY', 'STRIPE_PRICE_STUDIO_MONTHLY'];
+const STRIPE_SECRETS = ['STRIPE_SECRET_KEY', 'STRIPE_WEBHOOK_SECRET'];
+
+function readEnvValue(name) {
+  if (String(process.env[name] || '').trim()) return String(process.env[name]).trim();
+  for (const file of envFiles) {
+    const content = readFileSync(join(FUNCTIONS_DIR, file), 'utf8');
+    const m = content.match(new RegExp(`^\\s*${name}\\s*=\\s*["']?([^"'#\\s]*)`, 'm'));
+    if (m && m[1]) return m[1];
+  }
+  return '';
+}
+
+const stripeWarnings = [];
+for (const name of STRIPE_PRICE_PARAMS) {
+  const value = readEnvValue(name);
+  if (!value) stripeWarnings.push(`${name} is not set in functions/.env (self-serve checkout for that plan will be disabled)`);
+  else if (!value.startsWith('price_')) stripeWarnings.push(`${name} does not look like a Stripe Price ID (expected "price_...")`);
+}
+if (!readEnvValue('STRIPE_PRICE_TEAM_MONTHLY')) {
+  stripeWarnings.push('STRIPE_PRICE_TEAM_MONTHLY is not set (optional: Team stays contact-sales)');
+}
+if (stripeWarnings.length > 0) {
+  console.warn('[predeploy] Stripe billing warnings (deploy continues):');
+  for (const w of stripeWarnings) console.warn(`  - ${w}`);
+}
+console.warn(
+  `[predeploy] Reminder: billing functions bind the secrets ${STRIPE_SECRETS.join(', ')}. ` +
+    'Create them once with `firebase functions:secrets:set <NAME>` (test-mode values are fine while piloting).',
+);

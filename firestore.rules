@@ -1,13 +1,15 @@
 rules_version = '2';
 
-// DevSync multi-tenant 5-role RBAC + 3-tier subscription + Super Admin security model
+// DevSync multi-tenant 5-role RBAC + 5-tier subscription + Super Admin security model
 // - Every tenant lives under /workspaces/{workspaceId}. Access is granted only when the caller's
 //   uid is a key of that workspace's `members` map with a role in:
 //   'owner' | 'lead_dev' (max 3 per workspace) | 'developer' | 'team_member' | 'investor',
 //   AND the caller's user profile is not suspended (`status != 'suspended'`).
-// - `plan` ('free' | 'pro' | 'agency') and `status` ('active' | 'suspended') on /users/{uid}
-//   can NEVER be escalated or modified by non-admin users; only Super Admin (`request.auth.token.admin == true`)
-//   or server Admin SDK can modify them.
+// - `plan` ('free' | 'solo' | 'studio' | 'team' | 'enterprise'; legacy 'pro' | 'agency') and `status`
+//   ('active' | 'suspended') on /users/{uid} can NEVER be escalated or modified by non-admin users; only Super Admin
+//   (`request.auth.token.admin == true`) or server Admin SDK can modify them.
+// - Workspace billing fields (`plan`, `stripeCustomerId`, `stripeSubscriptionId`, `subscriptionStatus`, ...) are written
+//   ONLY by Cloud Functions (Stripe webhook / Super Admin callables) via the Admin SDK, which bypasses these rules.
 service cloud.firestore {
   match /databases/{database}/documents {
 
@@ -54,6 +56,33 @@ service cloud.firestore {
       return ['developer', 'team_member', 'investor'];
     }
 
+    // Server-only billing state on /workspaces/{wsId}. Clients may never create or change these keys.
+    function billingFields() {
+      return [
+        'plan', 'stripeCustomerId', 'stripeSubscriptionId', 'subscriptionStatus', 'stripePriceId',
+        'currentPeriodEnd', 'cancelAtPeriodEnd', 'paidModelsEnabled', 'stripeEventCreated', 'billingUpdatedAt'
+      ];
+    }
+
+    function touchesBillingFields() {
+      return request.resource.data.diff(resource.data).affectedKeys().hasAny(billingFields());
+    }
+
+    // Lead Developer cap per workspace plan (mirrors shared/plans.js maxLeadDevsPerWorkspace; legacy ids mapped).
+    function leadDevLimit(plan) {
+      return plan == 'enterprise' ? 1000
+        : plan == 'team' ? 5
+        : plan in ['studio', 'agency'] ? 3
+        : 1;
+    }
+
+    // A role change may not raise the Lead Dev count above the plan cap. Workspaces already above a lower cap
+    // (e.g. legacy free workspaces with 3 Lead Devs) can still edit roles as long as the count does not grow.
+    function leadDevsWithinPlan(plan, beforeMembers, afterMembers) {
+      return leadDevCount(afterMembers) <= leadDevLimit(plan)
+        || leadDevCount(afterMembers) <= leadDevCount(beforeMembers);
+    }
+
     function adminRoles() {
       return ['owner', 'lead_dev'];
     }
@@ -82,9 +111,10 @@ service cloud.firestore {
 
     function canAssignLeadDev(wsId, memberUid) {
       let afterMembers = getAfter(/databases/$(database)/documents/workspaces/$(wsId)).data.members;
+      let plan = wsData(wsId).get('plan', 'free');
       return afterMembers[memberUid] == 'lead_dev'
-        ? leadDevCount(afterMembers) <= 3
-        : leadDevCount(wsData(wsId).members) < 3;
+        ? leadDevsWithinPlan(plan, wsData(wsId).members, afterMembers)
+        : leadDevCount(wsData(wsId).members) < leadDevLimit(plan);
     }
 
     // Per-user profile, workspace index, and server-governed plan/status fields.
@@ -183,7 +213,7 @@ service cloud.firestore {
         && isStr(request.resource.data.company, 1, 120)
         && request.resource.data.contactType in ['email', 'whatsapp']
         && isStr(request.resource.data.contact, 3, 140)
-        && request.resource.data.planInterest in ['pilot_30_day', 'pro', 'agency']
+        && request.resource.data.planInterest in ['pilot_30_day', 'solo', 'studio', 'team', 'enterprise', 'pro', 'agency']
         && isStr(request.resource.data.notes, 0, 1000)
         && request.resource.data.status == 'new'
         && request.resource.data.createdAt == request.time;
@@ -224,6 +254,7 @@ service cloud.firestore {
           'businessProfile', 'workspaceLinks', 'deletionRequest', 'createdAt'
         ])
         && (!('plan' in request.resource.data) || request.resource.data.plan == 'free')
+        && !request.resource.data.keys().hasAny(billingFields().removeAll(['plan']))
         && request.resource.data.members.keys().hasOnly([request.auth.uid])
         && request.resource.data.profiles.keys().hasOnly([request.auth.uid])
         && (
@@ -239,7 +270,8 @@ service cloud.firestore {
         && (!('masterRepoPrivate' in request.resource.data) || request.resource.data.masterRepoPrivate == null)
         && request.resource.data.createdAt == request.time;
 
-      allow update: if isSuperAdmin() || (signedIn() && isNotSuspended() && request.auth.uid in resource.data.members && (
+      allow update: if isSuperAdmin() || (signedIn() && isNotSuspended() && request.auth.uid in resource.data.members
+        && !touchesBillingFields() && (
         // owner can update business metadata and deletion request resolution
         (resource.data.members[request.auth.uid] == 'owner'
           && onlyChanges(['name', 'businessProfile', 'deletionRequest'])
@@ -262,7 +294,7 @@ service cloud.firestore {
           && request.resource.data.members.keys() == resource.data.members.keys()
           && !request.resource.data.members.diff(resource.data.members).affectedKeys().hasAny([request.auth.uid])
           && request.resource.data.members.values().hasOnly(allRoles())
-          && leadDevCount(request.resource.data.members) <= 3
+          && leadDevsWithinPlan(resource.data.get('plan', 'free'), resource.data.members, request.resource.data.members)
           && (
             resource.data.members[request.auth.uid] == 'owner'
             || request.resource.data.members.values().removeAll(['lead_dev', 'developer', 'team_member', 'investor']).size()
@@ -491,6 +523,14 @@ service cloud.firestore {
         allow read: if isSuperAdmin() || (isMember(wsId) && roleIn(wsId) in techRoles());
         allow write: if false;
       }
+    }
+
+    // Stripe customer -> workspace index and processed-event markers: Cloud Functions (Admin SDK) only.
+    match /stripeCustomers/{customerId} {
+      allow read, write: if false;
+    }
+    match /stripeEvents/{eventId} {
+      allow read, write: if false;
     }
   }
 }

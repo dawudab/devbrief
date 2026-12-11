@@ -46,6 +46,14 @@ export const ANTHROPIC_API_KEY = defineSecret('ANTHROPIC_API_KEY');
 export const BYOK_ENCRYPTION_KEY = defineSecret('BYOK_ENCRYPTION_KEY');
 export const ADMIN_PASSWORD = defineSecret('ADMIN_PASSWORD');
 
+// Stripe self-serve billing. Price IDs are plain params (not secret); keys are Secret Manager secrets.
+// Prefer a restricted key (rk_...) scoped to Customers, Checkout Sessions, Billing Portal and Subscriptions (read).
+export const STRIPE_SECRET_KEY = defineSecret('STRIPE_SECRET_KEY');
+export const STRIPE_WEBHOOK_SECRET = defineSecret('STRIPE_WEBHOOK_SECRET');
+export const STRIPE_PRICE_SOLO_MONTHLY = defineString('STRIPE_PRICE_SOLO_MONTHLY', { default: '', description: 'Stripe Price ID for Solo ($24/mo)' });
+export const STRIPE_PRICE_STUDIO_MONTHLY = defineString('STRIPE_PRICE_STUDIO_MONTHLY', { default: '', description: 'Stripe Price ID for Studio ($89/mo)' });
+export const STRIPE_PRICE_TEAM_MONTHLY = defineString('STRIPE_PRICE_TEAM_MONTHLY', { default: '', description: 'Optional Stripe Price ID for Team ($249/mo)' });
+
 export const AI_SECRETS = [
   GEMINI_API_KEY,
   OPENROUTER_API_KEY,
