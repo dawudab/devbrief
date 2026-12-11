@@ -1,4 +1,4 @@
-import { Maya, Alex, AlexOverShoulder, ComicCharacterDefs } from '@/components/landing/comic/ComicCharacters';
+import { Maya, MayaCounterHands, Alex, AlexOverShoulder, AlexTypingArms, ComicCharacterDefs } from '@/components/landing/comic/ComicCharacters';
 import { m2Phone, m4Board, m4Bar, m4Digest, d2Screen, d4Banner } from '@/components/landing/comic/comicLayout';
 
 /**
@@ -7,6 +7,14 @@ import { m2Phone, m4Board, m4Bar, m4Digest, d2Screen, d4Banner } from '@/compone
  * Every scene receives `mood` ('thought' | 'speech'), `done` and `working`.
  */
 const CAFE_INK = '#3a2418';
+const HAND_INK = '#2c1a26';
+// [centre y, half width, fingertip x] for the four fingers wrapping the phone's left edge (index at the top).
+const M2_FINGERS = [
+  [198, 11, 168],
+  [240, 11.5, 170],
+  [282, 11, 168],
+  [321, 9.5, 164],
+];
 const NIGHT_INK = '#0d1122';
 const BX = -900;
 const BW = 2600;
@@ -75,6 +83,21 @@ export function SceneDefs() {
         <stop offset="0" stopColor="#eef1f6" />
         <stop offset="1" stopColor="#b5bcc9" />
       </linearGradient>
+      <linearGradient id="cm-alu" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0" stopColor="#f5f7fb" />
+        <stop offset="0.35" stopColor="#dde2ea" />
+        <stop offset="0.62" stopColor="#c4cad5" />
+        <stop offset="1" stopColor="#9ba3b2" />
+      </linearGradient>
+      <linearGradient id="cm-alu-deck" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stopColor="#e9edf3" />
+        <stop offset="1" stopColor="#a9b1bf" />
+      </linearGradient>
+      <radialGradient id="cm-emblem">
+        <stop offset="0" stopColor="#ffffff" stopOpacity="1" />
+        <stop offset="0.55" stopColor="#eaf4ff" stopOpacity=".75" />
+        <stop offset="1" stopColor="#cfe3ff" stopOpacity="0" />
+      </radialGradient>
       <radialGradient id="cm-lamp-glow">
         <stop offset="0" stopColor="#fff2c2" stopOpacity=".95" />
         <stop offset="1" stopColor="#ffd68a" stopOpacity="0" />
@@ -253,13 +276,33 @@ function TakeawayCup({ x, y, ink = CAFE_INK }) {
 }
 
 function Laptop({ x, y, ink = '#1f2430', glow = false }) {
-  // Seen from behind/side: lid facing Maya, back of the lid towards the viewer.
+  // Aluminium unibody seen from the front-left: the lid faces Maya, its back (with emblem) faces the viewer.
   return (
     <g>
-      <path d={`M${x - 70},${y} L${x + 70},${y} L${x + 58},${y + 10} L${x - 82},${y + 10} Z`} fill="#c3c9d4" stroke={ink} strokeWidth="2" strokeLinejoin="round" />
-      <path d={`M${x - 64},${y} L${x - 48},${y - 82} L${x + 62},${y - 78} L${x + 66},${y} Z`} fill="url(#cm-silver)" stroke={ink} strokeWidth="2.2" strokeLinejoin="round" />
-      <circle cx={x + 6} cy={y - 40} r="8" fill="#ffffff" opacity=".75" />
-      {glow && <ellipse cx={x + 20} cy={y - 90} rx="70" ry="30" fill="#9fd4ff" opacity=".25" className="comic-glow" />}
+      <ellipse cx={x + 6} cy={y + 2} rx="96" ry="5.5" fill="#3a2418" opacity=".3" />
+      {glow && <ellipse cx={x + 24} cy={y - 96} rx="84" ry="34" fill="#9fd4ff" opacity=".3" className="comic-glow" />}
+      {/* thin tapered lower deck resting flush on the counter */}
+      <path d={`M${x - 78},${y} L${x + 72},${y} L${x + 94},${y - 9} L${x - 50},${y - 9} Z`} fill="url(#cm-alu-deck)" stroke={ink} strokeWidth="1.8" strokeLinejoin="round" />
+      <path d={`M${x - 74},${y - 1.6} H${x + 70}`} stroke="#ffffff" strokeWidth="1.2" opacity=".7" />
+      <rect x={x - 72} y={y - 0.5} width="12" height="3" rx="1.5" fill="#1f2430" />
+      <rect x={x + 56} y={y - 0.5} width="12" height="3" rx="1.5" fill="#1f2430" />
+      {/* unibody lid with rounded top corners and specular edge */}
+      <path
+        d={`M${x - 66},${y - 7} L${x - 70},${y - 84} Q${x - 70},${y - 90} ${x - 64},${y - 90} L${x + 58},${y - 94} Q${x + 64},${y - 94} ${x + 64},${y - 88} L${x + 66},${y - 7} Z`}
+        fill="url(#cm-alu)"
+        stroke={ink}
+        strokeWidth="2"
+        strokeLinejoin="round"
+      />
+      <path d={`M${x - 68.2},${y - 78} L${x - 68.2},${y - 84.5} Q${x - 68.2},${y - 88.4} ${x - 63.8},${y - 88.4} L${x + 58},${y - 92.4}`} fill="none" stroke="#ffffff" strokeWidth="1.5" strokeLinecap="round" opacity=".9" />
+      <path d={`M${x + 62.6},${y - 86} L${x + 64.4},${y - 12}`} fill="none" stroke="#ffffff" strokeWidth="1.5" strokeLinecap="round" opacity=".45" />
+      <path d={`M${x - 40},${y - 86} L${x + 30},${y - 14}`} stroke="#ffffff" strokeWidth="10" opacity=".12" strokeLinecap="round" />
+      {/* recessed hinge seam */}
+      <rect x={x - 66} y={y - 12} width="132" height="5" rx="2.5" fill="#3b4150" />
+      <rect x={x - 62} y={y - 11.2} width="124" height="1.2" rx=".6" fill="#6b7385" />
+      {/* backlit minimalist emblem */}
+      <circle cx={x - 2} cy={y - 52} r="16" fill="url(#cm-emblem)" className="comic-glow" />
+      <path d={`M${x - 2},${y - 60} C${x + 5},${y - 60} ${x + 6},${y - 50} ${x - 2},${y - 44} C${x - 10},${y - 50} ${x - 9},${y - 60} ${x - 2},${y - 60} Z`} fill="#ffffff" stroke="#c7d2e2" strokeWidth="1.2" />
     </g>
   );
 }
@@ -290,12 +333,13 @@ export function MayaCafeScene({ mood, working }) {
       <rect x={BX} y={252} width={1100} height="12" fill="#6e4126" stroke={CAFE_INK} strokeWidth="2" />
       <EspressoMachine x={40} y={160} />
       <rect x={182} y={212} width="34" height="40" rx="6" fill="#2d2d33" stroke={CAFE_INK} strokeWidth="1.8" />
-      <Maya x={420} y={196} s={0.62} pose="chin" mood={mood} />
+      <Maya x={420} y={196} s={0.62} pose="counter" mood={mood} />
       {/* front counter */}
       <rect x={BX} y={326} width={BW} height="14" rx="3" fill="#a46a3e" stroke={CAFE_INK} strokeWidth="2.2" />
       <rect x={BX} y={340} width={BW} height={700} fill="url(#cm-planks)" />
       <rect x={BX} y={340} width={BW} height="8" fill="#5f3720" opacity=".5" />
       <PastryCase x={486} y={238} w={176} h={86} />
+      <MayaCounterHands x={420} y={196} s={0.62} />
       <Laptop x={306} y={326} glow={working} />
       <TakeawayCup x={232} y={326} />
       <Cup x={190} y={326} />
@@ -337,24 +381,42 @@ export function MayaPhoneCloseScene({ mood }) {
       </g>
       <Sparkle x={380} y={160} r={12} />
       <Sparkle x={120} y={70} r={9} delay={0.8} />
-      {/* foreground phone in hand */}
+      {/* foreground phone in hand (drawn in the phone's own tilted frame) */}
       <g transform={`rotate(${p.rot} ${cx} ${cy})`}>
         <rect x={p.x - 6} y={p.y - 6} width={p.w + 12} height={p.h + 12} rx="34" fill="#9fdcff" opacity=".35" className="comic-glow" />
+        {/* forearm from the sleeve cuff, tapering wrist, heel of the palm behind the phone's lower-right corner */}
+        <path d="M244,640 C250,580 260,520 266,472 L342,466 C346,520 356,580 366,640 Z" fill="#fcdcc4" stroke={HAND_INK} strokeWidth="2.6" strokeLinejoin="round" />
+        <path d="M326,470 C332,530 340,580 350,640 L366,640 C356,580 346,520 342,466 Z" fill="#f0b996" />
+        <path d="M262,476 C246,456 222,446 196,438 C176,430 168,400 172,370 L320,330 C344,346 358,382 356,414 C354,440 348,458 342,468 Z" fill="#fcdcc4" stroke={HAND_INK} strokeWidth="2.6" strokeLinejoin="round" />
+        <path d="M214,440 C250,454 296,456 334,442" fill="none" stroke="#f0b996" strokeWidth="5" strokeLinecap="round" />
+        <path d="M204,600 C218,560 240,548 262,546 L350,546 C374,556 390,580 396,620 L396,700 L204,700 Z" fill="#fbf7ef" stroke={HAND_INK} strokeWidth="2.6" strokeLinejoin="round" />
+        <path d="M232,566 C268,558 330,558 380,570" fill="none" stroke="#e7dfd1" strokeWidth="5" strokeLinecap="round" />
+        {/* phone */}
         <rect x={p.x} y={p.y} width={p.w} height={p.h} rx="28" fill="#2f3a52" stroke="#151826" strokeWidth="3" />
         <rect x={p.x + 4} y={p.y + 4} width="5" height={p.h - 40} rx="2.5" fill="#5d6e96" />
         <rect x={p.screen.x} y={p.screen.y} width={p.screen.w} height={p.screen.h} rx="14" fill="url(#cm-phone-screen)" />
         <rect x={cx - 22} y={p.y + 12} width="44" height="7" rx="3.5" fill="#151826" />
         <rect x={cx - 26} y={p.y + p.h - 26} width="52" height="10" rx="5" fill="#475569" />
+        {/* four fingers wrapping the left bezel, each with a soft shadow on the phone */}
+        {M2_FINGERS.map(([c, h, tip]) => {
+          const d = `M150,${c - h} C140,${c - h - 1} 128,${c - h * 0.62} 126,${c} C128,${c + h * 0.62} 140,${c + h + 1} 150,${c + h} L${tip - 6},${c + h * 0.78} C${tip - 1},${c + h * 0.7} ${tip + 2},${c + h * 0.3} ${tip + 2},${c} C${tip + 2},${c - h * 0.4} ${tip - 1},${c - h * 0.8} ${tip - 6},${c - h * 0.85} Z`;
+          return (
+            <g key={c}>
+              <path d={d} transform="translate(3 4)" fill="#0b1020" opacity=".28" />
+              <path d={d} fill="#fcdcc4" stroke={HAND_INK} strokeWidth="2.4" strokeLinejoin="round" />
+              <path d={`M128,${c + h * 0.3} C134,${c + h * 0.75} 142,${c + h * 0.9} 149,${c + h * 0.92}`} fill="none" stroke="#f0b996" strokeWidth="3" strokeLinecap="round" />
+              <path d={`M150,${c - h + 1.5} C147,${c - 4} 147,${c + 4} 150,${c + h - 1.5}`} fill="none" stroke={HAND_INK} strokeWidth="1.3" opacity=".55" />
+              <path d={`M${tip - 4},${c - h * 0.45} C${tip - 1},${c - h * 0.35} ${tip},${c - h * 0.1} ${tip - 0.5},${c + h * 0.05}`} fill="none" stroke="#ffffff" strokeWidth="1.6" strokeLinecap="round" opacity=".7" />
+            </g>
+          );
+        })}
+        {/* opposable thumb: thenar webbing from the palm, resting over the right bezel */}
+        <path d="M358,420 C362,384 354,346 338,318 C332,306 318,302 312,310 C306,318 311,330 318,340 C326,356 330,384 326,414 Z" transform="translate(3 4)" fill="#0b1020" opacity=".25" />
+        <path d="M358,420 C362,384 354,346 338,318 C332,306 318,302 312,310 C306,318 311,330 318,340 C326,356 330,384 326,414 Z" fill="#fcdcc4" stroke={HAND_INK} strokeWidth="2.6" strokeLinejoin="round" />
+        <path d="M342,334 C350,354 352,380 350,404" fill="none" stroke="#f0b996" strokeWidth="5" strokeLinecap="round" />
+        <path d="M314,313 C312,319 316,325 322,323 C326,321 326,315 322,311 C319,309 316,310 314,313 Z" fill="#ffe6d6" stroke={HAND_INK} strokeWidth="1" />
+        <path d="M322,344 C326,346 330,346 334,343" fill="none" stroke={HAND_INK} strokeWidth="1.3" opacity=".5" />
       </g>
-      <g stroke="#3b2418" strokeWidth="2.4" fill="#fcdcc4">
-        <ellipse cx="146" cy="210" rx="18" ry="12" />
-        <ellipse cx="142" cy="246" rx="18" ry="12" />
-        <ellipse cx="144" cy="282" rx="18" ry="12" />
-        <ellipse cx="152" cy="316" rx="17" ry="12" />
-        <path d="M150,330 C120,360 120,440 140,520 L300,520 C320,460 330,410 316,372 C306,350 290,344 272,350 L180,350 Z" />
-        <ellipse cx="334" cy="300" rx="14" ry="22" transform="rotate(-20 334 300)" />
-      </g>
-      <path d="M170,372 C210,384 250,384 286,372" fill="none" stroke="#f0b996" strokeWidth="3" strokeLinecap="round" />
     </g>
   );
 }
@@ -657,13 +719,7 @@ export function AlexServerScene({ mood, done, working }) {
       <rect x={-400} y={438} width={1400} height={700} rx="8" fill="#2c2843" stroke={NIGHT_INK} strokeWidth="2.4" />
       <ellipse cx={300} cy={452} rx={170} ry={20} fill="#22d3ee" opacity=".16" className="comic-glow" />
       <Keyboard x={164} y={424} w={272} />
-      {[256, 344].map((hx, i) => (
-        <g key={hx} className={working || !done ? 'comic-type' : undefined} style={{ animationDelay: `${i * 0.16}s` }}>
-          <ellipse cx={hx} cy={424} rx="22" ry="11" fill="#2b2e3c" stroke={NIGHT_INK} strokeWidth="2.4" />
-          <ellipse cx={hx} cy={430} rx="17" ry="10" fill="#fcdcc4" stroke={NIGHT_INK} strokeWidth="2.4" />
-          <path d={`M${hx - 8},${426} v6 M${hx},${425} v7 M${hx + 8},${426} v6`} stroke="#f0b996" strokeWidth="1.8" strokeLinecap="round" />
-        </g>
-      ))}
+      <AlexTypingArms x={300} y={128} s={1} typing={working || !done} />
       {done && (
         <g>
           <circle cx={346} cy={436} r={36} fill="url(#cm-cyan-glow)" />
@@ -697,7 +753,7 @@ export function AlexSplitFinaleScene() {
         <rect x={BX} y={330} width={BW} height={700} fill="#121630" />
         <Monitor x={676} y={236} w={130} h={86} seed={3} />
       </g>
-      <Maya x={226} y={190} s={1.06} pose="phoneUp" mood="joy" />
+      <Maya x={226} y={190} s={1.06} pose="twoHand" mood="joy" />
       <g clipPath="url(#cm-split-studio)">
         <Alex x={588} y={190} s={1.06} pose="thumbs" mood="speech" />
       </g>

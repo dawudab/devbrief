@@ -29,8 +29,6 @@ import { ThemeToggle } from '@/components/ui/ThemeToggle';
 import { BrandLogo } from '@/components/ui/BrandLogo';
 import { LanguageSwitcher } from '@/components/ui/LanguageSwitcher';
 import { cn, isAuthPopupDismissed } from '@/lib/utils';
-import { CommitTranslatorPlayground } from '@/components/landing/CommitTranslatorPlayground';
-import { CouncilInspectorWidget } from '@/components/landing/CouncilInspectorWidget';
 
 const CURRENT_YEAR = new Date().getFullYear();
 
@@ -313,9 +311,6 @@ export function LandingPage() {
       {/* Section 2 — Sandbox launch + shared-state cellphone demo */}
       <LiveDemoSection onOpenOwnerDemo={handleOpenDemo} onOpenDevDemo={handleOpenDevDemo} />
 
-      {/* Section 2b — Interactive commit translator + AI Council inspector */}
-      <PlaygroundSection />
-
       {/* Section 3 — Animated pipeline, estimated impact graph & architecture pillars */}
       <ImpactSection />
 
@@ -537,29 +532,6 @@ function LiveDemoSection({ onOpenOwnerDemo, onOpenDevDemo }) {
           <div className="story-reveal lg:col-span-7" data-inview={inView} style={{ transitionDelay: inView ? '220ms' : '0ms' }}>
             <InteractiveDemoMockup />
           </div>
-        </div>
-      </div>
-    </section>
-  );
-}
-
-/** Section 2b: hands-on widgets — translate a real commit, then inspect how the AI Council blocks false "live" claims. */
-function PlaygroundSection() {
-  const { t } = useLanguage();
-  const [ref, inView] = useInView({ threshold: 0.1, triggerOnce: true });
-  return (
-    <section id="playground" aria-labelledby="playground-title" className="scroll-mt-20 py-14 sm:py-20">
-      <div className="mx-auto max-w-6xl px-4 sm:px-6">
-        <div ref={ref} className="story-reveal mx-auto max-w-2xl text-center" data-inview={inView}>
-          <Badge tone="brand">{t('landing.play.sectionBadge')}</Badge>
-          <h2 id="playground-title" className="mt-3 font-display text-2xl font-bold tracking-tight text-ink-950 sm:text-4xl dark:text-white">
-            {t('landing.play.sectionTitle')}
-          </h2>
-          <p className="mt-3 text-base leading-relaxed text-ink-600 dark:text-slate-300">{t('landing.play.sectionSub')}</p>
-        </div>
-        <div className="mt-10 space-y-6">
-          <CommitTranslatorPlayground />
-          <CouncilInspectorWidget />
         </div>
       </div>
     </section>
