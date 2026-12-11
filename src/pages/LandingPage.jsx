@@ -285,7 +285,7 @@ export function LandingPage() {
         )}
       </header>
 
-      {/* Section 1 — Compact hero + full-width pixel-art story */}
+      {/* Section 1 — Compact hero + full-width anime comic story */}
       <section id="story" aria-labelledby="hero-title" className="relative scroll-mt-20 overflow-hidden pt-10 sm:pt-14">
         <div className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-[420px] bg-[radial-gradient(ellipse_80%_60%_at_50%_-10%,rgba(56,101,248,0.16),transparent)]" />
         <div className="mx-auto max-w-3xl px-4 pb-8 text-center sm:px-6 sm:pb-10">

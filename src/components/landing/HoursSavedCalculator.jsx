@@ -74,7 +74,7 @@ export function HoursSavedCalculator() {
               <span className="font-medium text-ink-700 dark:text-slate-300">{t(b.key)}</span>
               <span className="shrink-0 font-mono font-bold text-ink-900 dark:text-slate-100">{t('landing.impact.hours', { h: fmt(b.hours) })}</span>
             </div>
-            <svg viewBox="0 0 100 4" preserveAspectRatio="none" className="mt-2 block h-4 w-full rtl:-scale-x-100" aria-hidden="true">
+            <svg viewBox="0 0 100 4" preserveAspectRatio="none" className="mt-2 block h-4 w-full overflow-hidden rounded-full rtl:-scale-x-100" aria-hidden="true">
               <rect width="100" height="4" className="fill-ink-100 dark:fill-slate-800" />
               <rect
                 height="4"
@@ -88,7 +88,7 @@ export function HoursSavedCalculator() {
         ))}
       </div>
 
-      <p className="mt-5 inline-flex items-center gap-2 bg-emerald-50 px-3 py-1.5 text-sm font-bold text-emerald-800 dark:bg-emerald-500/10 dark:text-emerald-300" aria-live="polite">
+      <p className="mt-5 inline-flex items-center gap-2 rounded-full bg-emerald-50 px-3 py-1.5 text-sm font-bold text-emerald-800 dark:bg-emerald-500/10 dark:text-emerald-300" aria-live="polite">
         {t('landing.calc.reclaimed', { h: fmt(manual - auto) })}
       </p>
 

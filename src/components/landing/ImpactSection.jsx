@@ -4,44 +4,39 @@ import { Badge } from '@/components/ui/Badge';
 import { cn } from '@/lib/utils';
 import { HoursSavedCalculator } from '@/components/landing/HoursSavedCalculator';
 
-/* ------------------------------ Custom pixel-style SVG icons ------------------------------ */
+/* ------------------------------ Smooth line icons ------------------------------ */
 function PushIcon() {
   return (
-    <svg viewBox="0 0 24 24" className="h-7 w-7" shapeRendering="crispEdges" aria-hidden="true">
-      <rect x="5" y="3" width="2" height="18" fill="currentColor" opacity=".45" />
-      <rect x="3" y="4" width="6" height="6" fill="currentColor" />
-      <rect x="3" y="15" width="6" height="6" fill="currentColor" />
-      <rect x="9" y="12" width="6" height="2" fill="currentColor" opacity=".45" />
-      <rect x="15" y="10" width="6" height="6" fill="#22c55e" />
-      <rect x="17" y="3" width="2" height="5" fill="currentColor" />
-      <rect x="15" y="5" width="2" height="2" fill="currentColor" />
-      <rect x="19" y="5" width="2" height="2" fill="currentColor" />
+    <svg viewBox="0 0 24 24" className="h-7 w-7" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="6" cy="6" r="2.5" />
+      <circle cx="6" cy="18" r="2.5" />
+      <path d="M6 8.5v7" opacity=".55" />
+      <path d="M8.5 6h4a4 4 0 0 1 4 4v1.5" opacity=".55" />
+      <circle cx="16.5" cy="16" r="3.5" fill="#22c55e" stroke="#22c55e" />
+      <path d="M15 16l1.1 1.1L18.2 15" stroke="#fff" strokeWidth="1.5" />
     </svg>
   );
 }
 
 function CouncilIcon() {
   return (
-    <svg viewBox="0 0 24 24" className="h-7 w-7" shapeRendering="crispEdges" aria-hidden="true">
-      <path d="M12 2 L21 5 V12 C21 17 17 20.5 12 22 C7 20.5 3 17 3 12 V5 Z" fill="currentColor" opacity=".18" />
-      <path d="M12 2 L21 5 V12 C21 17 17 20.5 12 22 C7 20.5 3 17 3 12 V5 Z" fill="none" stroke="currentColor" strokeWidth="1.6" />
-      <rect x="6" y="8" width="3" height="3" fill="currentColor" />
-      <rect x="10.5" y="8" width="3" height="3" fill="currentColor" />
-      <rect x="15" y="8" width="3" height="3" fill="currentColor" />
-      <path d="M8 14.5 l2.6 2.6 L16 12" fill="none" stroke="#22c55e" strokeWidth="2.2" strokeLinecap="square" />
+    <svg viewBox="0 0 24 24" className="h-7 w-7" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M12 2.5l8 3v6c0 5-3.4 8.6-8 10-4.6-1.4-8-5-8-10v-6z" fill="currentColor" fillOpacity=".14" />
+      <circle cx="8" cy="9.5" r="1.2" fill="currentColor" />
+      <circle cx="12" cy="9.5" r="1.2" fill="currentColor" />
+      <circle cx="16" cy="9.5" r="1.2" fill="currentColor" />
+      <path d="M8.5 14.2l2.3 2.3 4.7-4.7" stroke="#22c55e" strokeWidth="2.2" />
     </svg>
   );
 }
 
 function PhoneBriefIcon() {
   return (
-    <svg viewBox="0 0 24 24" className="h-7 w-7" shapeRendering="crispEdges" aria-hidden="true">
-      <rect x="6" y="2" width="12" height="20" fill="currentColor" />
-      <rect x="8" y="5" width="8" height="13" fill="#ffffff" />
-      <rect x="9" y="7" width="6" height="1.5" fill="currentColor" opacity=".55" />
-      <rect x="9" y="10" width="4" height="1.5" fill="currentColor" opacity=".35" />
-      <rect x="9" y="13" width="6" height="3" fill="#22c55e" />
-      <rect x="10.5" y="19.5" width="3" height="1" fill="#ffffff" />
+    <svg viewBox="0 0 24 24" className="h-7 w-7" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="6" y="2" width="12" height="20" rx="3" fill="currentColor" fillOpacity=".12" />
+      <path d="M9 7h6M9 10h4" opacity=".6" />
+      <rect x="9" y="13" width="6" height="4" rx="1.5" fill="#22c55e" stroke="none" />
+      <path d="M11 19.5h2" />
     </svg>
   );
 }
@@ -49,18 +44,13 @@ function PhoneBriefIcon() {
 /* ------------------------------ Pillar illustrations ------------------------------ */
 function IsolationArt() {
   return (
-    <svg viewBox="0 0 96 56" className="h-14 w-24" shapeRendering="crispEdges" aria-hidden="true">
-      <rect x="8" y="14" width="30" height="24" fill="#cbd5e1" />
-      <rect x="8" y="10" width="14" height="6" fill="#cbd5e1" />
-      <rect x="58" y="14" width="30" height="24" fill="#cbd5e1" />
-      <rect x="58" y="10" width="14" height="6" fill="#cbd5e1" />
-      <rect x="30" y="20" width="36" height="28" fill="#3b82f6" />
-      <rect x="30" y="16" width="16" height="6" fill="#3b82f6" />
-      <rect x="42" y="28" width="12" height="12" fill="#ffffff" />
-      <rect x="44" y="23" width="8" height="2" fill="#ffffff" />
-      <rect x="44" y="23" width="2" height="6" fill="#ffffff" />
-      <rect x="50" y="23" width="2" height="6" fill="#ffffff" />
-      <rect x="47" y="32" width="2" height="4" fill="#3b82f6" />
+    <svg viewBox="0 0 96 56" className="h-14 w-24" aria-hidden="true">
+      <rect x="6" y="12" width="32" height="26" rx="6" fill="#cbd5e1" />
+      <rect x="58" y="12" width="32" height="26" rx="6" fill="#cbd5e1" />
+      <rect x="28" y="16" width="40" height="32" rx="8" fill="#3b82f6" />
+      <rect x="40" y="29" width="16" height="13" rx="3" fill="#fff" />
+      <path d="M43 29v-4a5 5 0 0 1 10 0v4" fill="none" stroke="#fff" strokeWidth="2.4" strokeLinecap="round" />
+      <circle cx="48" cy="35.5" r="2" fill="#3b82f6" />
     </svg>
   );
 }
@@ -68,46 +58,38 @@ function IsolationArt() {
 function CouncilArt() {
   const head = (x, c) => (
     <g key={x}>
-      <rect x={x} y="12" width="16" height="16" fill={c} />
-      <rect x={x + 4} y="17" width="2" height="3" fill="#0f172a" />
-      <rect x={x + 10} y="17" width="2" height="3" fill="#0f172a" />
-      <rect x={x - 2} y="30" width="20" height="10" fill={c} opacity=".7" />
+      <circle cx={x} cy="20" r="9" fill={c} />
+      <circle cx={x - 3} cy="19" r="1.3" fill="#0f172a" />
+      <circle cx={x + 3} cy="19" r="1.3" fill="#0f172a" />
+      <path d={`M${x - 12} 40 a12 10 0 0 1 24 0z`} fill={c} opacity=".7" />
     </g>
   );
   return (
-    <svg viewBox="0 0 96 56" className="h-14 w-24" shapeRendering="crispEdges" aria-hidden="true">
-      {head(8, '#a78bfa')}
-      {head(40, '#34d399')}
-      {head(72, '#fbbf24')}
-      <rect x="34" y="44" width="28" height="10" fill="#10b981" />
-      <rect x="42" y="48" width="2" height="2" fill="#fff" />
-      <rect x="44" y="50" width="2" height="2" fill="#fff" />
-      <rect x="46" y="48" width="2" height="2" fill="#fff" />
-      <rect x="48" y="46" width="2" height="2" fill="#fff" />
-      <rect x="50" y="44" width="2" height="2" fill="#fff" />
+    <svg viewBox="0 0 96 56" className="h-14 w-24" aria-hidden="true">
+      {head(16, '#a78bfa')}
+      {head(48, '#34d399')}
+      {head(80, '#fbbf24')}
+      <rect x="34" y="43" width="28" height="11" rx="5.5" fill="#10b981" />
+      <path d="M42 48.5l3 3 6-6" fill="none" stroke="#fff" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
 }
 
 function LanguagesArt() {
+  const bubble = (x, y, c, tail) => <path d={`M${x + 6} ${y}h18a6 6 0 0 1 6 6v8a6 6 0 0 1-6 6H${tail + 6}l-5 5v-5h-1a6 6 0 0 1-6-6V${y + 6}a6 6 0 0 1 6-6z`} fill={c} />;
   return (
     <svg viewBox="0 0 96 56" className="h-14 w-24" aria-hidden="true">
-      <g shapeRendering="crispEdges">
-        <rect x="4" y="8" width="28" height="20" fill="#3b82f6" />
-        <rect x="10" y="28" width="6" height="6" fill="#3b82f6" />
-        <rect x="34" y="22" width="28" height="20" fill="#8b5cf6" />
-        <rect x="40" y="42" width="6" height="6" fill="#8b5cf6" />
-        <rect x="64" y="8" width="28" height="20" fill="#10b981" />
-        <rect x="80" y="28" width="6" height="6" fill="#10b981" />
-      </g>
-      <g fill="#fff" fontSize="11" fontWeight="800" textAnchor="middle" fontFamily="ui-monospace, monospace">
-        <text x="18" y="22">
+      {bubble(2, 6, '#3b82f6', 8)}
+      {bubble(33, 22, '#8b5cf6', 39)}
+      {bubble(64, 6, '#10b981', 70)}
+      <g fill="#fff" fontSize="11" fontWeight="800" textAnchor="middle" fontFamily="ui-sans-serif, system-ui, sans-serif">
+        <text x="17" y="20">
           EN
         </text>
         <text x="48" y="36">
           FR
         </text>
-        <text x="78" y="23" fontFamily="system-ui, sans-serif" fontSize="13">
+        <text x="79" y="21" fontSize="13">
           ع
         </text>
       </g>
@@ -137,15 +119,15 @@ const STEPS = [
 function Connector({ delay }) {
   return (
     <>
-      <div className="relative mx-auto h-10 w-1 bg-ink-200 md:hidden dark:bg-slate-700" aria-hidden="true">
+      <div className="relative mx-auto h-10 w-1 rounded-full bg-ink-200 md:hidden dark:bg-slate-700" aria-hidden="true">
         <span
-          className="pipeline-pulse-y absolute left-1/2 h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 bg-brand-500 shadow-[0_0_10px_2px_rgba(59,130,246,.6)]"
+          className="pipeline-pulse-y absolute left-1/2 h-2.5 w-2.5 rounded-full -translate-x-1/2 -translate-y-1/2 bg-brand-500 shadow-[0_0_10px_2px_rgba(59,130,246,.6)]"
           style={{ animationDelay: delay }}
         />
       </div>
-      <div className="relative hidden h-1 w-full self-center bg-ink-200 md:block dark:bg-slate-700" aria-hidden="true">
+      <div className="relative hidden h-1 w-full self-center rounded-full bg-ink-200 md:block dark:bg-slate-700" aria-hidden="true">
         <span
-          className="pipeline-pulse absolute top-1/2 h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 bg-brand-500 shadow-[0_0_10px_2px_rgba(59,130,246,.6)]"
+          className="pipeline-pulse absolute top-1/2 h-2.5 w-2.5 rounded-full -translate-x-1/2 -translate-y-1/2 bg-brand-500 shadow-[0_0_10px_2px_rgba(59,130,246,.6)]"
           style={{ animationDelay: delay }}
         />
       </div>

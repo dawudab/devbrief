@@ -8,18 +8,18 @@ import { cn } from '@/lib/utils';
 const NODES = ['drafter', 'checker', 'editor'];
 const SCENARIOS = ['merged', 'verified'];
 
-/** Glowing pixel pulse travelling along the connector between two council nodes (SVG + CSS keyframes only). */
+/** Glowing pulse travelling along the connector between two council nodes (SVG + CSS keyframes only). */
 function Pulse({ delay, vertical, tone }) {
   const color = tone === 'amber' ? '#f59e0b' : '#3b82f6';
   return vertical ? (
     <svg viewBox="0 0 8 40" className="mx-auto block h-10 w-2 md:hidden" aria-hidden="true">
-      <rect x="3" width="2" height="40" className="fill-ink-200 dark:fill-slate-700" />
-      <rect x="1" y="-3" width="6" height="6" fill={color} className="council-pulse-y" style={{ animationDelay: delay, filter: `drop-shadow(0 0 3px ${color})` }} />
+      <rect x="3" width="2" height="40" rx="1" className="fill-ink-200 dark:fill-slate-700" />
+      <circle cx="4" cy="0" r="3" fill={color} className="council-pulse-y" style={{ animationDelay: delay, filter: `drop-shadow(0 0 3px ${color})` }} />
     </svg>
   ) : (
     <svg viewBox="0 0 60 8" preserveAspectRatio="none" className="hidden h-2 w-full self-center md:block rtl:-scale-x-100" aria-hidden="true">
-      <rect y="3" width="60" height="2" className="fill-ink-200 dark:fill-slate-700" />
-      <rect x="-3" y="1" width="6" height="6" fill={color} className="council-pulse-x" style={{ animationDelay: delay, filter: `drop-shadow(0 0 3px ${color})` }} />
+      <rect y="3" width="60" height="2" rx="1" className="fill-ink-200 dark:fill-slate-700" />
+      <circle cx="0" cy="4" r="3" fill={color} className="council-pulse-x" style={{ animationDelay: delay, filter: `drop-shadow(0 0 3px ${color})` }} />
     </svg>
   );
 }
@@ -138,7 +138,7 @@ export function CouncilInspectorWidget() {
             </dd>
           </div>
         </dl>
-        <p className={cn('mt-3 inline-flex items-center gap-2 px-2.5 py-1 text-xs font-bold', blocked ? 'bg-amber-400 text-ink-950' : 'bg-emerald-400 text-ink-950')}>
+        <p className={cn('mt-3 inline-flex items-center gap-2 rounded-full px-3 py-1 text-xs font-bold', blocked ? 'bg-amber-400 text-ink-950' : 'bg-emerald-400 text-ink-950')}>
           {blocked ? '⏸' : '✓'} {t(outcomeKey)}
         </p>
       </div>

@@ -41,7 +41,7 @@ function TruthPill({ tone, children }) {
     amber: 'bg-amber-50 text-amber-800 ring-amber-300 dark:bg-amber-500/10 dark:text-amber-300 dark:ring-amber-500/40',
     blue: 'bg-blue-50 text-blue-800 ring-blue-300 dark:bg-blue-500/10 dark:text-blue-300 dark:ring-blue-500/40',
   };
-  return <span className={cn('inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-bold ring-2 ring-inset', tones[tone])}>{children}</span>;
+  return <span className={cn('inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-bold ring-1 ring-inset', tones[tone])}>{children}</span>;
 }
 
 /** Widget 1: pick a preset or type a raw commit, switch the audience, and watch the brief update live. */
@@ -160,7 +160,7 @@ export function CommitTranslatorPlayground() {
             <ul key={`${commit}-${view}-${lang}-b`} className="play-swap mt-2 space-y-1.5" style={{ animationDelay: '80ms' }}>
               {brief.bullets.map((b) => (
                 <li key={b} className="flex gap-2 text-sm leading-snug text-ink-700 dark:text-slate-300">
-                  <span aria-hidden="true" className="mt-1.5 h-1.5 w-1.5 shrink-0 bg-brand-500" />
+                  <span aria-hidden="true" className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-brand-500" />
                   <span>{b}</span>
                 </li>
               ))}

@@ -104,146 +104,103 @@ html.dark select option {
   transform: none;
 }
 
-/* ---------------- Landing pixel-art story (inline SVG sprites + HTML overlays) ---------------- */
-.pixel-art {
-  image-rendering: pixelated;
-  shape-rendering: crispEdges;
+/* ---------------- Landing anime comic story (smooth vector SVG + HTML overlays) ---------------- */
+.comic-breathe,
+.comic-blink,
+.comic-sway,
+.comic-steam,
+.comic-type,
+.comic-float,
+.comic-sparkle,
+.comic-bar {
+  transform-box: fill-box;
 }
-
-/* Stepped "pixel" border: notched corners drawn with 4 hard box-shadows (no images). */
-.pixel-box {
-  --px: 3px;
-  --pb: #1e293b;
-  --pf: #ffffff;
-  --ps: rgba(15, 23, 42, 0.22);
-  position: relative;
-  margin: var(--px);
-  background: var(--pf);
-  box-shadow:
-    0 calc(-1 * var(--px)) 0 0 var(--pb),
-    0 var(--px) 0 0 var(--pb),
-    calc(-1 * var(--px)) 0 0 0 var(--pb),
-    var(--px) 0 0 0 var(--pb),
-    var(--px) calc(var(--px) * 2.5) 0 0 var(--ps);
-}
-.pixel-box--speech {
-  --pf: #2563eb;
-  --pb: #172554;
-}
-.pixel-box--ink {
-  --pf: #0f172a;
-  --pb: #020617;
-}
-.pixel-box--amber {
-  --pf: #fbbf24;
-  --pb: #78350f;
-}
-.dark .pixel-box {
-  --pb: #cbd5e1;
-  --pf: #0f172a;
-  --ps: rgba(0, 0, 0, 0.45);
-}
-.dark .pixel-box--speech {
-  --pf: #1d4ed8;
-  --pb: #bfdbfe;
-}
-.dark .pixel-box--ink {
-  --pf: #020617;
-  --pb: #64748b;
-}
-.dark .pixel-box--amber {
-  --pf: #f59e0b;
-  --pb: #fde68a;
-}
-/* Pixel tails: stacked squares rendered with the same border colour as the box. */
-.pixel-tail {
-  width: 6px;
-  height: 6px;
-  background: var(--pf, #fff);
-  box-shadow: 0 0 0 3px var(--pb, #1e293b);
-}
-
-/* Anime sprite motion: whole-pixel steps only (never sub-pixel), body moves down so nothing gaps at the waist. */
-@keyframes animeSpriteIdle {
-  0%,
-  44.9% {
-    transform: translateY(0);
-  }
-  45%,
-  89.9% {
-    transform: translateY(1px);
-  }
-  90%,
-  100% {
-    transform: translateY(0);
-  }
-}
-@keyframes animeBangsSway {
-  0%,
-  39.9% {
-    transform: translateX(0);
-  }
-  40%,
-  59.9% {
-    transform: translateX(1px);
-  }
-  60%,
-  100% {
-    transform: translateX(0);
-  }
-}
-@keyframes animeBlink {
-  0%,
-  95.9% {
-    opacity: 0;
-  }
-  96%,
-  100% {
-    opacity: 1;
-  }
-}
-@keyframes animeWork {
-  0%,
-  24.9% {
-    transform: translateY(0);
-  }
-  25%,
-  49.9% {
-    transform: translateY(-2px);
-  }
-  50%,
-  74.9% {
-    transform: translateY(0);
-  }
-  75%,
-  100% {
-    transform: translateY(-1px);
-  }
-}
-@keyframes glassGlint {
-  0%,
-  79.9% {
-    opacity: 0;
-  }
-  80%,
-  89.9% {
-    opacity: 1;
-  }
-  90%,
-  100% {
-    opacity: 0.4;
-  }
-}
-@keyframes monitorShimmer {
+@keyframes comicBreathe {
   0%,
   100% {
-    opacity: 0.04;
+    transform: translateY(0) scaleY(1);
   }
   50% {
-    opacity: 0.12;
+    transform: translateY(-1.2px) scaleY(1.006);
   }
 }
-@keyframes sparkleTwinkle {
+.comic-breathe {
+  transform-origin: 50% 100%;
+  animation: comicBreathe 4.2s ease-in-out infinite;
+}
+@keyframes comicBlink {
+  0%,
+  91%,
+  100% {
+    transform: scaleY(1);
+  }
+  94% {
+    transform: scaleY(0.08);
+  }
+}
+.comic-blink {
+  transform-origin: 50% 55%;
+  animation: comicBlink 4.4s ease-in-out infinite;
+}
+@keyframes comicSway {
+  0%,
+  100% {
+    transform: rotate(-1.4deg);
+  }
+  50% {
+    transform: rotate(1.4deg);
+  }
+}
+.comic-sway {
+  transform-origin: 50% 0%;
+  animation: comicSway 5.5s ease-in-out infinite;
+}
+@keyframes comicSteam {
+  0% {
+    transform: translateY(6px) scaleX(0.9);
+    opacity: 0;
+  }
+  30% {
+    opacity: 0.75;
+  }
+  100% {
+    transform: translateY(-34px) scaleX(1.15);
+    opacity: 0;
+  }
+}
+.comic-steam {
+  transform-origin: 50% 100%;
+  animation: comicSteam 3.2s ease-out infinite;
+}
+/* fill/stroke-opacity multiply with each element's own `opacity`, so soft glows stay soft while pulsing. */
+@keyframes comicGlow {
+  0%,
+  100% {
+    fill-opacity: 0.5;
+    stroke-opacity: 0.5;
+  }
+  50% {
+    fill-opacity: 1;
+    stroke-opacity: 1;
+  }
+}
+.comic-glow {
+  animation: comicGlow 3s ease-in-out infinite;
+}
+@keyframes comicGlint {
+  0%,
+  78%,
+  100% {
+    opacity: 0;
+  }
+  84% {
+    opacity: 0.95;
+  }
+}
+.comic-glint {
+  animation: comicGlint 4.8s ease-in-out infinite;
+}
+@keyframes comicLed {
   0%,
   100% {
     opacity: 1;
@@ -252,200 +209,69 @@ html.dark select option {
     opacity: 0.25;
   }
 }
-@keyframes dustFloat {
-  0% {
-    transform: translate(0, 0);
+.comic-led {
+  animation: comicLed 1.3s steps(2, jump-none) infinite;
+}
+@keyframes comicType {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(2.5px);
+  }
+}
+.comic-type {
+  animation: comicType 0.32s ease-in-out infinite;
+}
+@keyframes comicFloat {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+.comic-float {
+  animation: comicFloat 3.6s ease-in-out infinite;
+}
+@keyframes comicSparkle {
+  0%,
+  100% {
+    transform: scale(0.4);
     opacity: 0;
   }
-  20%,
-  80% {
-    opacity: 0.9;
-  }
-  100% {
-    transform: translate(10px, -14px);
-    opacity: 0;
-  }
-}
-@keyframes bulbFlicker {
-  0%,
-  100% {
-    opacity: 1;
-  }
-  46% {
-    opacity: 0.82;
-  }
   50% {
-    opacity: 0.6;
-  }
-  54% {
-    opacity: 0.9;
-  }
-}
-@keyframes rgbCycle {
-  0%,
-  100% {
-    fill: #22d3ee;
-  }
-  25% {
-    fill: #a78bfa;
-  }
-  50% {
-    fill: #f472b6;
-  }
-  75% {
-    fill: #34d399;
-  }
-}
-@keyframes neonFlicker {
-  0%,
-  100% {
-    opacity: 0.85;
-  }
-  8% {
-    opacity: 0.3;
-  }
-  10% {
-    opacity: 0.85;
-  }
-  62% {
-    opacity: 0.75;
-  }
-  64% {
-    opacity: 0.2;
-  }
-  66% {
-    opacity: 0.85;
-  }
-}
-@keyframes starTwinkle {
-  0%,
-  100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.15;
-  }
-}
-@keyframes pillGlow {
-  0%,
-  100% {
-    filter: drop-shadow(0 0 0 rgba(253, 224, 71, 0));
-  }
-  50% {
-    filter: drop-shadow(0 0 6px rgba(253, 224, 71, 0.85));
-  }
-}
-@keyframes heldStrike {
-  to {
-    opacity: 0.55;
-    text-decoration: line-through;
-  }
-}
-@keyframes waveSweep {
-  from {
-    transform: scaleX(0);
-  }
-  to {
-    transform: scaleX(1);
-  }
-}
-@keyframes lockPop {
-  0% {
-    transform: scale(0);
-    opacity: 0;
-  }
-  60% {
-    transform: scale(1.25);
-    opacity: 1;
-  }
-  100% {
     transform: scale(1);
     opacity: 1;
   }
 }
-@keyframes pixelBubblePop {
-  0% {
-    opacity: 0;
-    transform: translateY(6px) scale(0.7);
+.comic-sparkle {
+  transform-origin: center;
+  animation: comicSparkle 2.2s ease-in-out infinite;
+}
+@keyframes comicWave {
+  from {
+    stroke-dashoffset: 1;
   }
-  55% {
-    opacity: 1;
-    transform: translateY(-2px) scale(1.04);
-  }
-  100% {
-    opacity: 1;
-    transform: none;
+  to {
+    stroke-dashoffset: 0;
   }
 }
-@keyframes sceneFadeZoom {
-  0% {
-    opacity: 0;
-    transform: scale(1.08);
-  }
-  100% {
-    opacity: 1;
-    transform: none;
+.comic-wave {
+  stroke-dasharray: 1;
+  animation: comicWave 1.1s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes comicDash {
+  to {
+    stroke-dashoffset: -24;
   }
 }
-@keyframes packetZip {
-  0% {
-    transform: translate(0, 0);
-    opacity: 0;
-  }
-  8% {
-    opacity: 1;
-  }
-  25% {
-    transform: translate(0, var(--up));
-  }
-  75% {
-    transform: translate(var(--dx), var(--up));
-  }
-  92% {
-    opacity: 1;
-  }
-  100% {
-    transform: translate(var(--dx), var(--dy));
-    opacity: 0;
-  }
+.comic-dash {
+  animation: comicDash 0.8s linear infinite;
 }
-@keyframes pixelRise {
-  0% {
-    transform: translateY(0);
-    opacity: 0;
-  }
-  15% {
-    opacity: 1;
-  }
-  100% {
-    transform: translateY(-28px);
-    opacity: 0;
-  }
-}
-@keyframes steamFloat {
-  0% {
-    transform: translateY(0);
-    opacity: 0;
-  }
-  30% {
-    opacity: 0.8;
-  }
-  100% {
-    transform: translateY(-12px);
-    opacity: 0;
-  }
-}
-@keyframes ledBlink {
-  0%,
-  49.9% {
-    opacity: 1;
-  }
-  50%,
-  100% {
-    opacity: 0.25;
-  }
-}
-@keyframes barGrow {
+@keyframes comicBar {
   from {
     transform: scaleX(0);
   }
@@ -453,6 +279,56 @@ html.dark select option {
     transform: scaleX(1);
   }
 }
+.comic-bar {
+  transform-origin: 0 50%;
+  animation: comicBar 1.2s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+[dir='rtl'] .comic-bar--html {
+  transform-origin: 100% 50%;
+}
+@keyframes comicPop {
+  0% {
+    transform: translateY(6px) scale(0.94);
+    opacity: 0;
+  }
+  100% {
+    transform: none;
+    opacity: 1;
+  }
+}
+.comic-pop {
+  animation: comicPop 0.34s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+@keyframes comicSceneIn {
+  from {
+    opacity: 0;
+    transform: scale(1.035);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.comic-scene-in {
+  transform-origin: 50% 50%;
+  animation: comicSceneIn 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes comicHeld {
+  0%,
+  45% {
+    opacity: 1;
+    text-decoration-color: transparent;
+  }
+  100% {
+    opacity: 0.5;
+    text-decoration-color: currentColor;
+  }
+}
+.comic-held {
+  text-decoration-line: line-through;
+  animation: comicHeld 1.2s ease-out 0.3s both;
+}
+
 @keyframes pipelinePulse {
   0% {
     left: 0%;
@@ -480,96 +356,6 @@ html.dark select option {
     top: 100%;
     opacity: 0;
   }
-}
-
-.anime-idle {
-  animation: animeSpriteIdle 2.4s infinite;
-}
-.anime-bangs {
-  animation: animeBangsSway 3.2s infinite;
-}
-.anime-blink {
-  opacity: 0;
-  animation: animeBlink 4s infinite;
-}
-.anime-work,
-.anime-type {
-  animation: animeWork 0.32s infinite;
-}
-.anime-type {
-  animation-duration: 0.6s;
-}
-.anime-glint {
-  animation: glassGlint 3.6s infinite;
-}
-.anime-shimmer {
-  animation: monitorShimmer 3s ease-in-out infinite;
-}
-.anime-sparkle {
-  animation: sparkleTwinkle 1.2s steps(2) infinite;
-}
-.dust-mote {
-  animation: dustFloat 6s linear infinite;
-}
-.bulb-flicker {
-  animation: bulbFlicker 4.5s infinite;
-}
-.rgb-cycle {
-  animation: rgbCycle 4s steps(4) infinite;
-}
-.neon-flicker {
-  animation: neonFlicker 5s infinite;
-}
-.star-twinkle {
-  animation: starTwinkle 3.2s steps(3) infinite;
-}
-.pill-glow {
-  animation: pillGlow 1.8s ease-in-out infinite;
-}
-.pill-glow.pixel-bubble-pop {
-  animation:
-    pixelBubblePop 0.42s cubic-bezier(0.34, 1.56, 0.64, 1) both,
-    pillGlow 1.8s ease-in-out 0.5s infinite;
-}
-.flip-held {
-  animation: heldStrike 0.3s steps(2) 0.8s both;
-}
-.wave-sweep {
-  transform-box: fill-box;
-  transform-origin: left;
-  animation: waveSweep 0.9s steps(12) both;
-}
-.lock-pop {
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: lockPop 0.5s steps(5) both;
-}
-.pixel-bubble-pop {
-  animation: pixelBubblePop 0.42s cubic-bezier(0.34, 1.56, 0.64, 1) both;
-}
-.scene-fade-zoom {
-  transform-box: view-box;
-  transform-origin: 50% 70%;
-  animation: sceneFadeZoom 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-.packet-zip {
-  animation: packetZip 1.6s cubic-bezier(0.45, 0, 0.55, 1) infinite;
-}
-.pixel-rise {
-  animation: pixelRise 1.4s ease-out infinite;
-}
-.pixel-steam {
-  animation: steamFloat 2.4s steps(6) infinite;
-}
-.led-blink {
-  animation: ledBlink 1.4s infinite;
-}
-.bar-grow {
-  transform-origin: left;
-  animation: barGrow 1.1s cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-[dir='rtl'] .bar-grow {
-  transform-origin: right;
 }
 .pipeline-pulse {
   animation: pipelinePulse 2.2s linear infinite;
@@ -617,6 +403,7 @@ html.dark select option {
     transform 0.9s cubic-bezier(0.22, 1, 0.36, 1);
 }
 .calc-range {
+  border-radius: 9999px;
   --on: #3865f8;
   --off: #e2e8f0;
   --to: right;
@@ -639,6 +426,7 @@ html.dark select option {
   appearance: none;
   width: 22px;
   height: 22px;
+  border-radius: 9999px;
   background: #ffffff;
   border: 4px solid #2245ed;
   box-shadow: 0 0 0 4px rgba(56, 101, 248, 0.2);
@@ -646,7 +434,7 @@ html.dark select option {
 .calc-range::-moz-range-thumb {
   width: 14px;
   height: 14px;
-  border-radius: 0;
+  border-radius: 9999px;
   background: #ffffff;
   border: 4px solid #2245ed;
   box-shadow: 0 0 0 4px rgba(56, 101, 248, 0.2);
@@ -702,31 +490,28 @@ html.dark select option {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .anime-idle,
-  .anime-bangs,
-  .anime-blink,
-  .anime-work,
-  .anime-type,
-  .anime-glint,
-  .anime-shimmer,
-  .anime-sparkle,
-  .dust-mote,
-  .bulb-flicker,
-  .rgb-cycle,
-  .neon-flicker,
-  .star-twinkle,
-  .lock-pop,
-  .pill-glow,
-  .flip-held,
-  .wave-sweep,
-  .pixel-bubble-pop,
-  .scene-fade-zoom,
-  .pixel-steam,
-  .led-blink,
-  .bar-grow,
+  .comic-breathe,
+  .comic-blink,
+  .comic-sway,
+  .comic-steam,
+  .comic-glow,
+  .comic-glint,
+  .comic-led,
+  .comic-type,
+  .comic-float,
+  .comic-sparkle,
+  .comic-wave,
+  .comic-dash,
+  .comic-bar,
+  .comic-pop,
+  .comic-scene-in,
+  .comic-held,
   .play-swap,
   .council-node-glow {
     animation: none !important;
+  }
+  .comic-held {
+    opacity: 0.5;
   }
   .card-lift,
   .calc-bar {
@@ -735,16 +520,9 @@ html.dark select option {
   .card-lift:hover {
     transform: none !important;
   }
-  .anime-blink {
-    opacity: 0;
-  }
-  .flip-held {
-    opacity: 0.55;
-    text-decoration: line-through;
-  }
   /* Looping motion effects become static end states. */
-  .packet-zip,
-  .pixel-rise,
+  .comic-steam,
+  .comic-sparkle,
   .pipeline-pulse,
   .pipeline-pulse-y,
   .council-pulse-x,
