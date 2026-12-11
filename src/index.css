@@ -581,6 +581,126 @@ html.dark select option {
   animation: pipelinePulseY 2.2s linear infinite;
 }
 
+/* ---------------- Landing widgets: card hover flair, playground swaps, calculator, council pulses ---------------- */
+.card-lift {
+  transition:
+    transform 0.25s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.25s ease,
+    opacity 0.6s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.card-lift:hover,
+.story-reveal[data-inview='true'].card-lift:hover {
+  transform: translateY(-4px);
+  box-shadow:
+    0 0 0 1px rgba(56, 101, 248, 0.35),
+    0 0 24px -4px rgba(56, 101, 248, 0.35),
+    0 18px 40px -16px rgba(16, 24, 40, 0.3);
+}
+@keyframes playSwap {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.play-swap {
+  animation: playSwap 0.35s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.calc-bar {
+  transform-box: fill-box;
+  transform-origin: left;
+  transition:
+    width 0.45s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.9s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.calc-range {
+  --on: #3865f8;
+  --off: #e2e8f0;
+  --to: right;
+  -webkit-appearance: none;
+  appearance: none;
+  height: 8px;
+  background: linear-gradient(to var(--to), var(--on) var(--fill), var(--off) var(--fill));
+  outline: none;
+  cursor: pointer;
+}
+[dir='rtl'] .calc-range {
+  --to: left;
+}
+.dark .calc-range {
+  --on: #5b82ff;
+  --off: #1e293b;
+}
+.calc-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 22px;
+  height: 22px;
+  background: #ffffff;
+  border: 4px solid #2245ed;
+  box-shadow: 0 0 0 4px rgba(56, 101, 248, 0.2);
+}
+.calc-range::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 0;
+  background: #ffffff;
+  border: 4px solid #2245ed;
+  box-shadow: 0 0 0 4px rgba(56, 101, 248, 0.2);
+}
+.calc-range:focus-visible::-webkit-slider-thumb {
+  box-shadow: 0 0 0 4px rgba(245, 158, 11, 0.7);
+}
+@keyframes councilPulseX {
+  0% {
+    transform: translateX(0);
+    opacity: 0;
+  }
+  15%,
+  85% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateX(60px);
+    opacity: 0;
+  }
+}
+@keyframes councilPulseY {
+  0% {
+    transform: translateY(0);
+    opacity: 0;
+  }
+  15%,
+  85% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(40px);
+    opacity: 0;
+  }
+}
+.council-pulse-x {
+  animation: councilPulseX 1.8s linear infinite;
+}
+.council-pulse-y {
+  animation: councilPulseY 1.8s linear infinite;
+}
+@keyframes councilGlow {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(56, 101, 248, 0.5);
+  }
+  50% {
+    box-shadow: 0 0 0 6px rgba(56, 101, 248, 0);
+  }
+}
+.council-node-glow {
+  animation: councilGlow 1.6s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .anime-idle,
   .anime-bangs,
@@ -603,8 +723,17 @@ html.dark select option {
   .scene-fade-zoom,
   .pixel-steam,
   .led-blink,
-  .bar-grow {
+  .bar-grow,
+  .play-swap,
+  .council-node-glow {
     animation: none !important;
+  }
+  .card-lift,
+  .calc-bar {
+    transition: none !important;
+  }
+  .card-lift:hover {
+    transform: none !important;
   }
   .anime-blink {
     opacity: 0;
@@ -617,7 +746,9 @@ html.dark select option {
   .packet-zip,
   .pixel-rise,
   .pipeline-pulse,
-  .pipeline-pulse-y {
+  .pipeline-pulse-y,
+  .council-pulse-x,
+  .council-pulse-y {
     animation: none !important;
     opacity: 0;
   }

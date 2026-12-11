@@ -931,3 +931,54 @@ export function getCharacterArt(who, variant, mood) {
   if (!cache.has(key)) cache.set(key, BUILDERS[`${who}-${variant}`](mood === 'speech' ? 'speech' : 'thought'));
   return cache.get(key);
 }
+
+/**
+ * Integer pixel-matrix frames. Every sprite is re-framed onto a fixed square grid (no scaling, only whole-pixel
+ * offsets + cropping): 64×64 mid-body (head → hips) and 80×80 close-up portraits.
+ *   source variant, grid size, dx, dy
+ */
+const FRAMES = {
+  mid: ['full', 64, 12, 0],
+  portrait: ['bust', 80, 8, -2],
+  portraitFree: ['bustFree', 80, 8, -2],
+  back: ['back', 80, 8, -2],
+};
+
+/** Packs run-length layers into color-indexed matrices: { w, h, palette, layers: { name: Uint16Array(w*h) }, blink, glint }. */
+function toMatrix(art, size, dx, dy) {
+  const palette = [null];
+  const index = new Map();
+  const layers = {};
+  Object.entries(art.layers).forEach(([name, runs]) => {
+    const m = new Uint16Array(size * size);
+    runs.forEach(([x, y, w, color]) => {
+      const yy = y + dy;
+      if (yy < 0 || yy >= size) return;
+      let id = index.get(color);
+      if (id == null) {
+        id = palette.length;
+        palette.push(color);
+        index.set(color, id);
+      }
+      for (let i = 0; i < w; i += 1) {
+        const xx = x + dx + i;
+        if (xx >= 0 && xx < size) m[yy * size + xx] = id;
+      }
+    });
+    layers[name] = m;
+  });
+  const shift = (list) => list.map(([x, y, w, h, c]) => [x + dx, y + dy, w, h, c]).filter(([x, y]) => y >= 0 && y < size && x >= 0 && x < size);
+  return { w: size, h: size, palette, layers, blink: shift(art.blink), glint: shift(art.glint) };
+}
+
+const matrixCache = new Map();
+
+/** Cached integer matrix for `frame` ('mid' | 'portrait' | 'portraitFree' | 'back') and mood ('thought' | 'speech'). */
+export function getCharacterMatrix(who, frame, mood) {
+  const key = `${who}-${frame}-${mood}`;
+  if (!matrixCache.has(key)) {
+    const [variant, size, dx, dy] = FRAMES[frame];
+    matrixCache.set(key, toMatrix(getCharacterArt(who, variant, mood), size, dx, dy));
+  }
+  return matrixCache.get(key);
+}

@@ -2,6 +2,7 @@ import { useLanguage } from '@/context/LanguageContext';
 import { useInView } from '@/hooks/useInView';
 import { Badge } from '@/components/ui/Badge';
 import { cn } from '@/lib/utils';
+import { HoursSavedCalculator } from '@/components/landing/HoursSavedCalculator';
 
 /* ------------------------------ Custom pixel-style SVG icons ------------------------------ */
 function PushIcon() {
@@ -152,29 +153,14 @@ function Connector({ delay }) {
   );
 }
 
-const MANUAL_HOURS = 3.5;
-const DEVBRIEF_HOURS = 0.5;
 
 /** Section 3: animated pipeline, estimated hours-saved graph + product metrics, and architecture pillars. */
 export function ImpactSection() {
-  const { t, lang } = useLanguage();
-  const fmt = (n) => new Intl.NumberFormat(lang === 'ar' ? 'ar' : lang).format(n);
-  const [pipeRef, pipeIn] = useInView({ triggerOnce: true });
+  const { t } = useLanguage();
+    const [pipeRef, pipeIn] = useInView({ triggerOnce: true });
   const [graphRef, graphIn] = useInView({ triggerOnce: true });
   const [pillarRef, pillarIn] = useInView({ triggerOnce: true });
 
-  const bars = [
-    {
-      label: t('landing.impact.barManual'),
-      hours: MANUAL_HOURS,
-      color: 'bg-rose-400 dark:bg-rose-500',
-    },
-    {
-      label: t('landing.impact.barDevBrief'),
-      hours: DEVBRIEF_HOURS,
-      color: 'bg-emerald-500',
-    },
-  ];
   const metrics = [
     { value: '0', label: t('landing.impact.metric1') },
     { value: '5', label: t('landing.impact.metric2') },
@@ -205,7 +191,7 @@ export function ImpactSection() {
             {STEPS.map(({ id, Icon, accent }, i) => (
               <li key={id} className="contents">
                 <div
-                  className="story-reveal rounded-3xl bg-white p-5 shadow-card ring-1 ring-ink-200/70 dark:bg-slate-900 dark:ring-slate-800"
+                  className="story-reveal card-lift rounded-3xl bg-white p-5 shadow-card ring-1 ring-ink-200/70 dark:bg-slate-900 dark:ring-slate-800"
                   data-inview={pipeIn}
                   style={{
                     transitionDelay: pipeIn ? `${100 + i * 160}ms` : '0ms',
@@ -230,45 +216,7 @@ export function ImpactSection() {
 
         {/* Hours graph + metrics */}
         <div ref={graphRef} className="mt-14 grid grid-cols-1 gap-4 lg:grid-cols-5">
-          <figure
-            className="story-reveal rounded-3xl bg-white p-5 shadow-card ring-1 ring-ink-200/70 sm:p-6 lg:col-span-3 dark:bg-slate-900 dark:ring-slate-800"
-            data-inview={graphIn}
-          >
-            <div className="flex flex-wrap items-start justify-between gap-2">
-              <figcaption className="font-display text-lg font-bold text-ink-900 dark:text-slate-100">
-                {t('landing.impact.graphTitle')}
-              </figcaption>
-              <Badge tone="amber">{t('landing.impact.graphEstimate')}</Badge>
-            </div>
-            <div className="mt-6 space-y-5">
-              {bars.map((b) => (
-                <div key={b.label}>
-                  <div className="flex items-baseline justify-between gap-3 text-sm">
-                    <span className="font-medium text-ink-700 dark:text-slate-300">{b.label}</span>
-                    <span className="shrink-0 font-mono font-bold text-ink-900 dark:text-slate-100">
-                      {t('landing.impact.hours', { h: fmt(b.hours) })}
-                    </span>
-                  </div>
-                  <div className="mt-2 h-4 bg-ink-100 dark:bg-slate-800">
-                    <div
-                      className={cn('h-full', b.color, graphIn && 'bar-grow')}
-                      style={{
-                        width: `${(b.hours / MANUAL_HOURS) * 100}%`,
-                        transform: graphIn ? undefined : 'scaleX(0)',
-                        animationDelay: b.hours === DEVBRIEF_HOURS ? '250ms' : '0ms',
-                      }}
-                    />
-                  </div>
-                </div>
-              ))}
-            </div>
-            <p className="mt-5 inline-flex items-center gap-2 bg-emerald-50 px-3 py-1.5 text-sm font-bold text-emerald-800 dark:bg-emerald-500/10 dark:text-emerald-300">
-              {t('landing.impact.saved', {
-                h: fmt(MANUAL_HOURS - DEVBRIEF_HOURS),
-              })}
-            </p>
-            <p className="mt-3 text-xs leading-relaxed text-ink-500 dark:text-slate-400">{t('landing.impact.graphNote')}</p>
-          </figure>
+          <HoursSavedCalculator />
 
           <ul className="grid grid-cols-1 gap-4 sm:grid-cols-3 lg:col-span-2 lg:grid-cols-1">
             {metrics.map((m, i) => (
@@ -301,7 +249,7 @@ export function ImpactSection() {
             {pillars.map(({ id, Art }, i) => (
               <li
                 key={id}
-                className="story-reveal rounded-3xl bg-white p-5 shadow-card ring-1 ring-ink-200/70 dark:bg-slate-900 dark:ring-slate-800"
+                className="story-reveal card-lift rounded-3xl bg-white p-5 shadow-card ring-1 ring-ink-200/70 dark:bg-slate-900 dark:ring-slate-800"
                 data-inview={pillarIn}
                 style={{
                   transitionDelay: pillarIn ? `${120 + i * 120}ms` : '0ms',
