@@ -67,26 +67,26 @@ const COMMON_DETAILS = {
 
 const MAYA_PARTS = {
   ...COMMON_DETAILS,
-  hairBack: { z: 1, tones: T('#3a1a10', '#5a2a16', '#7a3e22', '#9c5530', '#e8b25a') },
+  hairBack: { z: 1, tones: T('#2a0f14', '#4a1d20', '#6e3024', '#93482c', '#f2b862') },
   pants: { z: 2, layer: 'legs', tones: T('#1e1a2c', '#2a2540', '#3a3454', '#4c4569', '#9a8bb5') },
   shoes: { z: 2.5, layer: 'legs', tones: T('#1a0f0a', '#2b1a10', '#45291a', '#5e3a25', '#c98a4a') },
-  neck: { z: 2, tones: T('#6e381f', '#a3613b', '#bf7d52', '#d4935f', '#f0c38a') },
+  neck: { z: 2, tones: T('#8a4a34', '#c08066', '#dba98a', '#ecc2a3', '#ffe0b0') },
   blouse: { z: 3, tones: T('#9c8a66', '#d3c09a', '#efe4c8', '#fbf5e6', '#fff1c2') },
   apron: { z: 4, tones: T('#123522', '#1f4a30', '#2e6a45', '#3f8a5a', '#b5d98a') },
   apronDark: { z: 4.5, tones: T('#0e2c1b', '#183d27', '#245a39', '#327a4d', '#9cc979') },
-  skin: { z: 5, group: 'skin', tones: T('#7a3f24', '#b4734c', '#d4935f', '#e7ad7b', '#fbd79c') },
-  hair: { z: 6, tones: T('#3a1a10', '#5a2a16', '#7a3e22', '#9c5530', '#e8b25a') },
-  bangs: { z: 7, layer: 'bangs', tones: T('#3a1a10', '#5a2a16', '#7a3e22', '#9c5530', '#e8b25a') },
-  sheen: fixed('#c8803f', { layer: 'bangs', z: 7.5 }),
+  skin: { z: 5, group: 'skin', tones: T('#8a4a34', '#d39577', '#f0c2a0', '#fad8bd', '#ffe6bd') },
+  hair: { z: 6, tones: T('#2a0f14', '#4a1d20', '#6e3024', '#93482c', '#f2b862') },
+  bangs: { z: 7, layer: 'bangs', tones: T('#2a0f14', '#4a1d20', '#6e3024', '#93482c', '#f2b862') },
+  sheen: fixed('#c07a3e', { layer: 'bangs', z: 7.5 }),
   sleeve: { z: 8, layer: 'hands', tones: T('#9c8a66', '#d3c09a', '#efe4c8', '#fbf5e6', '#fff1c2') },
   cuff: { z: 8.5, layer: 'hands', tones: T('#8f7d5b', '#c4b08a', '#e0d3b2', '#efe4c8', '#fff1c2') },
-  arm: { z: 9, layer: 'hands', group: 'arm', tones: T('#7a3f24', '#b4734c', '#d4935f', '#e7ad7b', '#fbd79c') },
+  arm: { z: 9, layer: 'hands', group: 'arm', tones: T('#8a4a34', '#d39577', '#f0c2a0', '#fad8bd', '#ffe6bd') },
   eL: fixed('#2a1420'),
-  eI: fixed('#4a2312'),
-  ei: fixed('#8a4a22'),
-  el: fixed('#d08f48'),
-  ek: fixed('#b06a5a'),
-  eO: fixed('#a8603e'),
+  eI: fixed('#4a1e10'),
+  ei: fixed('#a2561f'),
+  el: fixed('#e9a24c'),
+  ek: fixed('#c97f72'),
+  eO: fixed('#c98a6c'),
   eN: fixed('#e0b04a'),
   eNd: fixed('#9a7424'),
   eX: fixed('#6fb98a'),
@@ -100,14 +100,14 @@ const ALEX_PARTS = {
   shoes: { z: 2.5, layer: 'legs', tones: T('#2a2a35', '#b8bfcc', '#e6e9f0', '#ffffff', '#bff4ff') },
   neck: { z: 2, tones: T('#8a5c44', '#c4936f', '#dcb08e', '#ecc6a6', '#a8ecff') },
   hood: { z: 3, tones: T('#13141c', '#23262f', '#343947', '#464d5f', '#7fd8ff') },
-  cobalt: { z: 3.5, tones: T('#13235a', '#1d3787', '#2a4fb8', '#3b66d6', '#9be2ff') },
+  cobalt: { z: 3.5, tones: T('#151b2a', '#222b3e', '#2f3b55', '#40506e', '#9be2ff') },
   hoodDark: { z: 4, tones: T('#101119', '#1c1f27', '#2b2f3b', '#3a4050', '#6fc8f0') },
   phones: { z: 4.5, tones: T('#08080f', '#15141f', '#23222f', '#34334a', '#5fd4ff') },
   skin: { z: 5, group: 'skin', tones: T('#9a6a50', '#d6a585', '#f0c9a4', '#f8dcc0', '#b4f1ff') },
   hair: { z: 6, tones: T('#100e26', '#1c1a40', '#2b2a5c', '#3d3c80', '#5fd4ff') },
   bangs: { z: 7, layer: 'bangs', tones: T('#100e26', '#1c1a40', '#2b2a5c', '#3d3c80', '#5fd4ff') },
   sheen: fixed('#5a64c8', { layer: 'bangs', z: 7.5 }),
-  sleeve: { z: 8, layer: 'hands', tones: T('#13235a', '#1d3787', '#2a4fb8', '#3b66d6', '#9be2ff') },
+  sleeve: { z: 8, layer: 'hands', tones: T('#13141c', '#262a35', '#383e4d', '#4a5265', '#7fd8ff') },
   cuff: { z: 8.5, layer: 'hands', tones: T('#13141c', '#23262f', '#343947', '#464d5f', '#7fd8ff') },
   arm: { z: 9, layer: 'hands', group: 'arm', tones: T('#9a6a50', '#d6a585', '#f0c9a4', '#f8dcc0', '#b4f1ff') },
   eL: fixed('#1a1630'),
@@ -117,6 +117,8 @@ const ALEX_PARTS = {
   ek: fixed('#c08a88'),
   eO: fixed('#c48f70'),
   gF: fixed('#161326'),
+  ear: { z: 6.5, tones: T('#9a6a50', '#d6a585', '#f0c9a4', '#f8dcc0', '#b4f1ff') },
+  lens: fixed('#bfe9ff'),
 };
 
 function spark(a, x, y, big = false) {
@@ -138,13 +140,26 @@ function headBack(a, who, ox, oy, k) {
   const X = (v) => ox + v * k;
   const Y = (v) => oy + v * k;
   const R = (v) => v * k;
-  const t = Math.max(1, Math.round(k));
   if (who === 'maya') {
-    a.ellipse(X(20), Y(15), R(13), R(13), 'hairBack', (x, y) => y < Y(27));
-    a.ellipse(X(14.5), Y(4.5), R(6.5), R(5.5), 'hairBack');
-    a.line(X(8.3), Y(3), X(10.5), Y(7.5), 'hairBack', t);
-    a.line(X(20.5), Y(0.8), X(24.5), Y(2.8), 'hairBack', t);
-    a.line(X(9.5), Y(9), X(8), Y(12), 'hairBack', t);
+    // shoulder-length, softly layered hair with flicked ends
+    a.ellipse(X(20), Y(14), R(13.4), R(12.6), 'hairBack');
+    a.poly(
+      [
+        [6.6, 14],
+        [33.4, 14],
+        [34.6, 26],
+        [35.6, 33.5],
+        [32.5, 32],
+        [30.5, 35],
+        [27.5, 31.5],
+        [12.5, 31.5],
+        [9.5, 35],
+        [7.5, 32],
+        [4.4, 33.5],
+        [5.4, 26],
+      ].map(([x, y]) => [X(x), Y(y)]),
+      'hairBack',
+    );
   } else {
     a.ellipse(X(20), Y(14.5), R(12.6), R(12), 'hairBack', (x, y) => y < Y(24));
   }
@@ -512,7 +527,7 @@ function mayaFull(mood) {
   return renderArt(a, [-1, -1]);
 }
 
-function mayaBust(mood) {
+function mayaBust(mood, free = false) {
   const a = createArt(64, 84, MAYA_PARTS);
   headBack(a, 'maya', 0, 2, 1.6);
   a.rect(27, 42, 10, 10, 'neck');
@@ -543,7 +558,13 @@ function mayaBust(mood) {
   a.rect(37, 68, 6, 1, 'eNd');
   headFront(a, 'maya', 0, 2, 1.6, mood);
 
-  if (mood === 'speech') {
+  if (free) {
+    // arms relaxed out of frame: the scene draws the foreground phone + hand
+    if (mood === 'speech') {
+      spark(a, 6, 14, true);
+      spark(a, 58, 10);
+    }
+  } else if (mood === 'speech') {
     a.poly(
       [
         [49, 84],
@@ -716,7 +737,7 @@ function alexFull(mood) {
   return renderArt(a, [1, -1]);
 }
 
-function alexBust(mood) {
+function alexBust(mood, free = false) {
   const a = createArt(64, 84, ALEX_PARTS);
   headBack(a, 'alex', 0, 4, 1.6);
   a.ellipse(32, 52, 21, 7, 'hoodBack');
@@ -752,7 +773,10 @@ function alexBust(mood) {
   a.line(23, 58, 41, 58, 'phones', 3);
   headFront(a, 'alex', 0, 4, 1.6, mood);
 
-  if (mood === 'speech') {
+  if (free) {
+    // both hands are down on the keyboard (drawn by the scene)
+    if (mood === 'speech') spark(a, 58, 14);
+  } else if (mood === 'speech') {
     a.poly(
       [
         [44, 84],
@@ -783,7 +807,122 @@ function alexBust(mood) {
   return renderArt(a, [1, -1]);
 }
 
-const BUILDERS = { 'maya-full': mayaFull, 'maya-bust': mayaBust, 'alex-full': alexFull, 'alex-bust': alexBust };
+/** Over-the-shoulder view: Alex seen from behind-right, turned toward a monitor on the left (glasses in profile). */
+function alexBack(mood) {
+  const a = createArt(64, 84, ALEX_PARTS);
+  // shoulders + hood from behind
+  a.poly(
+    [
+      [10, 52],
+      [54, 52],
+      [62, 62],
+      [64, 84],
+      [0, 84],
+      [2, 62],
+    ],
+    'hood',
+  );
+  a.ellipse(33, 59, 17, 6, 'hoodDark');
+  a.ellipse(33, 55, 12, 3.5, 'hoodBack');
+  a.rect(23, 40, 14, 14, 'neck');
+  // headphones resting around the neck
+  a.line(14, 52, 50, 52, 'phones', 3);
+  a.ellipse(13, 53, 4, 3, 'phones');
+  a.ellipse(51, 53, 4, 3, 'phones');
+  a.rect(10, 52, 2, 2, 'eCyan');
+  // face in profile, turned left (cheek, nose, jaw)
+  a.poly(
+    [
+      [12, 18],
+      [20, 16],
+      [22, 44],
+      [14, 46],
+      [9, 42],
+      [7, 37],
+      [5, 34],
+      [7, 31],
+      [6, 26],
+    ],
+    'skin',
+  );
+  // back of the head: tousled hair mass + spikes
+  a.ellipse(34, 26, 20, 20, 'hair', (x, y) => y < 47);
+  [
+    [
+      [16, 10],
+      [12, 2],
+      [22, 7],
+    ],
+    [
+      [22, 7],
+      [26, 0],
+      [31, 6],
+    ],
+    [
+      [31, 6],
+      [38, 0],
+      [41, 7],
+    ],
+    [
+      [42, 8],
+      [52, 3],
+      [50, 13],
+    ],
+    [
+      [51, 16],
+      [58, 14],
+      [54, 24],
+    ],
+    [
+      [53, 34],
+      [58, 40],
+      [49, 42],
+    ],
+  ].forEach((tri) => a.poly(tri, 'hair'));
+  [
+    [
+      [13, 12],
+      [21, 10],
+      [17, 22],
+    ],
+    [
+      [12, 14],
+      [16, 14],
+      [11, 24],
+    ],
+  ].forEach((tri) => a.poly(tri, 'bangs'));
+  a.line(30, 12, 44, 20, 'sheen', 1);
+  a.line(38, 10, 48, 18, 'sheen', 1);
+  a.ellipse(21, 31, 3, 4.5, 'ear');
+  // glasses: temple arm to the ear + lens edge in profile
+  a.line(5, 27, 19, 29, 'gF', 2);
+  a.rect(2, 25, 5, 8, 'gF');
+  a.rect(3, 26, 3, 6, 'lens');
+  a.meta.glint.push([4, 27, 1, 1, '#ffffff'], [5, 28, 1, 2, '#ffffff']);
+  // eye glimpse behind the lens + expression
+  a.rect(8, 28, 2, 3, 'eL');
+  a.px(8, 28, 'ec');
+  a.meta.blink.push([8, 28, 2, 3, a.parts.skin.tones.base]);
+  if (mood === 'speech') {
+    a.line(7, 39, 10, 38, 'eM', 1);
+    a.px(7, 38, 'eTeeth');
+    a.rect(11, 34, 4, 1, 'eR');
+    spark(a, 4, 16);
+  } else {
+    a.line(7, 39, 10, 39.5, 'eM', 1);
+  }
+  return renderArt(a, [-1, -1]);
+}
+
+const BUILDERS = {
+  'maya-full': mayaFull,
+  'maya-bust': mayaBust,
+  'maya-bustFree': (m) => mayaBust(m, true),
+  'alex-full': alexFull,
+  'alex-bust': alexBust,
+  'alex-bustFree': (m) => alexBust(m, true),
+  'alex-back': alexBack,
+};
 const cache = new Map();
 
 /** Rendered (cached) art: { w, h, layers: { body, legs, bangs, hands, fx }, blink, glint }. */

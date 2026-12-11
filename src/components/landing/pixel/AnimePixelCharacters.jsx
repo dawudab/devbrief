@@ -49,9 +49,12 @@ export function MayaSprite({ x, y, mood, working, scale = 1 }) {
   return <Sprite art={getCharacterArt('maya', 'full', mood)} x={x} y={y} scale={scale} working={working} />;
 }
 
-/** Close-up Maya bust portrait (dedicated 64×84 grid, drawn at 2× for close-ups). */
-export function MayaPortrait({ x, y, mood, working, scale = 2 }) {
-  return <Sprite art={getCharacterArt('maya', 'bust', mood)} x={x} y={y} scale={scale} working={working} />;
+/**
+ * Close-up Maya bust portrait (dedicated 64×84 grid, drawn at 2× for close-ups). `free` = arms out of frame (the scene
+ * draws a foreground prop instead of the phone she normally holds).
+ */
+export function MayaPortrait({ x, y, mood, working, scale = 2, free = false }) {
+  return <Sprite art={getCharacterArt('maya', free ? 'bustFree' : 'bust', mood)} x={x} y={y} scale={scale} working={working} />;
 }
 
 /** Full-body Alex (cyan/violet rim light; emerald screen glow on the face once his work is translated). */
@@ -59,7 +62,12 @@ export function AlexSprite({ x, y, mood, working, scale = 1 }) {
   return <Sprite art={getCharacterArt('alex', 'full', mood)} x={x} y={y} scale={scale} working={working} />;
 }
 
-/** Close-up Alex bust portrait (dedicated 64×84 grid). */
-export function AlexPortrait({ x, y, mood, working, scale = 2 }) {
-  return <Sprite art={getCharacterArt('alex', 'bust', mood)} x={x} y={y} scale={scale} working={working} />;
+/** Close-up Alex bust portrait (dedicated 64×84 grid). `free` = hands down on a keyboard drawn by the scene. */
+export function AlexPortrait({ x, y, mood, working, scale = 2, free = false }) {
+  return <Sprite art={getCharacterArt('alex', free ? 'bustFree' : 'bust', mood)} x={x} y={y} scale={scale} working={working} />;
+}
+
+/** Over-the-shoulder Alex (back / profile view, 64×84 grid) for the monitor close-up. */
+export function AlexBackPortrait({ x, y, mood, working, scale = 2 }) {
+  return <Sprite art={getCharacterArt('alex', 'back', mood)} x={x} y={y} scale={scale} working={working} />;
 }

@@ -326,6 +326,29 @@ html.dark select option {
     opacity: 0.15;
   }
 }
+@keyframes pillGlow {
+  0%,
+  100% {
+    filter: drop-shadow(0 0 0 rgba(253, 224, 71, 0));
+  }
+  50% {
+    filter: drop-shadow(0 0 6px rgba(253, 224, 71, 0.85));
+  }
+}
+@keyframes heldStrike {
+  to {
+    opacity: 0.55;
+    text-decoration: line-through;
+  }
+}
+@keyframes waveSweep {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
 @keyframes lockPop {
   0% {
     transform: scale(0);
@@ -500,6 +523,22 @@ html.dark select option {
 .star-twinkle {
   animation: starTwinkle 3.2s steps(3) infinite;
 }
+.pill-glow {
+  animation: pillGlow 1.8s ease-in-out infinite;
+}
+.pill-glow.pixel-bubble-pop {
+  animation:
+    pixelBubblePop 0.42s cubic-bezier(0.34, 1.56, 0.64, 1) both,
+    pillGlow 1.8s ease-in-out 0.5s infinite;
+}
+.flip-held {
+  animation: heldStrike 0.3s steps(2) 0.8s both;
+}
+.wave-sweep {
+  transform-box: fill-box;
+  transform-origin: left;
+  animation: waveSweep 0.9s steps(12) both;
+}
 .lock-pop {
   transform-box: fill-box;
   transform-origin: center;
@@ -557,6 +596,9 @@ html.dark select option {
   .neon-flicker,
   .star-twinkle,
   .lock-pop,
+  .pill-glow,
+  .flip-held,
+  .wave-sweep,
   .pixel-bubble-pop,
   .scene-fade-zoom,
   .pixel-steam,
@@ -566,6 +608,10 @@ html.dark select option {
   }
   .anime-blink {
     opacity: 0;
+  }
+  .flip-held {
+    opacity: 0.55;
+    text-decoration: line-through;
   }
   /* Looping motion effects become static end states. */
   .packet-zip,
